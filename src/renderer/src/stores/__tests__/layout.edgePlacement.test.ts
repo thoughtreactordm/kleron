@@ -549,8 +549,12 @@ describe('reopening a preset-seeded rail panel', () => {
     expect(adds[0].id).toBe('kanbanCard:task-42')
     expectLandsInGrid(api, grid, adds[0].position)
 
-    // Repeat open focuses the existing panel without adding a duplicate
-    const again = layout.openKanbanCardPanel('task-42', 'WS51-4 · Inspector')
+    // Repeat open focuses the existing panel without adding a duplicate. The panel titles its own
+    // tab, so a caller's bare card title must not replace that.
+    const setTitle = vi.fn()
+    Object.assign(api.getPanel(id)!.api, { setTitle })
+    const again = layout.openKanbanCardPanel('task-42', 'Inspector')
+    expect(setTitle).not.toHaveBeenCalled()
     expect(again).toBe('kanbanCard:task-42')
     expect(adds).toHaveLength(1)
     expect(api.getPanel('kanbanCard:task-42')?.api.setActive).toHaveBeenCalled()

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useSettingsStore } from './settings'
+import { isPopoutWindow } from '@renderer/utils/popout'
 import {
   EMPTY_STATS,
   PRESET_TIMERS,
@@ -38,16 +39,9 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     return settings.get('wellbeing.enabled')
   })
 
-  const activeTimerCount = computed<number>(() => timerHandles.size)
+  const activeTimerCount = computed<number>(() => Object.keys(activeTimerTicks.value).length)
 
-  async function hydrate(): Promise<void> {
-    const raw = await window.api.storeGet(STORE_KEY)
-    if (raw && typeof raw === 'object') {
-      stats.value = { ...EMPTY_STATS, ...(raw as Partial<WellbeingStats>) }
-    } else {
-      stats.value = { ...EMPTY_STATS }
-    }
-
+  function resetOnNewDay(): void {
     const today = new Date().toDateString()
     if (stats.value.firstSessionToday) {
       const storedDay = new Date(stats.value.firstSessionToday).toDateString()
@@ -65,6 +59,17 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
       stats.value.firstSessionToday = new Date().toISOString()
       schedulePersist()
     }
+  }
+
+  async function hydrate(): Promise<void> {
+    const raw = await window.api.storeGet(STORE_KEY)
+    if (raw && typeof raw === 'object') {
+      stats.value = { ...EMPTY_STATS, ...(raw as Partial<WellbeingStats>) }
+    } else {
+      stats.value = { ...EMPTY_STATS }
+    }
+
+    resetOnNewDay()
 
     if (isEnabled.value) {
       startAllTimers()
@@ -113,14 +118,6 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
         }
       )
     }
-
-    watch(
-      () => settings.get('wellbeing.extremeUsage.enabled'),
-      () => {
-        // Extreme usage is driven by the heartbeat, not its own interval timer.
-        // No start/stop needed — the heartbeat checks the flag each tick.
-      }
-    )
 
     watch(
       () => settings.get('wellbeing.dynamicTimers'),
@@ -184,6 +181,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
 
     if (!heartbeatHandle) {
       heartbeatHandle = setInterval(() => {
+        resetOnNewDay()
         stats.value.activeMinutesToday++
         schedulePersist()
 
@@ -255,7 +253,9 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     delete activeTimerTicks.value[id]
   }
 
+  // A pop-out runs the timers only to show its countdowns: the main window alerts and saves.
   function fireAlert(id: string): void {
+    if (isPopoutWindow()) return
     const settings = useSettingsStore()
     const toast = useToast()
 
@@ -401,6 +401,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
   }
 
   function schedulePersist(): void {
+    if (isPopoutWindow()) return
     if (persistTimer) clearTimeout(persistTimer)
     persistTimer = setTimeout(() => {
       persistTimer = null
@@ -417,6 +418,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
   }
 
   function flushPersist(): void {
+    if (isPopoutWindow()) return
     if (persistTimer) {
       clearTimeout(persistTimer)
       persistTimer = null
@@ -442,18 +444,11 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     isEnabled,
     activeTimerCount,
     hydrate,
-    installWatchers,
-    startAllTimers,
     stopAllTimers,
-    startTimer,
     stopTimer,
-    fireAlert,
     previewTimer,
     acknowledgeBrutal,
     incrementHydration,
-    dismissGetUp,
-    schedulePersist,
-    persistStats,
     flushPersist,
     dispose
   }

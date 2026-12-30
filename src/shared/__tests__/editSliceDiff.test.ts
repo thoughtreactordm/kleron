@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEditSliceDiff, isFileEditSliceCandidate } from '../editSliceDiff'
+import { buildEditSliceDiff } from '../editSliceDiff'
 
 describe('buildEditSliceDiff', () => {
   it('builds a hunk from edit_file old_string/new_string', () => {
@@ -53,6 +53,11 @@ describe('buildEditSliceDiff', () => {
     expect(slice!.deletions).toBeGreaterThan(0)
   })
 
+  it('lists the removed line above the added one', () => {
+    const input = { path: 'w.txt', before_content: 'a\nx\nb', content: 'a\ny\nb' }
+    expect(buildEditSliceDiff('write_file', input)!.patch).toContain('\n a\n-x\n+y\n b')
+  })
+
   it('treats before_content: null as a new-file add', () => {
     const slice = buildEditSliceDiff('write_file', {
       path: 'new.txt',
@@ -74,23 +79,32 @@ describe('buildEditSliceDiff', () => {
     expect(slice!.deletions).toBe(0)
   })
 
+  it('counts changed lines that themselves start with -- or ++', () => {
+    const slice = buildEditSliceDiff('Edit', {
+      file_path: 'a.sql',
+      old_string: '-- old\nselect 1',
+      new_string: '++i'
+    })
+    expect(slice).toMatchObject({ deletions: 2, additions: 1 })
+  })
+
+  it('does not count the final newline as a line of its own', () => {
+    expect(buildEditSliceDiff('Write', { file_path: 'n.ts', content: 'x\n' })).toMatchObject({
+      additions: 1,
+      patch: '--- a/n.ts\n+++ b/n.ts\n@@ -1,1 +1,1 @@\n+x'
+    })
+    const edit = { file_path: 'n.ts', old_string: 'a\nb\n', new_string: 'a\n' }
+    expect(buildEditSliceDiff('Edit', edit)).toMatchObject({ deletions: 2, additions: 1 })
+  })
+
+  it('still shows a change that only adds the final newline', () => {
+    const input = { path: 'n.ts', before_content: 'x', content: 'x\n' }
+    expect(buildEditSliceDiff('write_file', input)).toMatchObject({ additions: 1, deletions: 0 })
+  })
+
   it('returns null when there is no path or no usable edit payload', () => {
     expect(buildEditSliceDiff('edit_file', { old_string: 'a', new_string: 'b' })).toBeNull()
     expect(buildEditSliceDiff('Read', { path: 'x.ts' })).toBeNull()
     expect(buildEditSliceDiff('Bash', { command: 'ls' })).toBeNull()
-  })
-})
-
-describe('isFileEditSliceCandidate', () => {
-  it('is true only when a slice can be built', () => {
-    expect(
-      isFileEditSliceCandidate('edit_file', 'a.ts', {
-        path: 'a.ts',
-        old_string: 'x',
-        new_string: 'y'
-      })
-    ).toBe(true)
-    expect(isFileEditSliceCandidate('Read', 'a.ts', { path: 'a.ts' })).toBe(false)
-    expect(isFileEditSliceCandidate('edit_file', undefined, { old_string: 'x' })).toBe(false)
   })
 })

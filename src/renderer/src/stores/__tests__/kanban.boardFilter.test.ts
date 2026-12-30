@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
-import { UNASSIGNED_WORKSTREAM, useKanbanStore } from '../kanban'
+import { useKanbanStore } from '../kanban'
 import { KANBAN_FILTER_UNSET, type KanbanBoardSnapshot, type KanbanCard } from '@shared/kanban'
 
 // ---------------------------------------------------------------------------
@@ -287,14 +287,9 @@ describe('kanban filter-safe selection & scope helpers (WS51-1)', () => {
     expect(kanban.selectedCardIds.size).toBe(0)
   })
 
-  it('groups visible cards by workstream and selects only visible cards in a group', async () => {
+  it('selects only visible cards in a workstream group', async () => {
     const kanban = await loadedOrdered()
     kanban.setBoardFilter({ priorities: ['high'] })
-
-    const groups = kanban.visibleGroupsByColumn['todo']
-    expect(groups.map((g) => g.key)).toEqual(['WS1', UNASSIGNED_WORKSTREAM])
-    expect(ids(groups[0].cards)).toEqual(['C1', 'C3'])
-    expect(ids(groups[1].cards)).toEqual(['C4'])
 
     kanban.selectGroupInColumn('todo', 'WS1')
     expect([...kanban.selectedCardIds]).toEqual(['C1', 'C3'])

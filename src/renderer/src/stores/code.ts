@@ -178,31 +178,10 @@ export const useCodeStore = defineStore('code', () => {
     return inst ? inst.tabs : []
   })
 
-  const diffTabs = computed<DiffTab[]>(() => {
-    const inst = getInstance(activeInstanceId.value)
-    return inst ? inst.diffTabs : []
-  })
-
-  const activeTabId = computed<string | null>(() => {
-    const inst = getInstance(activeInstanceId.value)
-    return inst ? inst.activeTabId : null
-  })
-
-  const activeTabKind = computed<'editor' | 'diff'>(() => {
-    const inst = getInstance(activeInstanceId.value)
-    return inst ? inst.activeTabKind : 'editor'
-  })
-
   const activeTab = computed<CodeTab | null>(() => {
     const inst = getInstance(activeInstanceId.value)
     if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return null
     return inst.tabs.find((t) => t.id === inst.activeTabId) ?? null
-  })
-
-  const activeDiffTab = computed<DiffTab | null>(() => {
-    const inst = getInstance(activeInstanceId.value)
-    if (!inst || !inst.activeTabId || inst.activeTabKind !== 'diff') return null
-    return inst.diffTabs.find((t) => t.id === inst.activeTabId) ?? null
   })
 
   function getTab(id: string): CodeTab | null {
@@ -483,11 +462,13 @@ export const useCodeStore = defineStore('code', () => {
     if (!view) return
     const { anchor, head } = view.state.selection.main
     const scroll = view.scrollSnapshot()
+    // Its length, not the string's: a CRLF counts as one character in the document.
+    const insert = view.state.toText(content)
     view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: content },
+      changes: { from: 0, to: view.state.doc.length, insert },
       selection: {
-        anchor: Math.min(anchor, content.length),
-        head: Math.min(head, content.length)
+        anchor: Math.min(anchor, insert.length),
+        head: Math.min(head, insert.length)
       },
       effects: scroll,
       scrollIntoView: false
@@ -675,12 +656,21 @@ export const useCodeStore = defineStore('code', () => {
     if (fn) await fn()
   }
 
-  /** The dirty tabs of one space, or of every live space (`'all'`: quitting ends them all). */
-  function dirtyTabsIn(scope: SlotKey | 'all'): CodeTab[] {
+  function instancesIn(scope: SlotKey | 'all'): EditorInstance[] {
     const inScope =
       scope === 'all' ? [...slots.each()].map(([, slot]) => slot) : [slots.peek(scope)]
-    return inScope.flatMap((slot) =>
-      (slot?.instances ?? []).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+    return inScope.flatMap((slot) => slot?.instances ?? [])
+  }
+
+  /** The dirty tabs of one space, or of every live space (`'all'`: quitting ends them all). */
+  function dirtyTabsIn(scope: SlotKey | 'all'): CodeTab[] {
+    return instancesIn(scope).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+  }
+
+  /** Review diffs whose text is not on disk. The editor tab is gone, so nothing else holds it. */
+  function unsavedReviewsIn(scope: SlotKey | 'all'): DiffTab[] {
+    return instancesIn(scope).flatMap((inst) =>
+      inst.diffTabs.filter((d) => d.review && d.modified !== d.review.savedContent)
     )
   }
 
@@ -697,6 +687,17 @@ export const useCodeStore = defineStore('code', () => {
         await window.api.fsWriteFile(tab.filepath, tab.content)
         tab.savedContent = tab.content
         tab.isDirty = false
+      })
+    )
+  }
+
+  /** Apart from `saveAllDirty`, so the Save All command never writes over a change under review. */
+  async function saveUnsavedReviews(scope: SlotKey | 'all'): Promise<void> {
+    await Promise.all(
+      unsavedReviewsIn(scope).map(async (diff) => {
+        const { filepath, modified } = diff
+        await window.api.fsWriteFile(filepath, modified)
+        if (diff.review) diff.review.savedContent = modified
       })
     )
   }
@@ -729,7 +730,8 @@ export const useCodeStore = defineStore('code', () => {
     const effectiveModified = buffer ?? modified
     const modifiedFromBuffer = buffer !== null
 
-    const existing = inst.diffTabs.find((t) => t.filepath === filepath)
+    // A review tab holds the only copy of its unsaved text, so it is never reused.
+    const existing = inst.diffTabs.find((t) => t.filepath === filepath && !t.review)
     if (existing) {
       existing.original = original
       existing.modified = effectiveModified
@@ -823,10 +825,6 @@ export const useCodeStore = defineStore('code', () => {
     diffEditorRefs.delete(id)
   }
 
-  function getDiffHandle(id: string): MergeHandle | null {
-    return diffEditorRefs.get(id) ?? null
-  }
-
   /** The modified pane of the active diff tab, or null when a code tab is active. */
   function getActiveDiffView(): EditorView | null {
     const inst = getInstance(activeInstanceId.value)
@@ -894,52 +892,6 @@ export const useCodeStore = defineStore('code', () => {
     }
   }
 
-  function moveTabToInstance(tabId: string, toInstanceId: string): void {
-    const fromInst = findInstanceOfTab(tabId)
-    if (!fromInst) return
-    const toInst = ensureInstance(toInstanceId)
-    if (fromInst.id === toInst.id) return
-
-    const tabIdx = fromInst.tabs.findIndex((t) => t.id === tabId)
-    if (tabIdx !== -1) {
-      const [tab] = fromInst.tabs.splice(tabIdx, 1)
-      toInst.tabs.push(tab)
-      if (fromInst.activeTabId === tabId) {
-        const next = fromInst.tabs[tabIdx] ?? fromInst.tabs[tabIdx - 1] ?? null
-        if (next) {
-          fromInst.activeTabId = next.id
-          fromInst.activeTabKind = 'editor'
-        } else {
-          const lastDiff = fromInst.diffTabs[fromInst.diffTabs.length - 1] ?? null
-          fromInst.activeTabId = lastDiff ? lastDiff.id : null
-          fromInst.activeTabKind = lastDiff ? 'diff' : 'editor'
-        }
-      }
-      toInst.activeTabId = tab.id
-      toInst.activeTabKind = 'editor'
-      return
-    }
-
-    const diffIdx = fromInst.diffTabs.findIndex((t) => t.id === tabId)
-    if (diffIdx !== -1) {
-      const [tab] = fromInst.diffTabs.splice(diffIdx, 1)
-      toInst.diffTabs.push(tab)
-      if (fromInst.activeTabId === tabId) {
-        const nextDiff = fromInst.diffTabs[diffIdx] ?? fromInst.diffTabs[diffIdx - 1]
-        if (nextDiff) {
-          fromInst.activeTabId = nextDiff.id
-          fromInst.activeTabKind = 'diff'
-        } else {
-          const lastEditor = fromInst.tabs[fromInst.tabs.length - 1] ?? null
-          fromInst.activeTabId = lastEditor ? lastEditor.id : null
-          fromInst.activeTabKind = 'editor'
-        }
-      }
-      toInst.activeTabId = tab.id
-      toInst.activeTabKind = 'diff'
-    }
-  }
-
   /**
    * Drop a closed space's editors. Its recents are in-memory only here — the
    * persisted list is what the next open of the project reads back.
@@ -973,15 +925,10 @@ export const useCodeStore = defineStore('code', () => {
     findInstanceOfTab,
     findTabAcrossInstances,
     setActiveInstance,
-    moveTabToInstance,
 
     // Backward-compatible sugar (delegates to active instance)
     tabs,
-    diffTabs,
-    activeTabId,
-    activeTabKind,
     activeTab,
-    activeDiffTab,
 
     getTab,
     getDiffTab,
@@ -1004,6 +951,7 @@ export const useCodeStore = defineStore('code', () => {
     unregisterSaveFn,
     saveActiveTab,
     saveAllDirty,
+    saveUnsavedReviews,
     openDiff,
     findReviewDiff,
     reviewInPlace,
@@ -1014,7 +962,6 @@ export const useCodeStore = defineStore('code', () => {
     setActiveDiff,
     registerDiffEditor,
     unregisterDiffEditor,
-    getDiffHandle,
     getActiveDiffView,
     getActiveEditorInstance,
     runEditorCommand,
@@ -1026,6 +973,7 @@ export const useCodeStore = defineStore('code', () => {
     reloadRecents,
 
     dirtyTabsIn,
+    unsavedReviewsIn,
     clearSpace
   }
 })

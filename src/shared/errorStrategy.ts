@@ -4,18 +4,6 @@
  * only for immaterial loss. No Vue or Nuxt UI imports: toasts belong at the call site.
  */
 
-/**
- * Normalized error shape returned by {@link reportCritical}. The renderer pairs
- * this with a `useToast()` call to surface the failure; shared code only
- * produces the normalized data and logs it.
- */
-export interface CriticalError {
-  /** Short call-site context, e.g. `'chat-persist: agent message'`. */
-  context: string
-  message: string
-  cause: unknown
-}
-
 export function errorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : String(err)
   // A rejection that crossed ipcRenderer.invoke arrives wrapped as
@@ -25,15 +13,15 @@ export function errorMessage(err: unknown): string {
 }
 
 /**
- * Logs the failure so it is never silent, and returns a normalized CriticalError for the caller to
+ * Logs the failure so it is never silent, and returns the error message for the caller to
  * surface. Toasts are not raised here: src/shared must not import Nuxt UI or Vue.
  */
-export function reportCritical(context: string, err: unknown): CriticalError {
+export function reportCritical(context: string, err: unknown): string {
   const message = errorMessage(err)
   // Always log — a critical failure must leave a trace even if the call site
   // forgets to surface it.
   console.error(`[critical] ${context}:`, err)
-  return { context, message, cause: err }
+  return message
 }
 
 /**

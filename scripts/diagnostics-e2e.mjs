@@ -321,27 +321,30 @@ async function main() {
   process.exit(failed.length ? 1 : 0)
 }
 
-if (
-  process.platform === 'linux' &&
-  !process.env.KLERON_DIAG_XVFB &&
-  spawnSync('which', ['xvfb-run']).status === 0
-) {
+// Whoever set a display owns it. A second Xvfb on top of the caller's hides the window from it.
+const needsDisplay =
+  process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY
+
+if (needsDisplay) {
   const child = spawnSync(
     'xvfb-run',
     [
       '-a',
       '-s',
-      `${VIEWPORT.width}x${VIEWPORT.height}x24`,
+      `-screen 0 ${VIEWPORT.width}x${VIEWPORT.height}x24`,
       process.execPath,
       ...process.argv.slice(1)
     ],
-    { stdio: 'inherit', env: { ...process.env, KLERON_DIAG_XVFB: '1' } }
+    { stdio: 'inherit' }
   )
+  if (child.error) {
+    console.error('[diagnostics-e2e] no display is set, and xvfb-run could not start one:')
+    console.error(`  ${child.error.message}`)
+  }
   process.exit(child.status ?? 1)
 } else {
   main().catch((err) => {
     console.error(`[diagnostics-e2e] ${err?.stack ?? err}`)
-    const failed = results.filter((r) => !r.ok)
-    process.exit(failed.length || results.length === 0 ? 1 : 0)
+    process.exit(1)
   })
 }

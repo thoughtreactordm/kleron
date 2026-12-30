@@ -123,17 +123,21 @@ describe('AgentSessionService.stop — delegates', () => {
     h.getSetting.mockImplementation(() => 'cancel-all')
   })
 
-  it.each(['model-switch', 'fafo-change', 'worktree-lost', 'error-reap', 'idle'] as const)(
-    'ending a session for %s leaves its delegates running',
-    async (reason) => {
-      const svc = new AgentSessionService()
-      await svc.start({ conversationId: 'c1', brand: 'claude' } as never)
-      svc.stop('c1', reason)
-      expect(h.claude.stop).toHaveBeenCalledWith('c1', reason)
-      expect(h.cancelAll).not.toHaveBeenCalled()
-      expect(h.clearConversation).not.toHaveBeenCalled()
-    }
-  )
+  it.each([
+    'model-switch',
+    'fafo-change',
+    'worktree-lost',
+    'error-reap',
+    'idle',
+    'superseded'
+  ] as const)('ending a session for %s leaves its delegates running', async (reason) => {
+    const svc = new AgentSessionService()
+    await svc.start({ conversationId: 'c1', brand: 'claude' } as never)
+    svc.stop('c1', reason)
+    expect(h.claude.stop).toHaveBeenCalledWith('c1', reason)
+    expect(h.cancelAll).not.toHaveBeenCalled()
+    expect(h.clearConversation).not.toHaveBeenCalled()
+  })
 
   it.each(['cleared', 'retry'] as const)('%s follows the setting', (reason) => {
     const svc = new AgentSessionService()

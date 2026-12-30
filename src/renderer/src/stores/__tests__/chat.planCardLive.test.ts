@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { setupHarness } from './_harness'
-import { useChatStore, injectPlanPart } from '../chat'
+import { useChatStore } from '../chat'
+import { injectPlanPart } from '../../utils/chatPostProcess'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import type { ChatMessage, ChatMessagePart } from '@renderer/types'
 

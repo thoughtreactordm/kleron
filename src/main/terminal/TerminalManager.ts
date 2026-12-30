@@ -1,3 +1,4 @@
+import path from 'path'
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
 import { isWindows } from '@shared/platform'
 import fs from 'fs'
@@ -104,6 +105,11 @@ export function listShells(): ReturnType<typeof listAvailableShells> {
   return listAvailableShells()
 }
 
+/** The helper's state without its path, which holds the user's name. */
+function helperState(status: string | null): string | undefined {
+  return status?.match(/mode=\d+|unavailable|unresolved/)?.[0]
+}
+
 export function spawnTerminal(opts: TerminalSpawnOptions): string {
   const shellConfig = getShellSpawnConfig(opts.shell, opts.command)
   const shell = shellConfig.shell.path
@@ -130,6 +136,8 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     })
 
     if (hasStdin && proc.stdin) {
+      // A write to a process that failed or exited early; the handlers below report it.
+      proc.stdin.on('error', () => {})
       proc.stdin.write(opts.stdinData!, 'utf-8', () => {
         proc.stdin!.end()
       })
@@ -147,23 +155,44 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     }
     ptyRegistry.set(opts.id, pseudoPty as unknown as IPty)
 
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      const data = chunk.toString('utf-8')
+    proc.stdout?.setEncoding('utf8')
+    proc.stdout?.on('data', (data: string) => {
       queueBroadcastText('terminal:data', opts.id, data)
       streamParserService.feed(opts.id, data)
     })
 
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      const data = chunk.toString('utf-8')
+    proc.stderr?.setEncoding('utf8')
+    proc.stderr?.on('data', (data: string) => {
       queueBroadcastText('terminal:data', opts.id, data)
       streamParserService.feedStderr(opts.id, data)
     })
 
-    proc.on('exit', (code) => {
+    const finish = (exitCode: number): void => {
       ptyRegistry.delete(opts.id)
-      streamParserService.detach(opts.id, code ?? 0)
+      streamParserService.detach(opts.id, exitCode)
       kleronMcpService.revokeByTerminal(opts.id)
-      broadcast('terminal:exit', { id: opts.id, exitCode: code ?? 0 })
+      broadcast('terminal:exit', { id: opts.id, exitCode })
+    }
+
+    proc.on('error', (err) => {
+      const message = `Could not run the agent in ${cwd}: ${err.message}`
+      recordDiagnostic({
+        level: 'error',
+        tag: 'terminal:spawn',
+        msg: 'headless agent process error',
+        data: { tabId: opts.id, message }
+      })
+      // A failed kill lands here too; only a process that never started has no `exit` to come.
+      if (proc.pid !== undefined) return
+      queueBroadcastText('terminal:data', opts.id, `\x1b[31m${message}\x1b[0m\r\n`)
+      streamParserService.feedStderr(opts.id, message)
+      finish(1)
+    })
+
+    proc.on('exit', (code, signal) => {
+      // Stop sends SIGINT and closing the tab leaves the registry first: neither is a failure.
+      const killed = !!signal && signal !== 'SIGINT' && ptyRegistry.has(opts.id)
+      finish(code ?? (killed ? 1 : 0))
     })
 
     return opts.id
@@ -179,8 +208,15 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     recordDiagnostic({
       level: 'error',
       tag: 'terminal:spawn',
-      msg: 'Failed for tabId="{optsId}" shell="{shell}" cwd="{cwd}": {detailedMessage}',
-      data: { optsId: opts.id, shell: shell, cwd: cwd, detailedMessage: detailedMessage }
+      msg: 'a terminal could not be started',
+      data: {
+        tabId: opts.id,
+        shell: path.basename(shell),
+        code: (err as NodeJS.ErrnoException | null)?.code,
+        messageChars: message.length,
+        cwdMissing: !isReadableDirectory(cwd),
+        helper: helperState(helperStatus)
+      }
     })
     queueBroadcastText(
       'terminal:data',
@@ -238,7 +274,12 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
         level: 'error',
         tag: 'terminal:spawn',
         msg: 'a terminal exited on launch',
-        data: { tabId: opts.id, shell, how, helperStatus: helperStatus ?? undefined }
+        data: {
+          tabId: opts.id,
+          shell: path.basename(shell),
+          how,
+          helper: helperState(helperStatus)
+        }
       })
     }
 

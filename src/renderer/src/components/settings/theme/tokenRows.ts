@@ -17,9 +17,7 @@ export interface TokenGroupRow {
   readonly id: string
   readonly label: string
   readonly help: string
-  /** Token rows drawn under it, after the query. */
-  readonly total: number
-  /** How many of those carry an override — what the group's revert would clear. */
+  /** How many of its rows, after the query, carry an override — what the group's revert would clear. */
   readonly overridden: number
 }
 
@@ -118,7 +116,6 @@ export function buildTokenRows(input: TokenRowsInput): TokenRows {
       id: group.id,
       label: group.label,
       help: group.help,
-      total: tokens.length,
       overridden: tokens.filter((token) => isOverridden(token.id, overrides)).length
     })
 
@@ -154,7 +151,6 @@ export function buildTokenRows(input: TokenRowsInput): TokenRows {
       id: ORPHAN_GROUP.id,
       label: ORPHAN_GROUP.label,
       help: ORPHAN_GROUP.help,
-      total: orphans.length,
       overridden: orphans.length
     })
 

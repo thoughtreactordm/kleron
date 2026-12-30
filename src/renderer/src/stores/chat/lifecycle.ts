@@ -36,6 +36,7 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     newConversationState,
     notifyScroll,
     pendingParts,
+    pendingPermissions,
     persistentStreamConvIds,
     recordSessionEnd,
     sessionEndStates,
@@ -83,6 +84,7 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
         completeAgentMessage(terminalId, true, 'idle-timeout')
       } else {
         persistentStreamConvIds.delete(conversationId)
+        if (state) state.awaitingPlaceholderId = null
         recordSessionEnd(conversationId, 'idle-timeout')
         // Backgrounded idle session (no active turn to finalize) — still stop
         // its lifetime timer so a refocus doesn't show a dead session ticking.
@@ -177,7 +179,7 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     for (const key of [...persistentStreamConvIds]) {
       if (owned(key)) persistentStreamConvIds.delete(key)
     }
-    for (const map of [sessionEndStates, agentActivity, conversationTasks]) {
+    for (const map of [sessionEndStates, agentActivity, conversationTasks, pendingPermissions]) {
       for (const key of [...map.keys()]) if (owned(key)) map.delete(key)
     }
     if (!convStates.has(DRAFT_KEY)) convStates.set(DRAFT_KEY, newConversationState())
@@ -186,8 +188,6 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
   })
 
   return {
-    _initialized,
-    init,
-    lifecycle
+    init
   }
 }

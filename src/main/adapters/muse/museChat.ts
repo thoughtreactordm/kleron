@@ -9,18 +9,11 @@ import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { AcpChatSession } from '../acp/AcpChatSession'
 import type { AcpExit, AcpProcess } from '../acp/acpProcess'
-import type {
-  AcpChatProfile,
-  AcpConfig,
-  AcpSessionDeps,
-  AcpStartOpts,
-  AcpWanted
-} from '../acp/chatProfile'
+import type { AcpChatProfile, AcpConfig, AcpSessionDeps, AcpWanted } from '../acp/chatProfile'
 import { asRecord, nonEmptyString, type AcpEventDialect, type AcpToolCall } from '../acp/events'
 import type { AcpPermissionDialect, AcpPermissionMeta } from '../acp/permissions'
 
 export type MuseSessionDeps = AcpSessionDeps<AcpProcess>
-export type MuseStartOpts = AcpStartOpts
 
 /** Muse's own tool names → Kleron's canonical tool names (matches toolPartUi.ts). */
 const MUSE_CANONICAL_TOOLS: Record<string, string> = {
@@ -69,6 +62,41 @@ function shellEnvelope(rawOutput: unknown): Record<string, unknown> | undefined 
   return envelope
 }
 
+/** The row Muse opens for a running subagent: `main/<name>/<n>`. It never gets a result. */
+const MUSE_SUBAGENT_ROW = /^main\/(.+)\/\d+$/
+
+function museSubagentName(call: AcpToolCall): string | undefined {
+  return MUSE_SUBAGENT_ROW.exec(call.rawName ?? call.title ?? '')?.[1]
+}
+
+function plainText({ title, rawInput, rawOutput, content }: AcpToolCall): string {
+  return JSON.stringify([title, rawInput, rawOutput, content]).replaceAll('\\', '')
+}
+
+/** Whether a `subagentResult`'s text holds the subagent's path, or its name as a value. */
+function namesSubagent(result: string, name: string): boolean {
+  return result.includes(`main/${name}/`) || result.includes(`"${name}"`)
+}
+
+/**
+ * The subagent rows a `subagentResult` ends. No raw Muse event of one has been recorded, so a
+ * result that names no subagent only counts: the rows end once each could have had its own.
+ */
+function finishedSubagentRows(call: AcpToolCall, calls: readonly AcpToolCall[]): AcpToolCall[] {
+  if ((call.rawName ?? call.title) !== 'subagentResult') return []
+  const rows = calls.flatMap((row) => {
+    const name = museSubagentName(row)
+    return name && row.announced ? [{ row, name }] : []
+  })
+  const results = calls
+    .filter((c) => c.settled && (c.rawName ?? c.title) === 'subagentResult')
+    .map(plainText)
+  const named = rows.filter(({ name }) => results.some((r) => namesSubagent(r, name)))
+  const unnamed = results.filter((r) => !rows.some(({ name }) => namesSubagent(r, name)))
+  const done = unnamed.length >= rows.length - named.length ? rows : named
+  return done.map(({ row }) => row).filter((row) => !row.settled)
+}
+
 /** Muse echoes the shell command as a leading fenced block in result text. */
 function stripEchoedCommand(text: string, call: AcpToolCall): string {
   if (call.rawName !== 'powershell' && call.kind !== 'execute') return text
@@ -100,6 +128,7 @@ export const MUSE_EVENT_DIALECT: AcpEventDialect = {
   // opaque :none.
   infoKind: (update) => (nonEmptyString(museMeta(update)?.branch) ? 'branch' : undefined),
   resultText: (text, call) => stripEchoedCommand(text, call),
+  alsoFinished: finishedSubagentRows,
   patchToolCall(call: AcpToolCall, update: ToolCallUpdate): void {
     // Non-standard: Muse repeats its own tool name on the call (`powershell`,
     // `read_file`, …). Fall back to the previously merged name when a

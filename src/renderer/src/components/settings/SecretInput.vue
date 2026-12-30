@@ -90,7 +90,7 @@ async function clear(): Promise<void> {
     await window.api.secretsClear(props.secretKey)
     draft.value = ''
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err)
+    error.value = errorMessage(err)
   }
 }
 </script>

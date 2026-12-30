@@ -18,7 +18,7 @@ import {
   type FrontmatterEntry
 } from '../utils/frontmatter'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import { isShown, spaceSlots } from '../composables/spaceScope'
+import { isShown, spaceSlots, type SlotKey } from '../composables/spaceScope'
 import { notifyError } from '../utils/notifyError'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
@@ -105,8 +105,20 @@ export const useProseStore = defineStore('prose', () => {
   /** Bumped by the palette command; the mounted panel collapses or expands its navigator rail. */
   const navigatorToggleRequests = ref(0)
 
+  /** The unsaved docs of one space, or of every live space. */
+  function dirtyTabsIn(scope: SlotKey | 'all'): ProseTab[] {
+    const inScope =
+      scope === 'all' ? [...slots.each()].map(([, slot]) => slot) : [slots.peek(scope)]
+    return inScope.flatMap((slot) => (slot?.tabs ?? []).filter((t) => t.isDirty))
+  }
+
+  /** A tab by id, in whichever live space holds it: a save can finish after a switch. */
   function getTab(id: string): ProseTab | null {
-    return tabs.value.find((t) => t.id === id) ?? null
+    for (const [, slot] of slots.each()) {
+      const tab = slot.tabs.find((t) => t.id === id)
+      if (tab) return tab
+    }
+    return null
   }
 
   function findByPath(filepath: string): ProseTab | null {
@@ -328,11 +340,6 @@ export const useProseStore = defineStore('prose', () => {
   /** A doc opened from search; the panel selects the first match once its editor mounts. */
   const revealMatch = ref<{ tabId: string; terms: string[] } | null>(null)
 
-  function clearAll(): void {
-    tabs.value = []
-    activeTabId.value = null
-  }
-
   // Root ids here are session workspace folder ids; main maps them to the portable keys stored in
   // prose.json.
 
@@ -528,6 +535,7 @@ export const useProseStore = defineStore('prose', () => {
     activeTab,
     hasDirtyTabs,
     navigatorToggleRequests,
+    dirtyTabsIn,
     getTab,
     findByPath,
     newDoc,
@@ -553,7 +561,6 @@ export const useProseStore = defineStore('prose', () => {
     promotePath,
     searchFocusRequested,
     revealMatch,
-    clearAll,
     config,
     recent,
     configError,

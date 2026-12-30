@@ -90,6 +90,25 @@ describe('replaceAllInContent', () => {
     expect(count).toBe(3)
   })
 
+  it('anchors ^ and $ to each line and keeps CRLF endings', () => {
+    expect(replaceAllInContent('foo\nfoo\nx foo', 'bar', regex('^foo'))).toEqual({
+      nextContent: 'bar\nbar\nx foo',
+      count: 2
+    })
+    expect(replaceAllInContent('a;\r\nb;\r\n', '', regex(';$'))).toEqual({
+      nextContent: 'a\r\nb\r\n',
+      count: 2
+    })
+  })
+
+  it('never matches across lines, which the search does not list', () => {
+    expect(replaceAllInContent('log(a)\nlog(\n  keepMe\n)', '', regex('log\\([^)]*\\)'))).toEqual({
+      nextContent: '\nlog(\n  keepMe\n)',
+      count: 1
+    })
+    expect(replaceAllInContent('a  b\n\nc', ' ', regex('\\s+')).nextContent).toBe('a b\n\nc')
+  })
+
   it('returns count 0 when nothing matches', () => {
     const { nextContent, count } = replaceAllInContent('foo', 'bar', literal('baz'))
     expect(nextContent).toBe('foo')
@@ -134,6 +153,14 @@ describe('buildLineDiffPreview', () => {
     expect(lit).toEqual([
       { text: 'foo', kind: 'removed' },
       { text: '[$1]', kind: 'added' }
+    ])
+  })
+
+  it('expands groups of a pattern that depends on the text around the match', () => {
+    expect(buildLineDiffPreview('foo', [{ start: 1, end: 3 }], '[$1]', regex('\\B(oo)'))).toEqual([
+      { text: 'f', kind: 'plain' },
+      { text: 'oo', kind: 'removed' },
+      { text: '[oo]', kind: 'added' }
     ])
   })
 })

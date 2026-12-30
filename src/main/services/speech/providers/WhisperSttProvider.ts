@@ -9,7 +9,6 @@ import path from 'path'
 import type {
   EnsureSttOptions,
   MainSttProvider,
-  SttCapabilities,
   TranscribeOptions,
   TranscribeResult,
   WhisperInstallProgress
@@ -31,10 +30,6 @@ export class WhisperSttProvider implements MainSttProvider {
   readonly id = 'whisper' as const
   private procs = new Map<string, ChildProcess>()
   private installer = new WhisperModelInstaller()
-
-  capabilities(): SttCapabilities {
-    return { offline: true, streaming: false, languageSelect: true, runsIn: 'main' }
-  }
 
   async ensureReady(
     opts: EnsureSttOptions,

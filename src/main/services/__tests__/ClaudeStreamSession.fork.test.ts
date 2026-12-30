@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 // flag is not a spawn arg: there is no session to fork.
 
 const spawned: string[][] = []
+const cli = { exitsAtOnce: false }
 
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
@@ -12,13 +13,19 @@ vi.mock('child_process', async (importOriginal) => ({
     spawned.push([...args])
     const proc = new EventEmitter()
     const stdout = new EventEmitter()
+    if (cli.exitsAtOnce)
+      setImmediate(() => {
+        proc.emit('exit', 1, null)
+        // Node emits both in one tick when the pipes are already closed.
+        proc.emit('close', 1, null)
+      })
     const stdin = Object.assign(new EventEmitter(), {
       write(data: string) {
         // The resume handshake is the same for a fork. Answer it so start()
         // settles without waiting out the confirm timeout.
         try {
           const msg = JSON.parse(data) as { request_id?: string; request?: { subtype?: string } }
-          if (msg.request?.subtype === 'initialize' && msg.request_id) {
+          if (msg.request?.subtype === 'initialize' && msg.request_id && !cli.exitsAtOnce) {
             const id = msg.request_id
             setImmediate(() => {
               stdout.emit(
@@ -174,5 +181,37 @@ describe('ClaudeStreamSession reply streaming', () => {
     settingsThrow.value = true
     expect(fn()).toBe(true)
     settingsThrow.value = false
+  })
+})
+
+describe('ClaudeStreamSession start that must be confirmed', () => {
+  it.each([
+    [false, true],
+    [true, false]
+  ])('waits to see whether the CLI is up (exits at once: %s)', async (exits, alive) => {
+    cli.exitsAtOnce = exits
+    const service = new ClaudeStreamSessionService()
+    services.push(service)
+    await service.start({ conversationId: 'retry', cwd: '/tmp', retryOfMessageId: 'u1' })
+    cli.exitsAtOnce = false
+    expect(service.isAlive('retry')).toBe(alive)
+  })
+
+  it.each([
+    { resumeSessionId: 'gone' },
+    { retryOfMessageId: 'u1' },
+    {
+      resumeSessionId: 's1',
+      forkSession: true,
+      rewind: { sessionId: 's1', entryId: 'refused' },
+      retryOfMessageId: 'u1'
+    }
+  ])('does not report a CLI that quits before it is up as a crash (%o)', async (opts) => {
+    const detach = vi.spyOn(streamParserService, 'detach')
+    cli.exitsAtOnce = true
+    await start({ conversationId: 'quits', cwd: '/tmp', ...opts })
+    cli.exitsAtOnce = false
+    expect(detach).not.toHaveBeenCalled()
+    detach.mockRestore()
   })
 })

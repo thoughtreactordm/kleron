@@ -2,11 +2,6 @@
 // the preload bridge and the picker, which only displays it. Sign-in is Muse's own (`muse login`),
 // never Kleron's to describe.
 
-export interface MuseCatalogModel {
-  key: string
-  displayName: string
-}
-
 export interface MuseCatalogHealth {
   state: 'ok' | 'degraded'
   reason?: 'not-installed' | 'not-signed-in' | 'not-running'

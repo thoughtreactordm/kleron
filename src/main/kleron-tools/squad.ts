@@ -112,14 +112,15 @@ export const squadAsk = defineTool({
         const recs = backend!.fileAsks
           ? backend!.fileAsks(job.id, inputs)
           : inputs.map((input) => backend!.fileAsk(job.id, input))
-        if (recs.length === 1) {
+        const ids = [...new Set(recs.map((r) => r.id))]
+        if (ids.length === 1) {
           return textResult(
-            `Filed for the owner (ask ${recs[0].id}): it is in Needs you, and they act on it. ` +
+            `Filed for the owner (ask ${ids[0]}): it is in Needs you, and they act on it. ` +
               "Don't wait for it. Carry on with the rest of the job, and list it in your final report."
           )
         }
         return textResult(
-          `Filed ${recs.length} delete asks for the owner (${recs.map((r) => r.id).join(', ')}): ` +
+          `Filed ${ids.length} delete asks for the owner (${ids.join(', ')}): ` +
             "they are in Needs you, and they act on them. Don't wait for them. Carry on with " +
             'the rest of the job, and list them in your final report.'
         )

@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type, @typescript-eslint/no-require-imports */
 // Minimal LSP server for `LanguageServerManager` tests, speaking the real protocol over pipes so
 // framing and supervision are exercised. Flags: `--no-references`, `--garbage` (unframed stdout
-// line), `--slow-init <ms>`, `--suffix`, `--tcp <port>` (0 lets the OS choose; printed as
-// `LISTENING <port>`).
+// line), `--slow-init <ms>`, `--fail-init` (refuses `initialize`, naming its pid),
+// `--crash-on-open`, `--suffix`, `--tcp <port>` (0 lets the OS choose; printed as `LISTENING <port>`).
 
 const net = require('net')
 
@@ -99,6 +99,7 @@ function handle(message) {
   // Both of these are driven as requests so a test can await them, but they
   // work as notifications too.
   if (message.method === 'kleron/crash') process.exit(3)
+  if (message.method === 'textDocument/didOpen' && hasFlag('--crash-on-open')) process.exit(3)
   if (message.method === 'kleron/publish') {
     send({
       jsonrpc: '2.0',
@@ -148,6 +149,14 @@ function handle(message) {
 
   switch (message.method) {
     case 'initialize': {
+      if (hasFlag('--fail-init')) {
+        send({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: { message: `init refused by ${process.pid}` }
+        })
+        break
+      }
       const result = {
         capabilities: {
           textDocumentSync: 1,

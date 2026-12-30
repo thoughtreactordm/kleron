@@ -28,20 +28,14 @@ export function getPopoutWindows(): Map<string, PopoutEntry> {
   return popoutWindows
 }
 
-export function getPopoutWindow(panelId: string): BrowserWindow | undefined {
-  return popoutWindows.get(panelId)?.win
-}
-
 function getSavedBounds(panelId: string): PopoutBounds | undefined {
   const all = settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined
   return all?.[panelId]
 }
 
 function saveBounds(panelId: string, bounds: PopoutBounds): void {
-  const all =
-    (settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined) ?? {}
-  all[panelId] = bounds
-  settingsService.set('layout.popoutBounds' as never, all as never)
+  const all = settingsService.get('layout.popoutBounds')
+  settingsService.set('layout.popoutBounds', { ...all, [panelId]: bounds })
 }
 
 export function createPopoutWindow(
@@ -95,7 +89,11 @@ export function createPopoutWindow(
   win.webContents.setWindowOpenHandler((details) => {
     try {
       const parsed = new URL(details.url)
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      if (
+        parsed.protocol === 'http:' ||
+        parsed.protocol === 'https:' ||
+        parsed.protocol === 'mailto:'
+      ) {
         void shell.openExternal(parsed.toString())
       }
     } catch {
@@ -133,7 +131,11 @@ export function createPopoutWindow(
     boundsTimer = setTimeout(() => {
       if (win.isDestroyed()) return
       const rect = win.getBounds()
-      saveBounds(panelId, rect)
+      try {
+        saveBounds(panelId, rect)
+      } catch (err) {
+        console.warn('[popout] could not save the window position', err)
+      }
     }, 500)
   }
   win.on('resize', persistBounds)

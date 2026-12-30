@@ -7,7 +7,12 @@ import { broadcast } from '../services/windowBroadcast'
 import { getPreviewSessionManager } from './PreviewSessionManager'
 import { getPreviewTargetRoot } from './previewTarget'
 import { pickTargetSession } from './previewAgentState'
-import { grantedTiers, hasAnyPreviewGrant, revokePreviewGrant } from './previewGrants'
+import {
+  grantedTiers,
+  hasAnyPreviewGrant,
+  onPreviewGrantExpired,
+  revokePreviewGrant
+} from './previewGrants'
 
 /**
  * The one session every preview tool targets: the target root's, preferring ready > starting >
@@ -25,6 +30,8 @@ export function broadcastPreviewControl(conversationId: string): void {
     tiers: grantedTiers(conversationId)
   })
 }
+
+onPreviewGrantExpired(broadcastPreviewControl)
 
 /** User-initiated revoke from the preview indicator — drops all tiers and re-shows the honest state. */
 export function revokeAgentPreviewControl(conversationId: string): void {

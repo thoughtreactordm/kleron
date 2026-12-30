@@ -90,7 +90,6 @@ function ctx(): UsageFetchContext {
     now: NOW,
     env: {},
     homeDir: '/home/user',
-    platform: 'linux',
     fetch: vi.fn() as unknown as typeof globalThis.fetch,
     getSecret: () => '',
     log: () => {}

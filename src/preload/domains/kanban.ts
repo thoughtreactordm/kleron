@@ -35,8 +35,6 @@ export const kanbanApi = {
   kanbanIsInitialized: () => invokeIpc('kanban:isInitialized'),
   kanbanInit: (options?: KanbanInitOptions) => invokeIpc('kanban:init', options),
   kanbanGetBoard: (root?: string) => invokeIpc('kanban:getBoard', root),
-  kanbanListCards: (filter?: { status?: string }) => invokeIpc('kanban:listCards', filter),
-  kanbanGetCard: (taskId: string) => invokeIpc('kanban:getCard', taskId),
   kanbanCreateCard: (input: KanbanCardCreate) => invokeIpc('kanban:createCard', input),
   kanbanUpdateCard: (taskId: string, patch: KanbanCardUpdate) =>
     invokeIpc('kanban:updateCard', taskId, patch),
@@ -81,9 +79,6 @@ export const kanbanApi = {
 
   // Workstream registry in `.kleron/workstreams.json`.
   workstreamGetSnapshot: () => invokeIpc('workstream:getSnapshot'),
-  workstreamList: () => invokeIpc('workstream:list'),
-  workstreamGet: (tag: string) => invokeIpc('workstream:get', tag),
-  workstreamResolveConfig: () => invokeIpc('workstream:resolveConfig'),
   workstreamCreate: (input: WorkstreamCreate) => invokeIpc('workstream:create', input),
   workstreamUpdate: (tag: string, patch: WorkstreamUpdate) =>
     invokeIpc('workstream:update', tag, patch),

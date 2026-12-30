@@ -3,15 +3,9 @@
     class="code-preview"
     :class="{ 'with-line-numbers': showLineNumbers }"
   >
-    <div
-      v-if="error"
-      class="code-preview__error"
-    >
-      <span class="text-xs text-muted font-mono">{{ error }}</span>
-    </div>
     <!-- eslint-disable-next-line vue/no-v-html -->
     <div
-      v-else-if="html"
+      v-if="html"
       class="code-preview__body"
       v-html="html"
     />
@@ -57,7 +51,6 @@ const props = withDefaults(
 )
 
 const html = ref<string>('')
-const error = ref<string>('')
 
 /**
  * Slice `code` to the requested line range. Lines are 1-indexed per the prop
@@ -86,7 +79,6 @@ const plainCode = computed(
 )
 
 async function highlight(): Promise<void> {
-  error.value = ''
   html.value = ''
 
   if (!props.code) {
@@ -114,9 +106,7 @@ async function highlight(): Promise<void> {
 
     html.value = highlighted
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    error.value = `Highlight error: ${message}`
-    html.value = `<pre class="code-preview__fallback"><code>${escapeHtml(props.code)}</code></pre>`
+    console.warn('[shiki] highlighting failed, the code stays plain', err)
   }
 }
 
@@ -136,15 +126,6 @@ function lineNumberTransformer(lineOffset: number): ShikiTransformer {
       node.properties['data-line'] = String(lineOffset + line - 1)
     }
   }
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;')
 }
 
 onMounted(() => {
@@ -172,14 +153,11 @@ watch(
   position: relative;
   overflow: auto;
   background: var(--ui-bg-elevated);
-  border-radius: 6px;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-lg);
   font-family: var(--kleron-type-mono-family);
   font-size: 0.875rem;
   line-height: 1.6;
-}
-
-.code-preview__error {
-  padding: 0.75rem 1rem;
 }
 
 .code-preview :deep(pre) {

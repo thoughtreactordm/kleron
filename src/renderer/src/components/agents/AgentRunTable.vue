@@ -254,7 +254,7 @@
               :aria-label="`${row.getIsExpanded() ? 'Collapse' : 'Expand'} Ungrouped`"
               data-chat-group-toggle
               class="shrink-0 p-0 text-dimmed hover:text-default"
-              @click="toggleGroupRow(UNGROUPED_KEY)"
+              @click.stop="toggleGroupRow(UNGROUPED_KEY)"
             >
               <UIcon
                 :name="row.getIsExpanded() ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
@@ -1121,7 +1121,11 @@ function groupTotalCostLabel(row: TableRow<ConversationRunGroup>): string | unde
       hasEstimated = true
     }
   }
-  if (reported > 0) return formatCost(reported)
+  if (reported > 0) {
+    return hasEstimated
+      ? `${formatCost(reported)} ${estimateNote(estimated)}`
+      : formatCost(reported)
+  }
   if (hasEstimated) return formatEstimate(estimated)
   return undefined
 }

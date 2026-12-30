@@ -599,10 +599,6 @@ export class SquadHost {
     )
   }
 
-  latestBrief(): SquadBrief | null {
-    return this.deps.store.latestBrief()
-  }
-
   briefOf(jobId: string): SquadBrief | null {
     return this.deps.store.briefFor(jobId)
   }

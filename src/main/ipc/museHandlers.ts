@@ -1,13 +1,9 @@
 import { tmpdir } from 'os'
+import { app } from 'electron'
 import type { MuseCatalogHealth, MuseModelList } from '../../shared/museCatalog'
 import { MuseStartError } from '../adapters/muse/museAcp'
 import { cachedMuseCatalog, loadMuseCatalog, museInstalled } from '../adapters/muse/museCatalog'
 import { handleIpc } from './typedIpc'
-
-export interface MuseModelInfo {
-  key: string
-  displayName: string
-}
 
 /**
  * The chat models `muse acp` offers, from a short session (no prompt, so
@@ -31,7 +27,8 @@ async function listMuseModels(force: boolean): Promise<MuseModelList> {
     )
   }
   try {
-    const catalog = (!force && cachedMuseCatalog()) || (await loadMuseCatalog(tmpdir()))
+    const catalog =
+      (!force && cachedMuseCatalog()) || (await loadMuseCatalog(tmpdir(), app.getVersion()))
     return {
       models: catalog.models.map((m) => ({ key: m.id, displayName: m.name })),
       health: catalog.models.length
@@ -56,10 +53,6 @@ async function listMuseModels(force: boolean): Promise<MuseModelList> {
 }
 
 export function registerMuseHandlers(): void {
-  // Filesystem-only probe (`muse` resolvable, never spawned) so pickers can
-  // reserve the Muse slot at boot while discovery itself stays lazy.
-  handleIpc('muse:isInstalled', (): boolean => museInstalled())
-
   handleIpc('muse:listModels', async (_event, force?: unknown): Promise<MuseModelList> =>
     listMuseModels(force === true)
   )

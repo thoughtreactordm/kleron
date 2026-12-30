@@ -23,7 +23,6 @@ const props = defineProps<{
   params?: {
     api?: { id: string; title: string; close?: () => void }
     params?: { instanceId?: string; groupId?: string }
-    containerApi?: unknown
   }
 }>()
 

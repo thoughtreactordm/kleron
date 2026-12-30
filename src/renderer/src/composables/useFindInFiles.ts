@@ -42,6 +42,8 @@ export interface ReplaceSnapshotEntry {
   absPath: string
   file: string
   previousContent: string
+  /** What the replace wrote. Undo leaves the file alone once it holds anything else. */
+  replacedContent: string
   wasDirty: boolean
 }
 
@@ -64,9 +66,10 @@ let subscribed = false
 const groupIndex = new Map<string, FindFileGroup>()
 let groupOrder: FindFileGroup[] = []
 
-function currentReplaceOptions(): ReplaceOptions {
+export function currentReplaceOptions(): ReplaceOptions {
   return {
-    query: findQuery.value,
+    // Trimmed as `runFind` searches it, so a replace covers exactly the listed matches.
+    query: findQuery.value.trim(),
     isRegex: findIsRegex.value,
     caseSensitive: findCaseSensitive.value,
     wholeWord: findWholeWord.value
@@ -128,6 +131,7 @@ export async function replaceSingleMatch(
       currentReplaceOptions()
     )
     if (!replaced) return false
+    await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
     lastReplaceSnapshot.value = {
       totalMatches: 1,
       fileCount: 1,
@@ -136,11 +140,11 @@ export async function replaceSingleMatch(
           absPath: group.absPath,
           file: group.file,
           previousContent: content,
+          replacedContent: nextContent,
           wasDirty
         }
       ]
     }
-    await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
     void runFind()
     return true
   } catch (err) {
@@ -177,14 +181,15 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
         currentReplaceOptions()
       )
       if (count === 0) continue
+      await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
       entries.push({
         absPath: group.absPath,
         file: group.file,
         previousContent: content,
+        replacedContent: nextContent,
         wasDirty
       })
       totalMatches += count
-      await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
     }
     if (entries.length === 0) return null
     const snapshot: ReplaceSnapshot = {
@@ -221,11 +226,11 @@ export async function undoLastReplace(): Promise<boolean> {
   replaceBusy.value = true
   const skipped: string[] = []
   try {
-    const codeStore = useCodeStore()
     for (const entry of snapshot.entries) {
-      if (entry.wasDirty && codeStore.unsavedBufferFor(entry.absPath) === null) {
-        // The dirty tab was saved or closed since Replace All; overwriting disk
-        // would clobber newer edits, so leave it untouched.
+      // A read fails when the file is gone, which is also a change since the replace.
+      const now = await readFileOrDirtyBuffer(entry.absPath).catch(() => null)
+      if (now?.wasDirty !== entry.wasDirty || now.content !== entry.replacedContent) {
+        // Edited, saved or closed since the replace: writing the old text would lose newer edits.
         skipped.push(entry.file)
         continue
       }
@@ -235,8 +240,8 @@ export async function undoLastReplace(): Promise<boolean> {
     void runFind()
     if (skipped.length > 0) {
       notifyError({
-        title: 'Some dirty tabs were skipped on undo',
-        description: `Closed or already-saved buffers were left untouched to avoid overwriting newer edits: ${skipped.join(', ')}`
+        title: 'Some files were skipped on undo',
+        description: `Files edited, saved or closed since the replace were left as they are: ${skipped.join(', ')}`
       })
     }
     return true

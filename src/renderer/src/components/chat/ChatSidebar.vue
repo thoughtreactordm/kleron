@@ -688,9 +688,8 @@ async function openAllInGroup(groupId: string): Promise<void> {
 
 async function createChatInGroup(groupId: string): Promise<void> {
   try {
-    const convId = await chatStore.createConversation()
+    const convId = await chatStore.createConversation(undefined, { hub: embedded, groupId })
     if (!convId) return
-    await chatStore.setConversationGroup(convId, groupId)
     if (!embedded && layoutStore.multipleChatsAllowed) {
       await layoutStore.openConversationInGroup(convId, groupId)
     } else {
@@ -765,12 +764,16 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
             {
               label: 'Open in new panel',
               icon: 'i-tabler-layout-sidebar-right-expand',
-              onSelect: () => {
-                const gid = groupIdOf(conv)
-                if (gid) {
-                  void layoutStore.openConversationInGroup(conv.id, gid)
-                } else {
-                  void layoutStore.showConversationPanel(conv.id)
+              onSelect: async () => {
+                try {
+                  const gid = groupIdOf(conv)
+                  if (gid) {
+                    await layoutStore.openConversationInGroup(conv.id, gid)
+                  } else {
+                    await layoutStore.showConversationPanel(conv.id)
+                  }
+                } catch (error) {
+                  notifyError({ title: "Couldn't open the chat in a new panel", error })
                 }
                 chatStore.setSidebarOpen(false)
               }

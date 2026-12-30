@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { Job } from '../familiar/squad'
 import {
   compactionTranscript,
-  estimateTokens,
   isJobLineMessage,
   jobLine,
   jobLineEvent,
@@ -166,10 +165,6 @@ describe('planCompaction', () => {
   it('always keeps the last message, however long', () => {
     const thread = [msg('u1', 'user', 40), msg('a1', 'agent', 4000)]
     expect(planCompaction(thread, 100)?.map((m) => m.id)).toEqual(['u1'])
-  })
-
-  it('counts tokens at about four characters each', () => {
-    expect(estimateTokens('abcdefgh')).toBe(2)
   })
 })
 

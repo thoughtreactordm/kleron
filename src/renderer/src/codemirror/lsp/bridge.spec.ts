@@ -4,10 +4,11 @@ import {
   _resetLspBridge,
   currentVersion,
   forgetReleasedSessions,
+  isLspCapableLanguage,
   nextVersion,
   registerDiagnosticsSink,
-  serverStatuses,
-  startLspBridge
+  startLspBridge,
+  statusesForLanguage
 } from './bridge'
 import { pathToUri } from './protocol'
 
@@ -50,6 +51,28 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('languages with a server', () => {
+  it('re-reads the list when the registry changes', async () => {
+    let languages = ['go', 'vue']
+    let registryChanged: () => void = () => {}
+    vi.stubGlobal('window', {
+      api: {
+        onLspDiagnostics: () => {},
+        lspLanguages: async () => languages,
+        onLspRegistryChanged: (cb: () => void) => (registryChanged = cb)
+      }
+    })
+    startLspBridge()
+    await vi.waitFor(() => expect(isLspCapableLanguage('go')).toBe(true))
+    expect(isLspCapableLanguage('zig')).toBe(false)
+
+    languages = ['vue', 'zig']
+    registryChanged()
+    await vi.waitFor(() => expect(isLspCapableLanguage('zig')).toBe(true))
+    expect(isLspCapableLanguage('go')).toBe(false)
+  })
+})
+
 describe('forgetReleasedSessions (WS35-14)', () => {
   it('drops a released server’s diagnostics and status, keeping the others', () => {
     const { publish, setStatus } = startWithFakeApi()
@@ -64,7 +87,7 @@ describe('forgetReleasedSessions (WS35-14)', () => {
     forgetReleasedSessions({ sessions: [{ serverId: 'vue', root: '/work/a', uris: [URI] }] })
 
     expect(seen.at(-1)).toEqual(['tsserver'])
-    expect([...serverStatuses.keys()]).toEqual(['typescript /work/a'])
+    expect(statusesForLanguage('vue').map((s) => s.serverId)).toEqual(['typescript'])
   })
 
   it('clears the squiggles entirely once every server is released', () => {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parse } from 'smol-toml'
 import {
   detectNoctaliaVersion,
-  registerNoctaliaTemplate,
+  registerTemplate,
   setupMatugen,
   setupNoctalia
 } from './noctaliaSetup'
@@ -48,13 +48,13 @@ describe('Noctalia setup', () => {
       '# my templates\n[templates.editor]\ninput_path = "editor.json"\noutput_path = "out.json"\n'
     const input = path.join(root, 'a "quoted" directory', 'template.json')
     const output = path.join(root, 'palette.json')
-    const next = registerNoctaliaTemplate(original, 'v4', input, output)
+    const next = registerTemplate(original, ['templates'], input, output, 'Noctalia')
     expect(next).toContain(original.trimEnd())
     expect((parse(next).templates as Record<string, unknown>).kleron).toEqual({
       input_path: input,
       output_path: output
     })
-    expect(registerNoctaliaTemplate(next, 'v4', input, output)).toBe(next)
+    expect(registerTemplate(next, ['templates'], input, output, 'Noctalia')).toBe(next)
   })
 
   it('refuses conflicting entries including quoted TOML keys, before altering files', () => {
@@ -85,7 +85,13 @@ describe('Noctalia setup', () => {
     const devPalette = path.join(root, 'Kleron-dev', 'noctalia-palette.json')
     fs.mkdirSync(path.dirname(devPalette))
     fs.writeFileSync(devPalette, '{"dark":{}}')
-    const original = registerNoctaliaTemplate('# mine\n', 'v5', template, devPalette)
+    const original = registerTemplate(
+      '# mine\n',
+      ['theme', 'templates', 'user'],
+      template,
+      devPalette,
+      'Noctalia'
+    )
     fs.writeFileSync(path.join(root, 'kleron.toml'), original)
     const shared = path.join(root, 'state', 'noctalia-palette.json')
     setupNoctalia(root, shared, 'v5')
@@ -101,7 +107,9 @@ describe('Noctalia setup', () => {
   it('refuses a disabled Kleron-managed entry', () => {
     const template = path.join(root, 'templates', 'kleron.json')
     const original = `[templates.kleron]\ninput_path = ${JSON.stringify(template)}\noutput_path = "x"\nenabled = false\n`
-    expect(() => registerNoctaliaTemplate(original, 'v4', template, 'y')).toThrow('disabled')
+    expect(() => registerTemplate(original, ['templates'], template, 'y', 'Noctalia')).toThrow(
+      'disabled'
+    )
   })
 
   it('does not overwrite a customized template', () => {

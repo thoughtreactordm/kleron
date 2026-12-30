@@ -159,21 +159,22 @@ export function useComposerTuning(convId: Ref<string | null>) {
   }
 
   const showContext = isOllama
+  // Settings takes any size, so the slider sits at the nearest stop and the label shows the value.
+  const numCtx = computed(() => settingsStore.get('ollama.numCtx') as number)
   const ctxIndex = computed({
     get: () => {
-      const idx = OLLAMA_CTX_STEPS.indexOf(settingsStore.get('ollama.numCtx') as number)
-      return idx >= 0 ? idx : 2
+      const gaps = OLLAMA_CTX_STEPS.map((step) => Math.abs(step - numCtx.value))
+      return gaps.indexOf(Math.min(...gaps))
     },
     set: (idx: number) => {
       settingsStore.set('ollama.numCtx', OLLAMA_CTX_STEPS[idx] ?? 8192)
     }
   })
-  const ctxValueLabel = computed(() => ctxLabel(OLLAMA_CTX_STEPS[ctxIndex.value] ?? 8192))
+  const ctxValueLabel = computed(() => ctxLabel(numCtx.value))
 
   const hasTuning = computed(() => showEffort.value || showContext.value || showMode.value)
 
   return {
-    agent,
     showEffort,
     sentEffort,
     effortOptions,

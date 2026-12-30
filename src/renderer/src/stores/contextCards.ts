@@ -4,6 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { summarizeRun } from '@shared/checks'
+import { toPlain } from '@renderer/utils/plainCopy'
 
 import { dockviewApi } from './dockviewApi'
 import { useChatRoutingStore } from './chat/routing'
@@ -142,17 +143,12 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   }
 
   const cards = computed(() => list())
-  const pinnedCards = computed(() => list().filter((c) => c.pinned))
-  const cardCount = computed(() => pinnedCards.value.length)
 
   function cardsFor(tray: TrayKey): ContextCard[] {
     return list(tray)
   }
   function pinnedCardsFor(tray: TrayKey): ContextCard[] {
     return list(tray).filter((c) => c.pinned)
-  }
-  function cardCountFor(tray: TrayKey): number {
-    return pinnedCardsFor(tray).length
   }
 
   /**
@@ -166,7 +162,7 @@ export const useContextCardsStore = defineStore('contextCards', () => {
 
   function add(card: ContextCard, tray?: TrayKey): void {
     if (shouldForwardToMain()) {
-      // Strip Vue reactive proxies (e.g. kanban card.labels) before structured-clone IPC.
+      // JSON, not toPlain: card builders leave absent fields as `undefined`.
       const plainCard = JSON.parse(JSON.stringify(card)) as ContextCard
       window.api
         .popoutDispatch({ kind: 'pin-context-card', card: plainCard })
@@ -241,15 +237,6 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     if (idx !== -1) bucket.splice(idx, 1)
   }
 
-  function reorder(ids: string[], tray?: TrayKey): void {
-    const bucket = list(tray)
-    const map = new Map(bucket.map((c) => [c.id, c]))
-    const reordered = ids.flatMap((id) => (map.has(id) ? [map.get(id)!] : []))
-    const mentioned = new Set(ids)
-    const rest = bucket.filter((c) => !mentioned.has(c.id))
-    bucket.splice(0, bucket.length, ...reordered, ...rest)
-  }
-
   function setHint(id: string, hint: string, tray?: TrayKey): void {
     const card = list(tray).find((c) => c.id === id)
     if (!card) return
@@ -258,9 +245,8 @@ export const useContextCardsStore = defineStore('contextCards', () => {
 
   function patchMetadata(id: string, metadata: Record<string, unknown>, tray?: TrayKey): void {
     if (shouldForwardToMain()) {
-      const plainMetadata = JSON.parse(JSON.stringify(metadata)) as Record<string, unknown>
       window.api
-        .popoutDispatch({ kind: 'patch-context-card-metadata', id, metadata: plainMetadata })
+        .popoutDispatch({ kind: 'patch-context-card-metadata', id, metadata: toPlain(metadata) })
         .catch((err: unknown) => {
           console.warn('[contextCards] popout metadata patch failed', err)
         })
@@ -379,15 +365,11 @@ export const useContextCardsStore = defineStore('contextCards', () => {
 
   return {
     cards,
-    pinnedCards,
-    cardCount,
     previewExpanded,
     cardsFor,
     pinnedCardsFor,
-    cardCountFor,
     add,
     remove,
-    reorder,
     setHint,
     patchMetadata,
     imagePathFor,

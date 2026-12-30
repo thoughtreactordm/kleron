@@ -1,6 +1,6 @@
 // Production ExecutorRegistry singleton with the built-in executors wired once. Static-import all
-// Electron-bound deps here: executor modules keep lazy require() fallbacks for vitest, but those
-// break once electron-vite bundles main into `out/main/index.js`, so production must inject.
+// Electron-bound deps here: a lazy require() in an executor module breaks once electron-vite bundles
+// main into `out/main/index.js`.
 
 import type { StreamEvent } from '../../../shared/streamEvents'
 import { agentSessionService } from '../AgentSessionService'

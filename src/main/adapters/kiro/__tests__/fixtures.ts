@@ -74,10 +74,3 @@ export function wireMessages(
     (e): e is Extract<FixtureEntry, { msg: WireMessage }> => e.dir === 'client' || e.dir === 'agent'
   )
 }
-
-/** Every `session/update` payload the agent sent, in order. */
-export function sessionUpdates(entries: FixtureEntry[]): Array<Record<string, unknown>> {
-  return wireMessages(entries)
-    .filter((e) => e.dir === 'agent' && e.msg.method === 'session/update')
-    .map((e) => (e.msg.params as { update: Record<string, unknown> }).update)
-}

@@ -23,7 +23,6 @@ export interface RunRegistry<T> {
 }
 
 export interface DevServerRunOptions<T extends RunPty> {
-  runId: number
   ptyId: string
   term: T
   registry: RunRegistry<T>
@@ -40,7 +39,6 @@ export interface DevServerRunOptions<T extends RunPty> {
 }
 
 export class DevServerRun<T extends RunPty = RunPty> {
-  readonly runId: number
   readonly ptyId: string
   private readonly opts: DevServerRunOptions<T>
   private readonly detector: PreviewUrlDetector
@@ -50,7 +48,6 @@ export class DevServerRun<T extends RunPty = RunPty> {
 
   constructor(opts: DevServerRunOptions<T>) {
     this.opts = opts
-    this.runId = opts.runId
     this.ptyId = opts.ptyId
     opts.registry.set(opts.ptyId, opts.term)
     this.detector = createPreviewUrlDetector({

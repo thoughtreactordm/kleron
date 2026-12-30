@@ -728,9 +728,7 @@ const cardClass = computed(() => [
 ])
 
 const cardUi = {
-  body: 'relative px-2.5! py-2!',
-  header: 'p-0!',
-  footer: 'p-0!'
+  body: 'relative px-2.5! py-2!'
 }
 
 const priorityIcon = computed(() => kanbanPriorityIcon(props.card.priority))

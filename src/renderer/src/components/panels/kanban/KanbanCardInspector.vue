@@ -1231,13 +1231,10 @@ async function onKickoff(): Promise<void> {
   })
 }
 
-watch(
-  () => [props.card.taskId, props.card.agent, props.card.effort] as const,
-  () => {
-    kickoffAgentId.value = props.card.agent ?? chatStore.selectedAgent?.id ?? null
-    kickoffEffort.value = props.card.effort ?? chatStore.selectedEffort ?? null
-  }
-)
+watch([() => props.card.taskId, () => props.card.agent, () => props.card.effort], () => {
+  kickoffAgentId.value = props.card.agent ?? chatStore.selectedAgent?.id ?? null
+  kickoffEffort.value = props.card.effort ?? chatStore.selectedEffort ?? null
+})
 
 let queue: Promise<void> = Promise.resolve()
 
@@ -1424,10 +1421,7 @@ onUnmounted(() => {
   }
 })
 
-defineExpose({
-  startBodyEdit,
-  isDirty: bodyDirty
-})
+defineExpose({ startBodyEdit })
 
 const cardWorkstream = computed(() => kanban.workstreamByTag(props.card.workstream))
 const parentTicketSnapshot = computed(() =>
@@ -1449,23 +1443,20 @@ const prUrlDraft = ref(props.card.prUrl ?? '')
 const waveDraft = ref(props.card.wave ?? '')
 const ticketKeyDraft = ref(props.card.ticketKey ?? '')
 
-watch(
-  () => [
-    props.card.taskId,
-    props.card.blockedReason,
-    props.card.branch,
-    props.card.prUrl,
-    props.card.wave,
-    props.card.ticketKey
-  ],
-  () => {
-    blockedReasonDraft.value = props.card.blockedReason ?? ''
-    branchDraft.value = props.card.branch ?? ''
-    prUrlDraft.value = props.card.prUrl ?? ''
-    waveDraft.value = props.card.wave ?? ''
-    ticketKeyDraft.value = props.card.ticketKey ?? ''
-  }
-)
+const inlineDrafts = [
+  [blockedReasonDraft, () => props.card.blockedReason],
+  [branchDraft, () => props.card.branch],
+  [prUrlDraft, () => props.card.prUrl],
+  [waveDraft, () => props.card.wave],
+  [ticketKeyDraft, () => props.card.ticketKey]
+] as const
+
+// A board refresh can land mid-typing, so a draft with unsaved text is left alone.
+for (const [draft, stored] of inlineDrafts) {
+  watch([() => props.card.taskId, stored], ([taskId, next], [prevTaskId, prev]) => {
+    if (taskId !== prevTaskId || draft.value.trim() === (prev ?? '')) draft.value = next ?? ''
+  })
+}
 
 const prUrlError = computed(() => {
   const raw = prUrlDraft.value.trim()

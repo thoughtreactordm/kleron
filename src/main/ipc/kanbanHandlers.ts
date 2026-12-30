@@ -61,12 +61,6 @@ export function registerKanbanHandlers(): void {
     (typeof root === 'string' && root ? kanbanServiceFor(root) : kanbanService).getBoard()
   )
 
-  handleIpc('kanban:listCards', (_event, filter?: { status?: string }) =>
-    kanbanService.listCards(filter)
-  )
-
-  handleIpc('kanban:getCard', (_event, taskId: string) => kanbanService.getCard(taskId))
-
   handleIpc('kanban:createCard', (_event, input: KanbanCardCreate) =>
     kanbanService.createCard(input)
   )

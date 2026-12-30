@@ -14,7 +14,7 @@ import {
 } from '@shared/preview/insights'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { getPreviewSessionManager } from './PreviewSessionManager'
-import { highlight as cdpHighlight, toPreviewError, type CdpSession } from './cdp-wrappers'
+import { toPreviewError, type CdpSession } from './cdp-wrappers'
 import { parseSourceBinding } from './source-binding'
 
 const AUDIT_OWNER = 'a11y-audit'
@@ -667,6 +667,12 @@ export async function runA11yAudit(sessionId: string): Promise<A11yAuditResult> 
     } catch (axeErr) {
       console.warn('[a11yAudit] axe-core failed; falling back to CDP AX checks:', axeErr)
       const axNodes = await axNodesPromise
+      // Every page has at least a root node, so an empty tree means it could not be read.
+      if (axNodes.length === 0) {
+        throw new Error('The page did not answer the audit. Reload it and run the audit again.', {
+          cause: axeErr
+        })
+      }
       engine = 'cdp-fallback'
       findings = runCdpFallbackChecks(axNodes)
     }
@@ -677,7 +683,6 @@ export async function runA11yAudit(sessionId: string): Promise<A11yAuditResult> 
       sessionId,
       tabId,
       url,
-      auditedAt: Date.now(),
       durationMs,
       engine,
       findings: sorted.findings,
@@ -731,9 +736,6 @@ export async function highlightA11yTarget(
   if ('clear' in req) {
     await cdp.sendCommand('Overlay.hideHighlight').catch(() => {
       // Best-effort hide; debugger may already have cleared the overlay.
-    })
-    await cdpHighlight(cdp, null).catch(() => {
-      // Best-effort cleanup of any legacy CSS selection outline.
     })
     await Promise.allSettled([
       manager.disableDomain(sessionId, 'Overlay', HIGHLIGHT_OWNER),

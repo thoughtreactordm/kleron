@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { EventEmitter } from 'events'
 import type { BrowserWindow } from 'electron'
-import type { PreviewSession } from '@shared/preview/preview'
+import type { BrowserTab, PreviewSession } from '@shared/preview/preview'
 
 interface FakeDebugger extends EventEmitter {
   isAttached: Mock<() => boolean>
@@ -51,6 +51,8 @@ interface FakeView {
 
 const createdViews: FakeView[] = []
 let failNextLoadUrl: string | null = null
+/** Makes the next load of `url` wait for `gate`. */
+let holdNextLoad: { url: string; gate: Promise<void> } | null = null
 
 function makeFakeView(options: Record<string, unknown> = {}): FakeView {
   let destroyed = false
@@ -93,6 +95,12 @@ function makeFakeView(options: Record<string, unknown> = {}): FakeView {
     isLoading: vi.fn(() => false),
     loadURL: vi.fn(async (url: string) => {
       if (destroyed) throw new Error('Object has been destroyed')
+      if (holdNextLoad?.url === url) {
+        const { gate } = holdNextLoad
+        holdNextLoad = null
+        await gate
+        if (destroyed) throw new Error('webContents was destroyed during loadURL')
+      }
       if (failNextLoadUrl === url) {
         failNextLoadUrl = null
         throw new Error('ERR_CONNECTION_REFUSED')
@@ -146,6 +154,7 @@ function makeFakeView(options: Record<string, unknown> = {}): FakeView {
 
 const settingsState: Record<string, unknown> = {
   'browser.maxWarmTabs': 4,
+  'browser.disableCache': false,
   'agents.preview.control': true
 }
 const settingsEmitter = new EventEmitter()
@@ -224,6 +233,7 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     createdViews.length = 0
     failNextLoadUrl = null
     settingsState['browser.maxWarmTabs'] = 4
+    settingsState['browser.disableCache'] = false
     settingsState['agents.preview.control'] = true
     manager = new PreviewSessionManager()
     manager.attachWindow(fakeParentWindow())
@@ -248,6 +258,32 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(webPrefs.sandbox).toBe(true)
     expect(webPrefs.contextIsolation).toBe(true)
     expect(String(webPrefs.preload)).toContain('browserTab.js')
+  })
+
+  it.each([
+    ['stop', 'stopped'],
+    ['restart', 'ready']
+  ] as const)('does not report a crash when %s lands while the page loads', async (action, end) => {
+    const url = 'http://localhost:5173/'
+    let release!: () => void
+    holdNextLoad = { url, gate: new Promise((resolve) => (release = resolve)) }
+    const failed = vi.fn()
+    manager.on('session:failed', failed)
+    const session = manager.create({
+      kind: 'dev-server',
+      projectRoot: '/proj',
+      worktreeId: '/proj',
+      staticUrl: url
+    })
+    const starting = manager.start(session.id)
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+
+    await manager[action](session.id)
+    release()
+    await starting
+
+    expect(failed).not.toHaveBeenCalled()
+    expect(manager.get(session.id)?.status).toBe(end)
   })
 
   it('creates, switches, reorders, closes inactive/active tabs, and stops on closing the last tab', async () => {
@@ -290,6 +326,92 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(manager.get(session.id)?.status).toBe('stopped')
     expect(manager.get(session.id)?.tabs).toEqual([])
     expect(manager.get(session.id)?.activeTabId).toBeNull()
+  })
+
+  it('stops annotate mode in the page of the tab being left', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    await manager.createTab(session.id, { url: 'http://localhost:5173/2', activate: true })
+    expect(createdViews[0].webContents.executedScripts.at(-1)).toContain('setTextMode(false)')
+    expect(createdViews[1].webContents.executedScripts.join()).not.toContain('setTextMode(false)')
+  })
+
+  it('keeps a new tab shown when the user leaves and returns while it loads', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = session.tabs[0]
+    const url = 'http://localhost:5173/slow'
+    let release!: () => void
+    holdNextLoad = { url, gate: new Promise((resolve) => (release = resolve)) }
+    const creating = manager.createTab(session.id, { url, activate: true })
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    const t2 = manager.get(session.id)!.tabs[1]
+
+    await manager.switchTab(session.id, t1.id)
+    await manager.switchTab(session.id, t2.id)
+    release()
+    await creating
+
+    expect(manager.get(session.id)?.tabs[1].state).toBe('active')
+    expect(createdViews[1].setVisible).toHaveBeenLastCalledWith(true)
+    expect(createdViews[1].webContents.debugger.isAttached()).toBe(true)
+  })
+
+  it('leaves a tab ready to reopen when the user moves on while it is still starting', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = session.tabs[0]
+    const hold = (): (() => void) => {
+      let release!: () => void
+      holdNextLoad = {
+        url: 'about:blank',
+        gate: new Promise((resolve) => (release = resolve))
+      }
+      return release
+    }
+    const tab = (): BrowserTab => manager.get(session.id)!.tabs[1]
+
+    let release = hold()
+    const creating = manager.createTab(session.id, {
+      url: 'http://localhost:5173/2',
+      activate: true
+    })
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    await manager.switchTab(session.id, t1.id)
+    release()
+    await creating
+    expect(tab()).toMatchObject({ state: 'hibernated', url: 'http://localhost:5173/2' })
+
+    release = hold()
+    const switching = manager.switchTab(session.id, tab().id)
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    await manager.switchTab(session.id, t1.id)
+    release()
+    await switching
+    expect(tab()).toMatchObject({ state: 'hibernated', url: 'http://localhost:5173/2' })
+    expect(manager.get(session.id)?.activeTabId).toBe(t1.id)
+  })
+
+  it('does not mount a tab that was closed while the switch to it was still starting', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = manager.get(session.id)!.tabs[0]
+    const t2 = await manager.createTab(session.id, {
+      url: 'http://localhost:5173/2',
+      activate: false
+    })
+    const v1 = createdViews[0]
+    const viewCount = createdViews.length
+
+    let finishCapture!: () => void
+    v1.webContents.executeJavaScript.mockImplementationOnce(
+      () => new Promise((resolve) => (finishCapture = () => resolve(0)))
+    )
+    const switching = manager.switchTab(session.id, t2.id)
+    await manager.closeTab(session.id, t2.id)
+    finishCapture()
+    await switching
+
+    expect(createdViews).toHaveLength(viewCount)
+    expect(manager.get(session.id)?.tabs.map((t) => t.id)).toEqual([t1.id])
+    expect(manager.get(session.id)?.activeTabId).toBe(t1.id)
+    expect(v1.webContents.isDestroyed()).toBe(false)
   })
 
   it('intercepts setWindowOpenHandler, blocks popups, opens http(s) in tabs, and dedupes double fires', async () => {
@@ -484,6 +606,7 @@ describe('viewport emulation, fit scale, and preset sync (BR4)', () => {
     createdViews.length = 0
     failNextLoadUrl = null
     settingsState['browser.maxWarmTabs'] = 4
+    settingsState['browser.disableCache'] = false
     settingsState['agents.preview.control'] = true
     manager = new PreviewSessionManager()
     manager.attachWindow(fakeParentWindow())
@@ -491,6 +614,7 @@ describe('viewport emulation, fit scale, and preset sync (BR4)', () => {
 
   afterEach(async () => {
     await manager.stopAll()
+    manager.dispose()
     await getPreviewSessionManager().stopAll()
   })
 
@@ -624,5 +748,240 @@ describe('viewport emulation, fit scale, and preset sync (BR4)', () => {
       rotated: true
     })
     expect(singleton.getViewportOverride(session.id)).toEqual(result.override)
+  })
+})
+
+describe('browser.disableCache (WS69-6)', () => {
+  let manager: InstanceType<typeof PreviewSessionManager>
+
+  beforeEach(() => {
+    createdViews.length = 0
+    failNextLoadUrl = null
+    settingsState['browser.maxWarmTabs'] = 4
+    settingsState['browser.disableCache'] = false
+    settingsState['agents.preview.control'] = true
+    manager = new PreviewSessionManager()
+    manager.attachWindow(fakeParentWindow())
+  })
+
+  afterEach(async () => {
+    await manager.stopAll()
+    manager.dispose()
+    vi.useRealTimers()
+  })
+
+  it('applies Network.enable and Network.setCacheDisabled before first load for dev-server and static sessions', async () => {
+    updateSetting('browser.disableCache', true)
+
+    const devSession = await startManualSession(manager, 'http://localhost:5173/dev')
+    const devView = createdViews[0]
+    const devCalls = devView.webContents.debugger.sendCommand.mock.calls
+    const devEnableIdx = devCalls.findIndex(([m]) => m === 'Network.enable')
+    const devDisableCacheIdx = devCalls.findIndex(
+      ([m, p]) =>
+        m === 'Network.setCacheDisabled' &&
+        (p as { cacheDisabled?: boolean })?.cacheDisabled === true
+    )
+    expect(devEnableIdx).toBeGreaterThanOrEqual(0)
+    expect(devDisableCacheIdx).toBeGreaterThan(devEnableIdx)
+    expect(devSession.debuggerAttached).toBe(true)
+
+    const staticCreated = manager.create({
+      kind: 'static',
+      projectRoot: '/proj',
+      worktreeId: '/proj',
+      staticUrl: 'http://localhost:5174/static',
+      partition: 'persist:test-static'
+    })
+    await manager.start(staticCreated.id)
+    const staticView = createdViews[1]
+    const staticCalls = staticView.webContents.debugger.sendCommand.mock.calls
+    const staticEnableIdx = staticCalls.findIndex(([m]) => m === 'Network.enable')
+    const staticDisableCacheIdx = staticCalls.findIndex(
+      ([m, p]) =>
+        m === 'Network.setCacheDisabled' &&
+        (p as { cacheDisabled?: boolean })?.cacheDisabled === true
+    )
+    expect(staticEnableIdx).toBeGreaterThanOrEqual(0)
+    expect(staticDisableCacheIdx).toBeGreaterThan(staticEnableIdx)
+  })
+
+  it('toggles Network.setCacheDisabled live on ready dev-server and static sessions without disabling shared Network claims', async () => {
+    const devSession = await startManualSession(manager, 'http://localhost:5173/live')
+    const devView = createdViews[0]
+    const staticSession = manager.create({
+      kind: 'static',
+      projectRoot: '/proj',
+      worktreeId: '/proj',
+      staticUrl: 'http://localhost:5174/static-live',
+      partition: 'persist:test-static-live'
+    })
+    await manager.start(staticSession.id)
+    const staticView = createdViews[1]
+
+    // Another consumer (e.g. readback) holds Network on devSession, not on staticSession.
+    await manager.enableDomain(devSession.id, 'Network', 'readback')
+    devView.webContents.debugger.sendCommand.mockClear()
+    staticView.webContents.debugger.sendCommand.mockClear()
+
+    updateSetting('browser.disableCache', true)
+    await vi.waitFor(() => {
+      expect(devView.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+        'Network.setCacheDisabled',
+        { cacheDisabled: true }
+      )
+      expect(staticView.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+        'Network.setCacheDisabled',
+        { cacheDisabled: true }
+      )
+    })
+    // Static session had no Network claim yet, so Network.enable preceded setCacheDisabled.
+    const staticOnCalls = staticView.webContents.debugger.sendCommand.mock.calls
+    expect(staticOnCalls.findIndex(([m]) => m === 'Network.enable')).toBeGreaterThanOrEqual(0)
+    expect(staticOnCalls.findIndex(([m]) => m === 'Network.setCacheDisabled')).toBeGreaterThan(
+      staticOnCalls.findIndex(([m]) => m === 'Network.enable')
+    )
+
+    devView.webContents.debugger.sendCommand.mockClear()
+    staticView.webContents.debugger.sendCommand.mockClear()
+
+    updateSetting('browser.disableCache', false)
+    await vi.waitFor(() => {
+      expect(devView.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+        'Network.setCacheDisabled',
+        { cacheDisabled: false }
+      )
+      expect(staticView.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+        'Network.setCacheDisabled',
+        { cacheDisabled: false }
+      )
+    })
+    // devSession still has readback's claim, so Network.disable is NOT sent there.
+    expect(devView.webContents.debugger.sendCommand).not.toHaveBeenCalledWith('Network.disable')
+    // staticSession had only browser-cache's claim, so Network.disable IS sent after setCacheDisabled(false).
+    await vi.waitFor(() => {
+      expect(staticView.webContents.debugger.sendCommand).toHaveBeenCalledWith('Network.disable')
+    })
+    const staticOffCalls = staticView.webContents.debugger.sendCommand.mock.calls
+    expect(staticOffCalls.findIndex(([m]) => m === 'Network.disable')).toBeGreaterThan(
+      staticOffCalls.findIndex(([m]) => m === 'Network.setCacheDisabled')
+    )
+  })
+
+  it('reapplies Network.setCacheDisabled across warm tab switches, hibernation, and sleep/wake', async () => {
+    updateSetting('browser.disableCache', true)
+    updateSetting('browser.maxWarmTabs', 2)
+
+    const session = await startManualSession(manager, 'http://localhost:5173/t1')
+    const tab1Id = session.tabs[0].id
+    const view1 = createdViews[0]
+
+    // Create active tab 2 (tab 1 becomes warm and disarms CDP).
+    await manager.createTab(session.id, {
+      url: 'http://localhost:5173/t2',
+      activate: true
+    })
+    const view2 = createdViews[1]
+    expect(view1.webContents.debugger.detach).toHaveBeenCalled()
+    expect(view2.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Network.setCacheDisabled',
+      { cacheDisabled: true }
+    )
+
+    // Switch back to warm tab 1 -> re-arms with Network.enable + setCacheDisabled(true), no forced reload.
+    view1.webContents.debugger.sendCommand.mockClear()
+    await manager.switchTab(session.id, tab1Id)
+    const rearmCalls = view1.webContents.debugger.sendCommand.mock.calls
+    expect(rearmCalls.findIndex(([m]) => m === 'Network.enable')).toBeGreaterThanOrEqual(0)
+    expect(
+      rearmCalls.findIndex(
+        ([m, p]) =>
+          m === 'Network.setCacheDisabled' &&
+          (p as { cacheDisabled?: boolean })?.cacheDisabled === true
+      )
+    ).toBeGreaterThan(rearmCalls.findIndex(([m]) => m === 'Network.enable'))
+    expect(view1.webContents.debugger.sendCommand).not.toHaveBeenCalledWith(
+      'Page.reload',
+      expect.anything()
+    )
+
+    // Create tab 3 -> cap=2 hibernates the LRU warm tab; restoring it remounts with setCacheDisabled(true).
+    await manager.createTab(session.id, { url: 'http://localhost:5173/t3', activate: true })
+    const hibernated = manager.get(session.id)!.tabs.find((t) => t.state === 'hibernated')
+    expect(hibernated).toBeDefined()
+    const viewsBeforeRestore = createdViews.length
+    await manager.switchTab(session.id, hibernated!.id)
+    const restoredView = createdViews[viewsBeforeRestore]
+    expect(restoredView.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Network.setCacheDisabled',
+      { cacheDisabled: true }
+    )
+
+    // Sleep and wake -> remounted view reapplies setCacheDisabled(true).
+    await manager.sleep(session.id)
+    const viewsBeforeWake = createdViews.length
+    await manager.wake(session.id)
+    const wokenView = createdViews[viewsBeforeWake]
+    expect(wokenView.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Network.setCacheDisabled',
+      { cacheDisabled: true }
+    )
+  })
+
+  it('reloads a background tab without cache once it arms while disableCache is on', async () => {
+    updateSetting('browser.disableCache', true)
+
+    const session = await startManualSession(manager, 'http://localhost:5173/main')
+    const bgTab = await manager.createTab(session.id, {
+      url: 'http://localhost:5173/bg',
+      activate: false
+    })
+    const bgView = createdViews[1]
+    expect(bgView.webContents.debugger.attach).not.toHaveBeenCalled()
+
+    await manager.switchTab(session.id, bgTab.id)
+    const calls = bgView.webContents.debugger.sendCommand.mock.calls
+    const disableIdx = calls.findIndex(
+      ([m, p]) =>
+        m === 'Network.setCacheDisabled' &&
+        (p as { cacheDisabled?: boolean })?.cacheDisabled === true
+    )
+    const reloadIdx = calls.findIndex(
+      ([m, p]) => m === 'Page.reload' && (p as { ignoreCache?: boolean })?.ignoreCache === true
+    )
+    expect(disableIdx).toBeGreaterThanOrEqual(0)
+    expect(reloadIdx).toBeGreaterThan(disableIdx)
+
+    // Switching away and back a second time does not reload again.
+    await manager.switchTab(session.id, session.tabs[0].id)
+    bgView.webContents.debugger.sendCommand.mockClear()
+    await manager.switchTab(session.id, bgTab.id)
+    expect(bgView.webContents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Network.setCacheDisabled',
+      { cacheDisabled: true }
+    )
+    expect(bgView.webContents.debugger.sendCommand).not.toHaveBeenCalledWith(
+      'Page.reload',
+      expect.anything()
+    )
+  })
+
+  it('does not reload a background tab on arm when disableCache is off', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/main')
+    const bgTab = await manager.createTab(session.id, {
+      url: 'http://localhost:5173/bg',
+      activate: false
+    })
+    const bgView = createdViews[1]
+
+    await manager.switchTab(session.id, bgTab.id)
+    expect(bgView.webContents.debugger.sendCommand).not.toHaveBeenCalledWith(
+      'Network.setCacheDisabled',
+      expect.anything()
+    )
+    expect(bgView.webContents.debugger.sendCommand).not.toHaveBeenCalledWith(
+      'Page.reload',
+      expect.anything()
+    )
   })
 })

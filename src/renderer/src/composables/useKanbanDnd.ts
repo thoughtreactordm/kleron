@@ -120,7 +120,7 @@ export function useKanbanDnd() {
    */
   async function onDropToWorkstream(
     targetWorkstream: string,
-    opts?: { targetStatus?: string; index?: number; payload?: KanbanCardDragPayload | null }
+    opts?: { targetStatus?: string; payload?: KanbanCardDragPayload | null }
   ): Promise<void> {
     const payload = opts?.payload ?? activeDrag.value
     activeDrag.value = null
@@ -132,7 +132,6 @@ export function useKanbanDnd() {
       const cb = kanban.cardByTaskId(b)
       return (ca?.order ?? 0) - (cb?.order ?? 0)
     })
-    let nextIndex = opts?.index
     let assignedAny = false
     try {
       for (const id of ordered) {
@@ -140,13 +139,14 @@ export function useKanbanDnd() {
         if (!card) continue
         if (!card.workstream) {
           const patch: KanbanCardUpdate = { workstream: targetWorkstream }
-          if (opts?.targetStatus !== undefined) patch.status = opts.targetStatus
-          if (nextIndex !== undefined) patch.order = nextIndex++
+          if (opts?.targetStatus !== undefined) {
+            patch.status = opts.targetStatus
+            patch.order = kanban.nextOrderInColumn(opts.targetStatus)
+          }
           await kanban.updateCard(id, patch)
           assignedAny = true
         } else if (opts?.targetStatus !== undefined) {
-          await kanban.moveCard(id, opts.targetStatus, nextIndex)
-          if (nextIndex !== undefined) nextIndex++
+          await kanban.moveCard(id, opts.targetStatus)
         }
       }
       if (assignedAny) kanban.setLastUsedWorkstream(targetWorkstream)
@@ -190,32 +190,51 @@ export function useKanbanDnd() {
         // Fall back to the module-level payload set on dragstart.
       }
     }
-    void onDrop(targetStatus, index)
+    void onDrop(targetStatus, dropBefore(e, targetStatus, index))
   }
 
   /**
-   * Move the active drag card to `targetStatus` at insertion index `index`. The
-   * index doubles as the persisted order (see `KanbanService.moveCard`). Toasts
+   * The card to insert ahead of, or undefined for the end. In a column grouped by workstream, the
+   * card shown after a group's last one starts another group, so take the last one's own successor.
+   */
+  function dropBefore(e: DragEvent, status: string, index: number): string | undefined {
+    const [last, next] = [index - 1, index].map((i) => columnCardEls(e)[i])
+    const grouped = next?.closest('[data-workstream-group]')
+    const dragged = activeDrag.value && kanban.cardByTaskId(activeDrag.value.taskId)?.workstream
+    const inDraggedGroup = (el?: HTMLElement): boolean =>
+      !!el && kanban.cardByTaskId(el.dataset.kanbanCard!)?.workstream === dragged
+    if (!grouped || inDraggedGroup(next) || !inDraggedGroup(last)) return next?.dataset.kanbanCard
+    const column = kanban.cardsByColumn[status].map((c) => c.taskId)
+    return column[column.indexOf(last.dataset.kanbanCard!) + 1]
+  }
+
+  /**
+   * Move the active drag card(s) to `targetStatus`, ahead of `beforeId` or at the end. Toasts
    * on failure; the store has already rolled the optimistic move back.
    */
-  async function onDrop(targetStatus: string, index: number): Promise<void> {
+  async function onDrop(targetStatus: string, beforeId?: string): Promise<void> {
     const payload = activeDrag.value
     activeDrag.value = null
     if (!payload) return
+    const ids = payload.taskIds ?? [payload.taskId]
     try {
-      if (payload.taskIds && payload.taskIds.length > 1) {
-        await kanban.moveCards(payload.taskIds, targetStatus, index)
-      } else {
-        await kanban.moveCard(payload.taskId, targetStatus, index)
-      }
+      if (kanban.isColumnSorted(targetStatus)) {
+        // The sort places the cards, so leave the manual order alone and only change the column.
+        const moved = ids.filter((id) => kanban.cardByTaskId(id)?.status !== targetStatus)
+        await kanban.moveCards(moved, targetStatus)
+      } else await kanban.moveCards(ids, targetStatus, beforeId)
     } catch (err) {
       notifyError({ title: 'Could not move card', error: err })
     }
   }
 
-  function computeDropIndex(e: DragEvent): number {
+  function columnCardEls(e: DragEvent): HTMLElement[] {
     const body = e.currentTarget as HTMLElement
-    const cardEls = Array.from(body.querySelectorAll<HTMLElement>('[data-kanban-card]'))
+    return Array.from(body.querySelectorAll<HTMLElement>('[data-kanban-card]'))
+  }
+
+  function computeDropIndex(e: DragEvent): number {
+    const cardEls = columnCardEls(e)
     if (!cardEls.length) return 0
     for (let i = 0; i < cardEls.length; i++) {
       const rect = cardEls[i].getBoundingClientRect()

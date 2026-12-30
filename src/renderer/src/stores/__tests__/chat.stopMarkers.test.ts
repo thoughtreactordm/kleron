@@ -50,7 +50,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
   function startTurn(prompt = 'do the thing'): string {
     chat.currentConversationId = CONV
     chat.addMessageTo(CONV, user('u1', prompt))
-    chat.lastSubmittedPrompt = prompt
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, prompt)
     return chat.startAgentMessage(TERM, 'Claude')
   }
 
@@ -79,6 +79,19 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     const rows = persisted()
     expect(rows.map((m) => [m.role, m.content])).toEqual([['system', STOP_MARKER_TOKEN.cancelled]])
     expect(rows.some((m) => m.content === NO_OUTPUT_PLACEHOLDER)).toBe(false)
+  })
+
+  it("drops the CLI's own permission cards, and leaves the ones main brokers to main", () => {
+    startTurn()
+    const ask = (requestId: string, toolName: string): void =>
+      chat.ingestPermissionRequest(TERM, { requestId, toolName, toolInput: {} })
+    ask('req-1', 'Bash')
+    ask('req-2', 'AskUserQuestion')
+    ask('kleron-mcp:1-abc', 'Write')
+
+    chat.stopCurrentTurn(CONV, { reason: 'user' })
+
+    expect(chat.getPermissionsFor(CONV).map((r) => r.requestId)).toEqual(['kleron-mcp:1-abc'])
   })
 
   it('a late turn:end after the stop adds no bubble and no completed text', async () => {
@@ -166,8 +179,6 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
     // Retry would remove 'a0' and its prompt, not the cancelled turn.
     expect(chat.retryTargetIdFor(CONV)).toBeNull()
-    // The general accessor keeps its meaning.
-    expect(chat.lastAgentMessageIdFor(CONV)).toBe('a0')
   })
 
   it('does not overwrite a composer the user is already typing in', () => {
@@ -275,7 +286,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.addMessageTo(CONV, prompt)
       const release = holdNextWrite()
       void chat.persistMessage(CONV, prompt) // the send-time write, still in flight
-      chat.lastSubmittedPrompt = 'do the thing'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'do the thing')
       chat.startAgentMessage(TERM, 'Claude')
 
       chat.stopCurrentTurn(CONV, { reason: 'user' })
@@ -294,7 +305,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.currentConversationId = CONV
       const prompt = user('u1', 'do the thing')
       chat.addMessageTo(CONV, prompt)
-      chat.lastSubmittedPrompt = 'do the thing'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'do the thing')
       chat.startAgentMessage(TERM, 'Claude')
       h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'partial' }))
       await flushFrame()
@@ -347,7 +358,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     it('Stop with no turn running marks nothing and restores nothing', () => {
       chat.currentConversationId = CONV
       chat.addMessageTo(CONV, user('u1', 'old prompt'))
-      chat.lastSubmittedPrompt = 'old prompt'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'old prompt')
 
       expect(chat.stopCurrentTurn(CONV, { reason: 'user' })).toBe('')
 
@@ -359,12 +370,12 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       const BG = 'conv-bg'
       chat.currentConversationId = BG
       chat.addMessageTo(BG, user('b1', 'background prompt'))
-      chat.lastSubmittedPrompt = 'background prompt'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'background prompt')
       chat.startAgentMessage(streamTerminal(BG), 'Claude')
 
       chat.currentConversationId = CONV
       chat.addMessageTo(CONV, user('f1', 'focused prompt'))
-      chat.lastSubmittedPrompt = 'focused prompt'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'focused prompt')
       chat.startAgentMessage(TERM, 'Claude')
       chat.setDraftFor(CONV, 'typing here')
 
@@ -375,13 +386,18 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       // The focused conversation is untouched and still running.
       expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent'])
       expect(chat.draftFor(CONV)).toBe('typing here')
-      expect(chat.lastSubmittedPrompt).toBe('focused prompt')
+      expect(chat.ensureViewState(chat.currentConversationId).lastSubmittedPrompt).toBe(
+        'focused prompt'
+      )
       expect(chat.isStreamingFor(CONV)).toBe(true)
     })
   })
 
-  describe('Retry after a Stop', () => {
-    const del = (): ReturnType<typeof vi.fn> => h.api.chatDeleteMessage as ReturnType<typeof vi.fn>
+  describe('Rewind after a Stop', () => {
+    const del = (): ReturnType<typeof vi.fn> => h.api.chatDeleteMessages as ReturnType<typeof vi.fn>
+    const deleted = (): string[] => del().mock.calls.flatMap((c) => c[1] as string[])
+    /** Not awaited by the tests that hold a write back. */
+    const rewind = (): Promise<number> => chat.removeFrom(CONV, 'u1')
     const markerIds = (): string[] =>
       chat.messages.filter((m) => stopMarkerKind(m)).map((m) => m.id)
 
@@ -411,22 +427,22 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       const marker = await stopAfterOutput()
       const agentId = chat.retryTargetIdFor(CONV)
 
-      chat.removeLastTurn(CONV)
+      await rewind()
 
       expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
       expect(foldStopMarkers(chat.messages).map((r) => r.mark)).toEqual([undefined, undefined])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
-      expect(del()).toHaveBeenCalledWith(CONV, agentId)
-      expect(del()).toHaveBeenCalledWith(CONV, 'u1')
+      expect(deleted()).toContain(marker)
+      expect(deleted()).toContain(agentId)
+      expect(deleted()).toContain('u1')
     })
 
     it('a stopped first turn leaves no stray marker row', async () => {
       const marker = await stopAfterOutput()
 
-      chat.removeLastTurn(CONV)
+      await rewind()
 
       expect(chat.messages).toEqual([])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
+      expect(deleted()).toContain(marker)
     })
 
     it("deletes the marker only after the marker's own write has gone out", async () => {
@@ -445,15 +461,15 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.stopCurrentTurn(CONV, { reason: 'user' })
       const [marker] = markerIds()
 
-      chat.removeLastTurn(CONV)
+      void rewind()
       await flushFrame()
-      expect(del()).not.toHaveBeenCalledWith(CONV, marker)
+      expect(del()).not.toHaveBeenCalled()
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
+      await vi.waitFor(() => expect(deleted()).toContain(marker))
       const add = h.api.chatAddMessage as ReturnType<typeof vi.fn>
       const addAt = add.mock.calls.findIndex((c) => (c[1] as ChatMessage).id === marker)
-      const delAt = del().mock.calls.findIndex((c) => c[1] === marker)
+      const delAt = del().mock.calls.findIndex((c) => c[1].includes(marker))
       expect(addAt).toBeGreaterThanOrEqual(0)
       expect(add.mock.invocationCallOrder[addAt]).toBeLessThan(
         del().mock.invocationCallOrder[delAt]
@@ -472,16 +488,16 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       await flushFrame()
       expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent', 'user', 'system', 'agent'])
 
-      chat.removeLastTurn(CONV)
+      await rewind()
 
       expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
+      expect(deleted()).toContain(marker)
     })
 
     /** The row's insert went out before its delete. */
     function expectInsertBeforeDelete(id: string): void {
       const addAt = add().mock.calls.findIndex((c) => (c[1] as ChatMessage).id === id)
-      const delAt = del().mock.calls.findIndex((c) => c[1] === id)
+      const delAt = del().mock.calls.findIndex((c) => c[1].includes(id))
       expect(addAt).toBeGreaterThanOrEqual(0)
       expect(delAt).toBeGreaterThanOrEqual(0)
       expect(add().mock.invocationCallOrder[addAt]).toBeLessThan(
@@ -498,12 +514,12 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       h.emitParserEvent(streamEvent('turn:end', TERM))
       await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(1))
 
-      chat.removeLastTurn(CONV)
+      void rewind()
       await flushFrame()
-      expect(del()).not.toHaveBeenCalledWith(CONV, agentId)
+      expect(del()).not.toHaveBeenCalled()
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, agentId))
+      await vi.waitFor(() => expect(deleted()).toContain(agentId))
       expectInsertBeforeDelete(agentId)
     })
 
@@ -513,36 +529,19 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.addMessageTo(CONV, prompt)
       const release = holdNextWrite()
       void chat.persistMessage(CONV, prompt) // the send-time write, still in flight
-      const agentId = chat.startAgentMessage(TERM, 'Claude')
+      chat.startAgentMessage(TERM, 'Claude')
       h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
       h.emitParserEvent(streamEvent('turn:end', TERM))
       await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(2))
       await flushFrame()
 
-      chat.removeLastTurn(CONV)
+      void rewind()
       await flushFrame()
-      // The reply's write is done, so its delete goes; the prompt's waits.
-      expect(del()).toHaveBeenCalledWith(CONV, agentId)
-      expect(del()).not.toHaveBeenCalledWith(CONV, 'u1')
+      expect(del()).not.toHaveBeenCalled()
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, 'u1'))
+      await vi.waitFor(() => expect(deleted()).toContain('u1'))
       expectInsertBeforeDelete('u1')
-    })
-
-    it('with no write pending, deletes the reply and the prompt at once', async () => {
-      earlierTurn()
-      const agentId = startTurn()
-      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
-      h.emitParserEvent(streamEvent('turn:end', TERM))
-      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(1))
-      await flushFrame()
-
-      chat.removeLastTurn(CONV)
-
-      // Deletes happen synchronously, since there is no write to wait for.
-      expect(del()).toHaveBeenCalledWith(CONV, agentId)
-      expect(del()).toHaveBeenCalledWith(CONV, 'u1')
     })
   })
 
@@ -551,7 +550,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     startTurn('first prompt')
     chat.stopCurrentTurn(CONV, { reason: 'user' })
     chat.addMessageTo(CONV, user('u2', 'second prompt'))
-    chat.lastSubmittedPrompt = 'second prompt'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'second prompt')
     chat.startAgentMessage(TERM, 'Claude')
     h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'some output' }))
     await flushFrame()

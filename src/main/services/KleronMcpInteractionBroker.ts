@@ -3,9 +3,8 @@
 // interaction stays pending and resolve() reports `detached`.
 
 import type { PermissionDecision } from './ClaudeStreamSession'
+import { KLERON_MCP_REQUEST_PREFIX } from '../../shared/permissions'
 import { INTERACTION_BUSY_MESSAGE, INTERACTION_DETACHED_MESSAGE } from '../../shared/streamEvents'
-
-export const KLERON_MCP_REQUEST_PREFIX = 'kleron-mcp:'
 
 /** Thrown synchronously by wait() when the conversation already has a live interaction. */
 export class InteractionBusyError extends Error {

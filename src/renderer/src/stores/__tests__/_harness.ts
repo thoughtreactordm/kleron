@@ -4,6 +4,7 @@ import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/stream
 import type { BuildHandoffRequest, BuildHandoffResult } from '@shared/chatHandoff'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import { agentContentForHistory } from '@shared/chatTranscript'
+import { emptyProseConfig } from '@shared/prose'
 import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useAppStore } from '@renderer/stores/app'
@@ -14,18 +15,11 @@ import { useAppStore } from '@renderer/stores/app'
 
 type Handler<T> = (payload: T) => void
 
-export interface OllamaTokenPayload {
-  sessionId: string
-  token?: string
-  done?: boolean
-}
-
 export interface ApiMock {
   api: Record<string, ReturnType<typeof vi.fn> | string>
   emitParserEvent(event: StreamEvent): void
   emitParserCost(cost: AgentCostData): void
   emitParserHandoff(handoff: unknown): void
-  emitOllamaToken(payload: OllamaTokenPayload): void
   emitStreamIdleEnd(payload: { conversationId: string; terminalId: string }): void
   emitChatGroupsChanged(): void
   emitTerminalData(payload: { id: string; data: string }): void
@@ -37,7 +31,6 @@ export function createApiMock(): ApiMock {
   const parser: Handler<StreamEvent>[] = []
   const cost: Handler<AgentCostData>[] = []
   const handoff: Handler<unknown>[] = []
-  const ollamaToken: Handler<OllamaTokenPayload>[] = []
   const streamIdle: Handler<{ conversationId: string; terminalId: string }>[] = []
   const groupsChanged: Handler<void>[] = []
   const terminalData: Handler<{ id: string; data: string }>[] = []
@@ -58,18 +51,21 @@ export function createApiMock(): ApiMock {
     onParserEvent: register(parser),
     onParserCost: register(cost),
     onParserHandoff: register(handoff),
-    onOllamaChatToken: register(ollamaToken),
     onStreamIdleEnd: register(streamIdle),
     onChatGroupsChanged: register(groupsChanged),
     onTerminalData: register(terminalData),
     onKleronMcpInteractionCancelled: register(mcpCancelled),
     onSquadChanged: vi.fn(() => () => {}),
     onUsageUpdate: vi.fn(() => () => {}),
+    onProseConfigChanged: vi.fn(() => () => {}),
+    proseGetConfig: vi.fn(async () => ({ config: emptyProseConfig(), recent: [], error: null })),
 
     squadStatus: vi.fn(async () => [] as unknown[]),
     squadAsks: vi.fn(async () => [] as unknown[]),
     squadSummary: vi.fn(async () => null),
     squadList: vi.fn(async () => ({ familiars: [], broken: [], removedBuiltIns: [] })),
+    taskClaimPinnedCard: vi.fn(async () => null as unknown),
+    taskReleaseChatAssignment: vi.fn(async () => false),
 
     chatCreateConversation: vi.fn(async () => {}),
     chatUpdateConversation: vi.fn(async () => {}),
@@ -88,7 +84,7 @@ export function createApiMock(): ApiMock {
     chatListConversationSummaries: vi.fn(async () => [] as unknown[]),
     chatPruneConversations: vi.fn(async () => 0),
     chatDeleteConversation: vi.fn(async () => {}),
-    chatDeleteMessage: vi.fn(async () => {}),
+    chatDeleteMessages: vi.fn(async () => {}),
     chatUpsertAgentRun: vi.fn(async () => {}),
     chatListAgentRuns: vi.fn(async () => [] as unknown[]),
     chatDeleteAgentRun: vi.fn(async () => {}),
@@ -206,7 +202,6 @@ export function createApiMock(): ApiMock {
       delivered: true,
       needsResume: false
     })),
-    kleronMcpIsInteractionDetached: vi.fn(async () => false),
 
     fsExists: vi.fn(async () => ({ exists: true })),
 
@@ -244,8 +239,6 @@ export function createApiMock(): ApiMock {
 
     ollamaListModels: vi.fn(async () => ({ ok: true, result: [] as unknown[] })),
     chatTitleFromModel: vi.fn(async () => null as string | null),
-    ollamaChatStream: vi.fn(async () => ({ ok: true })),
-    ollamaChatAbort: vi.fn(),
     ollamaGenerate: vi.fn(async () => ({ ok: false, error: { message: 'unavailable' } })),
 
     // The main process applies the notification gate.
@@ -274,7 +267,6 @@ export function createApiMock(): ApiMock {
     emitParserEvent: (e) => emit(parser, e),
     emitParserCost: (c) => emit(cost, c),
     emitParserHandoff: (h) => emit(handoff, h),
-    emitOllamaToken: (p) => emit(ollamaToken, p),
     emitStreamIdleEnd: (p) => emit(streamIdle, p),
     emitChatGroupsChanged: () => emit(groupsChanged, undefined),
     emitTerminalData: (p) => emit(terminalData, p),

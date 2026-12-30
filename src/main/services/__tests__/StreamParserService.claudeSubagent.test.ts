@@ -382,7 +382,7 @@ describe('AgentParser — turn:waiting / hasPendingBackgroundTasks with a backgr
 
     const waiting = events.find((e) => e.type === 'turn:waiting')
     expect(waiting).toBeDefined()
-    expect(waiting!.pendingTaskCount).toBe(1)
+    expect(waiting!.pendingTasks).toHaveLength(1)
     expect(waiting!.pendingTasks?.[0]).toMatchObject({
       id: 'task1',
       subagent: { source: 'claude-native', role: 'general-purpose' }

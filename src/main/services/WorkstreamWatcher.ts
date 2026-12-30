@@ -13,13 +13,6 @@ export class WorkstreamWatcher {
   private watcher: FSWatcher | null = null
   private root: string | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly listeners = new Set<() => void>()
-
-  /** Subscribe to the main-process change event that accompanies the IPC broadcast. */
-  onChanged(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
-  }
 
   /** Watch the `.kleron/` directory of `projectPath`. Replaces any prior watch. */
   start(projectPath: string): void {
@@ -62,13 +55,6 @@ export class WorkstreamWatcher {
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null
       if (this.root) broadcast(WORKSTREAMS_CHANGED_CHANNEL, spacesWithPmRoot(this.root))
-      for (const listener of this.listeners) {
-        try {
-          listener()
-        } catch {
-          // One consumer must not prevent the remaining change listeners.
-        }
-      }
     }, 150)
   }
 }

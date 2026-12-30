@@ -50,7 +50,7 @@
     </PanelHeader>
 
     <PanelEmpty
-      v-if="totalCount === 0 && query.trim()"
+      v-if="totalCount === 0 && visibleGroups.length === 0 && query.trim()"
       icon="i-tabler-search-off"
       :title="noMatchTitle"
       description="Search looks at the chat title, group, agent, model and branch."

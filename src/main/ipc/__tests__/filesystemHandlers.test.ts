@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -229,6 +230,29 @@ describe('write, create, rename, duplicate and reveal', () => {
     )
   })
 
+  it('create and rename refuse a name that is taken, and leave that file alone', async () => {
+    const taken = path.join(root, 'README.md')
+    const other = path.join(root, 'draft.md')
+    fs.writeFileSync(taken, 'keep me')
+    fs.writeFileSync(other, 'draft')
+
+    await expect(invoke('fs:createFile', { dirPath: root, name: 'README.md' })).rejects.toThrow(
+      '"README.md" already exists'
+    )
+    await expect(invoke('fs:rename', { oldPath: other, newPath: taken })).rejects.toThrow(
+      '"README.md" already exists'
+    )
+    expect(fs.readFileSync(taken, 'utf-8')).toBe('keep me')
+    expect(fs.readFileSync(other, 'utf-8')).toBe('draft')
+  })
+
+  it('create a new file and rename onto a free name', async () => {
+    const made = await invoke('fs:createFile', { dirPath: root, name: 'new.md' })
+    expect(made).toBe(path.join(root, 'new.md'))
+    await invoke('fs:rename', { oldPath: made, newPath: path.join(root, 'New.md') })
+    expect(fs.readdirSync(root)).toContain('New.md')
+  })
+
   it('word I/O failures like the file-ops service does', async () => {
     await expect(
       invoke('fs:rename', { oldPath: path.join(root, 'gone.md'), newPath: path.join(root, 'b.md') })
@@ -267,5 +291,14 @@ describe('fs:readDirectory / fs:listAllFiles / fs:recentFiles containment', () =
     expect(files).toContain('hello.ts')
     const recent = (await invoke('fs:recentFiles', root)) as Array<{ path: string }>
     expect(recent.map((r) => r.path)).toContain('hello.ts')
+  })
+})
+
+describe('fs:listAllFiles / fs:recentFiles', () => {
+  it('return non-ASCII names of a git repo as they are on disk', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    fs.writeFileSync(path.join(root, 'café.txt'), 'x')
+    expect(await invoke('fs:listAllFiles', root)).toEqual(['café.txt'])
+    expect(await invoke('fs:recentFiles', root)).toMatchObject([{ path: 'café.txt' }])
   })
 })

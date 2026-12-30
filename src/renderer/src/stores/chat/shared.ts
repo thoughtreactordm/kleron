@@ -63,6 +63,8 @@ export interface QueuedChatMessage {
    * so they survive context-tray auto-dismiss.
    */
   parts?: ChatMessagePart[]
+  /** Set when a route (e.g. Familiar steer) already attempted pinned-card assignment for this send. */
+  pinClaimHandled?: boolean
   queuedAt: string
 }
 
@@ -173,6 +175,8 @@ export function toRuntimeMessage(p: PersistedChatMessage): ChatMessage {
     agentIcon: p.agentIcon ?? undefined,
     brand: p.agentBrand && isAgentBrand(p.agentBrand) ? p.agentBrand : undefined,
     model: p.agentModel ?? undefined,
+    rewindPoint: p.rewindPoint,
+    answers: p.answers,
     parts: p.parts.length ? p.parts : undefined
   }
 }

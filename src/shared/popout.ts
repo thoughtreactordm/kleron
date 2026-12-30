@@ -10,11 +10,6 @@ export interface PopoutBounds {
 /** Serialisable panel params carried through the pop-out round-trip. */
 export type PopoutPanelParams = Record<string, unknown>
 
-export interface PopoutWindowInfo {
-  panelId: string
-  bounds: PopoutBounds
-}
-
 /**
  * A pop-out's command registry is unwired (the palette command composables only run in the main
  * window), so palette actions aimed at another panel, and pin-to-chat cards from non-chat

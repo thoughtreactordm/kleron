@@ -35,9 +35,12 @@ function mcpPluginDir(): string {
   return join(app.getPath('userData'), 'cursor-plugins', CURSOR_MCP_PLUGIN_DIR)
 }
 
-/** Per-session Cursor widget companion MCP plugin directory (removed on stop). */
-function widgetMcpPluginDir(sessionToken: string): string {
-  return join(app.getPath('userData'), 'cursor-plugins', `kleron-widgets-${sessionToken}`)
+/**
+ * A new Cursor widget companion MCP plugin directory for one session (removed on stop). Named at
+ * random: the session token must not reach the disk.
+ */
+function widgetMcpPluginDir(): string {
+  return join(app.getPath('userData'), 'cursor-plugins', `kleron-widgets-${randomUUID()}`)
 }
 
 function writeWidgetMcpPlugin(dir: string, servers: readonly WidgetMcpEndpoint[]): void {
@@ -201,7 +204,7 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
     entry.mcpArgs = [...entry.mcpArgs, '--plugin-dir', dir]
 
     if (endpoint.widgetServers?.length) {
-      const widgetDir = widgetMcpPluginDir(endpoint.sessionToken)
+      const widgetDir = widgetMcpPluginDir()
       writeWidgetMcpPlugin(widgetDir, endpoint.widgetServers)
       entry.widgetMcpPluginDir = widgetDir
       entry.widgetMcpServers = endpoint.widgetServers

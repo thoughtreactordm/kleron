@@ -73,7 +73,7 @@
   background: var(--ui-primary);
   color: var(--ui-bg);
   padding: 0 0.2em;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .chat-markdown sub,
@@ -101,7 +101,7 @@
   padding: 0.1em 0.45em;
   border: 1px solid var(--ui-border);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
@@ -121,13 +121,13 @@
 .chat-markdown a:focus-visible {
   outline: 1px solid var(--ui-primary);
   outline-offset: 1px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .chat-markdown img {
   max-width: 100%;
   height: auto;
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--ui-border-muted);
   margin: 0.5em 0;
 }
@@ -140,7 +140,7 @@
 
 .chat-markdown code {
   background: var(--ui-bg-elevated);
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-sm);
   padding: 0.15em 0.4em;
   font-weight: 500;
   font-family: var(--kleron-type-mono-family);
@@ -150,7 +150,8 @@
 
 .chat-markdown pre {
   background: var(--ui-bg-elevated);
-  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-lg);
   padding: 1.25em 1.5em;
   overflow-x: auto;
   margin: calc(1em * var(--chat-space, 1)) 0;
@@ -346,7 +347,7 @@
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 1.5);
+  border-radius: var(--radius-lg);
   background: var(--ui-bg);
   scrollbar-width: thin;
 }
@@ -360,7 +361,7 @@
   font-size: 0.9rem;
   line-height: calc(var(--chat-leading, 1.65) - 0.15);
   border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 1.5);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   table-layout: auto;
 }
@@ -416,46 +417,11 @@
   border-left: 1px solid var(--ui-border-muted);
 }
 
-.chat-markdown th[align='center'],
-.chat-markdown td[align='center'] {
-  text-align: center;
-}
-.chat-markdown th[align='right'],
-.chat-markdown td[align='right'] {
-  text-align: right;
-}
-.chat-markdown th[align='left'],
-.chat-markdown td[align='left'] {
-  text-align: left;
-}
-
-.chat-markdown caption {
-  caption-side: bottom;
-  padding-top: 0.5em;
-  font-size: 0.85em;
-  color: var(--ui-text-muted);
-  text-align: left;
-}
-
-.chat-markdown dl {
-  margin: 1em 0;
-}
-
-.chat-markdown dt {
-  font-weight: 700;
-  color: var(--ui-text-highlighted);
-  margin-top: 0.75em;
-}
-
-.chat-markdown dd {
-  margin: 0.25em 0 0 1.25em;
-}
-
 .chat-markdown details {
   margin: 1em 0;
   padding: 0.5em 0.85em;
   border: 1px solid var(--ui-border-muted);
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-lg);
   background: var(--ui-bg-elevated);
 }
 
@@ -474,32 +440,11 @@
   margin-bottom: 0;
 }
 
-/* Footnote styles apply only when the marked-footnote extension is enabled. */
-.chat-markdown sup.footnote-ref a,
-.chat-markdown a.footnote-ref {
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.chat-markdown .footnotes {
-  margin-top: 2em;
-  padding-top: 1em;
-  border-top: 1px solid var(--ui-border-muted);
-  font-size: 0.9rem;
-}
-
-.chat-markdown .footnotes ol {
-  padding-left: 1.5em;
-}
-
-.chat-markdown .footnote-backref {
-  text-decoration: none;
-  margin-left: 0.35em;
-}
-
 .chat-markdown .code-block-wrapper {
   position: relative;
-  margin: 1em 0;
+  margin: calc(1em * var(--chat-space, 1)) 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
 }
 
 /* Remove the margin from <pre> itself since the wrapper carries it */
@@ -518,7 +463,7 @@
   justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ui-text-muted);
@@ -576,7 +521,7 @@
   align-items: center;
   gap: 0.2em;
   padding: 0.1em 0.5em;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-family: var(--kleron-type-mono-family);
   font-size: 0.85em;
   font-weight: 500;
@@ -590,7 +535,6 @@
     background 0.12s,
     border-color 0.12s;
   vertical-align: middle;
-  background-image: none;
 }
 
 .chat-markdown .chat-file-ref:not(.familiar-ref):hover {
@@ -631,6 +575,22 @@
 .chat-msg-root {
   content-visibility: auto;
   contain-intrinsic-size: auto 400px;
+}
+
+/*
+ * The same for blocks inside a reply. The clip margin leaves room for focus rings and shadows.
+ * A skipped block isn't restyled, so an icon that only loses its animation class there keeps the
+ * window drawing frames. Give such an icon a `:key`, so that it is replaced when it stops.
+ */
+.chat-reply-block {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--chat-block-height);
+  overflow-clip-margin: 12px;
+}
+
+/* Quiet draws nothing for tool rounds, so a block of them must take no room. */
+.chat-reply-block:empty {
+  display: none;
 }
 
 /* Applied by useMountEntrance() to messages added after initial render */
@@ -704,7 +664,7 @@
    user bubble) keeps it, so its shape doesn't jump when the highlight starts
    and ends. */
 .chat-reveal-round {
-  border-radius: calc(var(--ui-radius) * 2);
+  border-radius: var(--radius-lg);
 }
 
 /*
@@ -753,10 +713,10 @@
   padding-block: 0.35rem;
 }
 
-[data-chat-density='cozy'] .chat-density-round + .chat-markdown {
+[data-chat-density='cozy'] .chat-markdown.chat-after-round {
   margin-top: 0.75rem;
 }
 
-[data-chat-density='spacious'] .chat-density-round + .chat-markdown {
+[data-chat-density='spacious'] .chat-markdown.chat-after-round {
   margin-top: 1.25rem;
 }

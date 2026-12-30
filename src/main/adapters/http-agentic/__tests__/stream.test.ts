@@ -11,7 +11,6 @@ describe('parseOpenAiCompatChunk', () => {
       state
     )
     expect(delta.textDelta).toBe('Hello')
-    expect(delta.done).toBeUndefined()
   })
 
   it('buffers a partial line across chunks until newline-terminated', () => {
@@ -30,7 +29,6 @@ describe('parseOpenAiCompatChunk', () => {
       state
     )
     expect(delta.usage).toEqual({ inputTokens: 12, outputTokens: 5 })
-    expect(delta.done).toBe(true)
   })
 
   it('ignores blank lines and non-data SSE comments', () => {
@@ -40,6 +38,18 @@ describe('parseOpenAiCompatChunk', () => {
       state
     )
     expect(delta.textDelta).toBe('x')
+  })
+
+  it('reports an error sent inside the stream', () => {
+    const parse = (line: string): string | undefined =>
+      parseOpenAiCompatChunk(`data: ${line}\n`, createStreamState()).error
+    expect(
+      parse(
+        '{"error":{"code":502,"message":"Provider disconnected"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]}'
+      )
+    ).toBe('Provider disconnected')
+    expect(parse('{"choices":[{"delta":{},"finish_reason":"error"}]}')).toBeTruthy()
+    expect(parse('{"error":null,"choices":[{"delta":{"content":"x"}}]}')).toBeUndefined()
   })
 })
 
@@ -79,11 +89,15 @@ describe('parseOpenAiCompatChunk — tool_calls', () => {
     expect(delta.toolCalls).toEqual([
       { id: 'c', type: 'function', function: { name: 'bash', arguments: '{}' } }
     ])
-    expect(delta.done).toBe(true)
   })
 })
 
 describe('parseOllamaNdjsonChunk (native fallback)', () => {
+  it('reports an error sent inside the stream', () => {
+    const delta = parseOllamaNdjsonChunk('{"error":"model runner stopped"}\n', createStreamState())
+    expect(delta.error).toBe('model runner stopped')
+  })
+
   it('normalizes native object-valued tool_calls to the OpenAI string shape', () => {
     const state = createStreamState()
     const delta = parseOllamaNdjsonChunk(
@@ -107,7 +121,6 @@ describe('parseOllamaNdjsonChunk (native fallback)', () => {
       '{"message":{"content":""},"done":true,"prompt_eval_count":7,"eval_count":3}\n',
       state
     )
-    expect(b.done).toBe(true)
     expect(b.usage).toEqual({ inputTokens: 7, outputTokens: 3 })
   })
 

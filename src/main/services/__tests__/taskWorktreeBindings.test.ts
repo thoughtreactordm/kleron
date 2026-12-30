@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   bindWorktree,
+  claimPinnedTask,
   unbindWorktree,
   listBindings,
   findByWorktreeId,
@@ -172,5 +173,115 @@ describe('task↔worktree binding CRUD', () => {
 
     expect(removed.map((b) => b.taskId)).toEqual(['t1'])
     expect(listBindings(store).map((b) => b.taskId)).toEqual(['t2'])
+  })
+
+  describe('claimPinnedTask', () => {
+    it('assigns an unassigned pinned card as a chat-only checkout', () => {
+      const binding = claimPinnedTask(store, {
+        conversationId: 'chat-1',
+        taskIds: ['t1'],
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+
+      expect(binding).toEqual({
+        taskId: 't1',
+        worktreeId: null,
+        conversationId: 'chat-1',
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+      expect(findByConversationId(store, 'chat-1')?.taskId).toBe('t1')
+    })
+
+    it('leaves a card bound to another chat alone', () => {
+      bindWorktree(store, {
+        taskId: 't1',
+        worktreeId: null,
+        conversationId: 'chat-other',
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+
+      const binding = claimPinnedTask(store, {
+        conversationId: 'chat-1',
+        taskIds: ['t1'],
+        createdAt: '2026-06-02T00:00:00.000Z'
+      })
+
+      expect(binding).toBeNull()
+      expect(findByConversationId(store, 'chat-other')?.taskId).toBe('t1')
+      expect(findByConversationId(store, 'chat-1')).toBeNull()
+    })
+
+    it('leaves a card bound to a worktree alone (with or without a conversation)', () => {
+      bindWorktree(store, {
+        taskId: 't1',
+        worktreeId: 'wt-1',
+        conversationId: null,
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+      bindWorktree(store, {
+        taskId: 't2',
+        worktreeId: 'wt-2',
+        conversationId: 'chat-other',
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+
+      const binding = claimPinnedTask(store, {
+        conversationId: 'chat-1',
+        taskIds: ['t1', 't2'],
+        createdAt: '2026-06-02T00:00:00.000Z'
+      })
+
+      expect(binding).toBeNull()
+      expect(findByWorktreeId(store, 'wt-1')?.conversationId).toBeNull()
+      expect(findByWorktreeId(store, 'wt-2')?.conversationId).toBe('chat-other')
+    })
+
+    it('leaves a chat that already has a card alone', () => {
+      bindWorktree(store, {
+        taskId: 't-existing',
+        worktreeId: null,
+        conversationId: 'chat-1',
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+
+      const binding = claimPinnedTask(store, {
+        conversationId: 'chat-1',
+        taskIds: ['t-new'],
+        createdAt: '2026-06-02T00:00:00.000Z'
+      })
+
+      expect(binding).toBeNull()
+      expect(listBindings(store).map((b) => b.taskId)).toEqual(['t-existing'])
+    })
+
+    it('with several pins, assigns only the first eligible card', () => {
+      bindWorktree(store, {
+        taskId: 't-other-chat',
+        worktreeId: null,
+        conversationId: 'chat-other',
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+      bindWorktree(store, {
+        taskId: 't-worktree',
+        worktreeId: 'wt-1',
+        conversationId: null,
+        createdAt: '2026-06-01T00:00:00.000Z'
+      })
+
+      const binding = claimPinnedTask(store, {
+        conversationId: 'chat-1',
+        taskIds: ['t-other-chat', 't-worktree', 't-first-free', 't-second-free'],
+        createdAt: '2026-06-02T00:00:00.000Z'
+      })
+
+      expect(binding?.taskId).toBe('t-first-free')
+      expect(binding?.conversationId).toBe('chat-1')
+      expect(binding?.worktreeId).toBeNull()
+      expect(listBindings(store).map((b) => b.taskId)).toEqual([
+        't-other-chat',
+        't-worktree',
+        't-first-free'
+      ])
+    })
   })
 })

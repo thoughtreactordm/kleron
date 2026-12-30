@@ -1,11 +1,19 @@
 import type { ChatMessagePart, ChatMessageRole } from './chat'
 import type { ChatPlacement } from './chatPlacement'
-import type { BackgroundTask, CompactionTrigger, SubagentStep, UsageSource } from './streamEvents'
+import type {
+  BackgroundTask,
+  CompactionTrigger,
+  RewindPoint,
+  SubagentStep,
+  UsageSource
+} from './streamEvents'
 
 /** Composer agent + effort for a conversation. FAFO is not here: `ChatPlacement` says what the chat last ran with. */
 export interface PersistedComposerSelection {
   agentId: string | null
   effort: string | null
+  /** Absent, the chat follows `chat.autoContinue.enabled`. */
+  autoContinue?: boolean
 }
 
 export interface Conversation {
@@ -107,8 +115,6 @@ export interface UpdateConversationInput {
   composerSelection?: PersistedComposerSelection | null
   /** Retarget the conversation's pinned working directory (composer override). */
   cwd?: string | null
-  /** Update or clear spin-off provenance metadata. */
-  spinOffSource?: ChatSpinOffSource | null
   /** Record where a session just started. */
   placement?: ChatPlacement
 }
@@ -124,6 +130,7 @@ export interface CreateMessageInput {
   agentIcon?: string
   agentBrand?: string
   agentModel?: string
+  rewindPoint?: RewindPoint
   /**
    * Ids of the messages this one goes in front of, oldest first. Ones that are not saved yet are
    * skipped. Without any, the message goes at the end.
@@ -271,10 +278,33 @@ export interface PersistedChatMessage {
   agentBrand: string | null
   /** Model id that produced this message; null on user/system rows or legacy pre-032 rows. */
   agentModel: string | null
+  rewindPoint?: RewindPoint
+  answers?: AnswerVersions
   sortOrder: number
   /** Still being written when it was last saved. */
   unfinished?: true
   parts: ChatMessagePart[]
+}
+
+/** Counted from 1. */
+export interface AnswerVersions {
+  shown: number
+  total: number
+  otherFiles?: string[]
+}
+
+export interface KeptAnswer {
+  questionId: string
+  /** The sessions that end with this answer. */
+  sessionIds: Record<string, string>
+  placement: ChatPlacement | null
+  changedFiles: string[]
+}
+
+export interface ShownAnswer extends Pick<KeptAnswer, 'sessionIds' | 'placement'> {
+  before: PersistedChatMessage[]
+  after: PersistedChatMessage[]
+  answers?: AnswerVersions
 }
 
 /** Default page size for cursor-paged message reads. The renderer imports this. */

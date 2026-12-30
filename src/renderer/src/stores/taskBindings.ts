@@ -40,12 +40,6 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
       conversationId ? (index.get(conversationId) ?? empty) : empty
   })
 
-  const isBound = computed(
-    () =>
-      (taskId: string): boolean =>
-        bindingForTask.value(taskId) != null
-  )
-
   async function load(): Promise<void> {
     try {
       bindings.value = await window.api.taskListBindings()
@@ -58,11 +52,6 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
   /** Bind a card to a worktree. The broadcast reconciles the list; returns the row. */
   async function bind(input: TaskWorktreeBindInput): Promise<TaskWorktreeBinding> {
     return window.api.taskBindWorktree(input)
-  }
-
-  /** Remove a card's binding (no-op if absent). */
-  async function unbind(taskId: string): Promise<void> {
-    await window.api.taskUnbindWorktree(taskId)
   }
 
   /**
@@ -125,10 +114,8 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
     bindingForTask,
     bindingForWorktree,
     taskIdsForConversation,
-    isBound,
     load,
     bind,
-    unbind,
     assignToChat,
     unassign,
     init,

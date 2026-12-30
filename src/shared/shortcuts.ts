@@ -93,6 +93,7 @@ export type ShortcutAction =
   | 'contextCards.clearAll'
   | 'contextCards.pinSelection'
   | 'preview.reload'
+  | 'preview.hardReload'
   | 'preview.togglePicker'
   | 'preview.toggleCapture'
   | 'preview.zoomIn'
@@ -115,6 +116,7 @@ export type ShortcutAction =
   | 'chat.agent.select'
   | 'chat.attach'
   | 'chat.spinOff'
+  | 'chat.rewind'
   | 'chat.effort.increase'
   | 'chat.effort.decrease'
   | 'chat.fafo.toggle'
@@ -123,9 +125,14 @@ export type ShortcutAction =
   | 'chat.speech.dictate'
   | 'chat.queue.pushNext'
   | 'chat.stopTurn'
+  | 'chat.stopBackgroundTasks'
   | 'chat.stopDelegates'
   | 'chat.runDelegatesAgain'
   | 'chat.continueTurn'
+  | 'chat.autoContinue.toggle'
+  | 'chat.retryTurn'
+  | 'chat.earlierAnswer'
+  | 'chat.laterAnswer'
   | 'chat.rolodex.next'
   | 'chat.rolodex.previous'
   | 'git.pull'
@@ -310,6 +317,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'editor.findReferences': { default: 'ctrl_alt_shift_g' },
   // CodeMirror editor commands — active while an editor view has focus,
   // reconfigured live via `keymapCompartment` in `createEditor.ts`.
+  // Not CodeMirror's `Mod-Alt-g`, which collides with `editor.goToDefinition`: App.vue's
+  // capture-phase handler swallows that key before the view sees it.
   'editor.gotoLine': { default: 'ctrl_g' },
   'editor.find': { default: 'ctrl_f' },
   'editor.replace': { default: 'ctrl_h' },
@@ -377,6 +386,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'contextCards.clearAll': { default: 'ctrl_shift_backspace' },
   'contextCards.pinSelection': { default: 'ctrl_shift_.' },
   'preview.reload': { default: 'ctrl_alt_r' },
+  'preview.hardReload': { default: 'ctrl_alt_shift_r' },
   'preview.togglePicker': { default: 'ctrl_k ctrl_p' },
   'preview.toggleCapture': { default: 'ctrl_k ctrl_o' },
   // Preview page zoom. Plain Ctrl+= / - / 0 zoom the app UI (View menu); the
@@ -408,6 +418,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'chat.attach': { default: 'ctrl_alt_u' },
   // Unbound by default: bind it in Settings → Keyboard Shortcuts.
   'chat.spinOff': { default: '' },
+  'chat.rewind': { default: '' },
   'chat.effort.increase': { default: 'ctrl_alt_arrowup' },
   'chat.effort.decrease': { default: 'ctrl_alt_arrowdown' },
   'chat.fafo.toggle': { default: 'ctrl_alt_f' },
@@ -420,9 +431,14 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // Scoped to the chat panel, and only consumed while a turn is actually
   // streaming — Escape keeps its normal meaning everywhere else.
   'chat.stopTurn': { default: 'escape' },
+  'chat.stopBackgroundTasks': { default: '' },
   'chat.stopDelegates': { default: '' },
   'chat.runDelegatesAgain': { default: '' },
   'chat.continueTurn': { default: '' },
+  'chat.autoContinue.toggle': { default: '' },
+  'chat.retryTurn': { default: '' },
+  'chat.earlierAnswer': { default: '' },
+  'chat.laterAnswer': { default: '' },
   // Chat Rolodex: step to the next/previous mark in the panel's thread.
   'chat.rolodex.next': { default: 'alt_arrowdown' },
   'chat.rolodex.previous': { default: 'alt_arrowup' },

@@ -30,7 +30,7 @@ const CODE = /(```[\s\S]*?```|`[^`\n]+`)/g
 /**
  * Text the Familiar wrote stays markdown with the risky parts made inert: a masked link shows its
  * real address as `text (<url>)`, `<` can't open a mention, channel or emoji tag, and every `@`
- * gets a zero-width space. Outside text it quotes still goes through `escapeText`.
+ * outside a URL gets a zero-width space. Outside text it quotes still goes through `escapeText`.
  */
 export function formatText(text: string): string {
   return text
@@ -40,7 +40,7 @@ export function formatText(text: string): string {
         ? part
         : part
             .replace(/<(?!https?:\/\/)/g, '\\<')
-            .replace(/@/g, '@​')
+            .replace(/https?:\/\/[^\s<>)]+|@/g, (m) => (m === '@' ? '@\u200b' : m))
             .replace(
               /\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?[^)\n]*\)/g,
               (_, label: string, url: string) =>

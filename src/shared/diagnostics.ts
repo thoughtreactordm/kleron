@@ -16,8 +16,6 @@ export const DIAG_CHANNELS = {
   CAPTURE_BUG_REPORT: 'diag:captureBugReport'
 } as const
 
-export type DiagChannel = (typeof DIAG_CHANNELS)[keyof typeof DIAG_CHANNELS]
-
 export type DiagLevel = 'debug' | 'info' | 'warn' | 'error'
 
 /**
@@ -146,16 +144,6 @@ export function serializeError(err: unknown): SerializedError {
   return serializeErrorDepth(err, 0)
 }
 
-export function truncateWithFlag(
-  value: unknown,
-  max: number
-): { text: string; truncated: boolean } {
-  const text = safeString(value)
-  return text.length > max
-    ? { text: text.slice(0, max), truncated: true }
-    : { text, truncated: false }
-}
-
 export function truncateText(value: unknown, max: number = DIAG_MAX_MSG_CHARS): string {
   const text = safeString(value)
   return text.length > max ? `${text.slice(0, max)}… (truncated ${text.length - max} chars)` : text
@@ -261,6 +249,16 @@ export function sanitizeReport(input: unknown): DiagReport | null {
  */
 const SENSITIVE_KEY_PATTERN = /token|csrf|bearer|authorization|api[-_]?key|secret|password/i
 
+const TOKEN_COUNT_KEY_PATTERN = /(?:.tokens|tokens?[-_]?count)$/i
+const CREDENTIAL_KEY_PATTERN =
+  /csrf|bearer|authorization|api[-_]?key|secret|password|auth|access|refresh|session/i
+
+function isTokenCount(key: string, value: unknown): boolean {
+  return (
+    Number.isFinite(value) && TOKEN_COUNT_KEY_PATTERN.test(key) && !CREDENTIAL_KEY_PATTERN.test(key)
+  )
+}
+
 function redactValue(value: unknown): unknown {
   if (value === null || value === undefined) return value
   if (Array.isArray(value)) return value.map(() => '[redacted]')
@@ -277,7 +275,10 @@ export const DIAG_MAX_DATA_KEYS = 50
 export function compactData(data: Record<string, unknown>, depth = 0): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(data).slice(0, DIAG_MAX_DATA_KEYS)) {
-    out[key] = SENSITIVE_KEY_PATTERN.test(key) ? redactValue(value) : compactValue(value, depth)
+    out[key] =
+      SENSITIVE_KEY_PATTERN.test(key) && !isTokenCount(key, value)
+        ? redactValue(value)
+        : compactValue(value, depth)
   }
   return out
 }

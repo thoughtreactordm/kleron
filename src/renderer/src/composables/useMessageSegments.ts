@@ -67,6 +67,29 @@ export type Segment =
       awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
     }
 
+/**
+ * Parts that draw as a segment of their own. Each one ends the round before it, so a call and its
+ * result on either side of one have to be paired across it.
+ */
+const SEGMENT_KINDS = {
+  text: 'text',
+  error: 'error',
+  'multiple-choice': 'choice',
+  'binary-choice': 'binary-choice',
+  plan: 'plan',
+  'diff-card': 'diff',
+  artifact: 'artifact',
+  // Agent screenshots. UserMessage.vue draws pasted images itself, not through segments.
+  image: 'image',
+  'compaction-divider': 'compaction'
+} as const satisfies Partial<Record<ChatMessagePart['type'], Segment['kind']>>
+
+type SegmentPart = Extract<ChatMessagePart, { type: keyof typeof SEGMENT_KINDS }>
+
+function isSegmentPart(part: ChatMessagePart): part is SegmentPart {
+  return part.type in SEGMENT_KINDS
+}
+
 export interface RenderedTextChunk {
   /** Stable key across flushes so Vue preserves settled DOM nodes. */
   key: string
@@ -80,71 +103,24 @@ export interface RenderedTextChunk {
 
 export interface UseMessageSegmentsReturn {
   segments: ComputedRef<Segment[]>
-  renderedTextHtml: ComputedRef<Map<TextPart, string>>
   renderedTextChunks: ComputedRef<Map<TextPart, RenderedTextChunk[]>>
   /** Whether any segment is visible in the current verbosity (else the fallback shows). */
   showParts: ComputedRef<boolean>
   fallbackContentHtml: ComputedRef<string>
   isRoundCollapsed: ComputedRef<boolean>
+  /** The thought being written now: the last part of a reply that is still streaming. */
+  runningThought: ComputedRef<ThinkingPart | null>
   roundSummary: (parts: RoundInnerPart[]) => string
 }
 
 // Both caches key on the raw part, so an entry survives the streaming proxy to frozen-object swap
 // at turn end and component remounts. Parts are never mutated in place except for text and
-// thinking appends, which the html entry validates against.
+// thinking appends, which the chunk entry validates against.
 
-/**
- * Rendered markdown per text part, validated against its text and theme.
- * `exact` is false for a streamed render that could differ from rendering the
- * text whole, which the turn's end then redoes.
- */
-const htmlCache = new WeakMap<
-  TextPart,
-  { text: string; theme: string; html: string; exact: boolean }
->()
-
-/**
- * A streaming part's settled head: the text up to the last closed top-level
- * code fence, and its HTML, rendered once a chunk at a time. Only the tail
- * after it re-renders per flush, so Shiki stops re-highlighting closed fences.
- */
-const settledCache = new WeakMap<TextPart, { theme: string; text: string; html: string }>()
-
-const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})(.*)$/
-const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 /** A whole-message ```markdown wrapper, which `renderMarkdown` unwraps. */
-const WHOLE_FENCE_OPEN = /^```(?:markdown|md)?\s*\n/i
+const WHOLE_FENCE_OPEN = /^```(?:markdown|md)\s*\n/i
 /** Link reference definitions are the one construct markdown resolves across blocks. */
 const REFERENCE_DEF = /^ {0,3}\[[^\]\n]+\]:/m
-
-/**
- * The end of the line closing the last complete column-0 code fence after `from`. A column-0 fence
- * ends any list or paragraph before it, and raw HTML is off, so text on either side renders the
- * same as it would together. `from` must be such a boundary (or 0).
- */
-export function settledMarkdownEnd(text: string, from = 0): number {
-  let end = from
-  let open: { ch: string; len: number; top: boolean } | null = null
-  let i = from
-  for (let nl = text.indexOf('\n', i); nl !== -1; nl = text.indexOf('\n', i)) {
-    const line = text.charCodeAt(nl - 1) === 13 ? text.slice(i, nl - 1) : text.slice(i, nl)
-    if (!open) {
-      const m = FENCE_OPEN.exec(line)
-      // A backtick fence's info string can't hold a backtick: that's inline code.
-      if (m && !(m[2][0] === '`' && m[3].includes('`'))) {
-        open = { ch: m[2][0], len: m[2].length, top: m[1] === '' }
-      }
-    } else {
-      const m = FENCE_CLOSE.exec(line)
-      if (m && m[1][0] === open.ch && m[1].length >= open.len) {
-        if (open.top) end = nl + 1
-        open = null
-      }
-    }
-    i = nl + 1
-  }
-  return end
-}
 
 /**
  * Chunk cache behind `renderedTextChunks`: settled blocks stay rendered once and keyed stably, so
@@ -260,24 +236,6 @@ function renderTextPartChunks(
 }
 
 /**
- * A streaming part's HTML: the cached settled head, plus whatever closed since
- * as one new chunk, plus the open tail.
- */
-function renderStreamingText(part: TextPart, text: string, theme: string): string {
-  let settled = settledCache.get(part)
-  if (!settled || settled.theme !== theme || !text.startsWith(settled.text)) {
-    settled = { theme, text: '', html: '' }
-    settledCache.set(part, settled)
-  }
-  const end = settledMarkdownEnd(text, settled.text.length)
-  if (end > settled.text.length) {
-    settled.html += renderMarkdown(text.slice(settled.text.length, end), { chunk: true })
-    settled.text = text.slice(0, end)
-  }
-  return settled.html + renderMarkdown(text.slice(end), { chunk: true })
-}
-
-/**
  * Edit-slice diffs per tool-use part. A Write slice runs an O(n·m) LCS over
  * up to MAX_DIFF_LINES lines, so it must not rerun every time a part arrives.
  */
@@ -319,10 +277,13 @@ function shallowEqual(a: object, b: object): boolean {
   return aKeys.every((k) => a[k as keyof typeof a] === b[k as keyof typeof b])
 }
 
-/** Tool-use parts are cloned per build (to carry `count`), so compare those by value. */
+/**
+ * Tool-use parts and results paired from a later round are cloned per build, so compare those by
+ * value.
+ */
 function shareRoundPart(prev: RoundInnerPart, next: RoundInnerPart): RoundInnerPart {
   if (prev === next) return prev
-  return prev.type === 'tool-use' && next.type === 'tool-use' && shallowEqual(prev, next)
+  return prev.type === next.type && next.type !== 'thinking' && shallowEqual(prev, next)
     ? prev
     : next
 }
@@ -355,7 +316,12 @@ function shareSegment(prev: Segment, next: Segment): Segment {
   }
   if (next.kind === 'diff-slice') {
     const prevSlice = prev as DiffSliceSegment
-    return prevSlice.files === next.files && prevSlice.toolName === next.toolName ? prev : next
+    return prevSlice.files === next.files &&
+      prevSlice.toolName === next.toolName &&
+      prevSlice.rejected === next.rejected &&
+      prevSlice.rejectionReason === next.rejectionReason
+      ? prev
+      : next
   }
   return (prev as { part: unknown }).part === next.part ? prev : next
 }
@@ -392,9 +358,12 @@ function shareRoundGroup(prev: RoundGroup, next: RoundGroup): RoundGroup {
     const same =
       p.toolUse === next.toolUse &&
       p.result === next.result &&
-      sameAwaitResult(p.awaitResult, next.awaitResult) &&
-      shareArray(p.thinking, next.thinking, (a, b) => (a === b ? a : b)) === p.thinking
+      sameAwaitResult(p.awaitResult, next.awaitResult)
     return same ? prev : next
+  }
+  if (next.kind === 'thinking') {
+    const p = prev as Extract<RoundGroup, { kind: 'thinking' }>
+    return shareArray(p.parts, next.parts, (a, b) => (a === b ? a : b)) === p.parts ? prev : next
   }
   return (prev as { part: unknown }).part === next.part ? prev : next
 }
@@ -500,16 +469,8 @@ function reconcileCrossRoundResults(
   for (let i = 0; i < parts.length; i++) {
     if (droppedIndices.has(i)) continue
     const part = parts[i]
-    if (
-      part.type === 'text' ||
-      part.type === 'error' ||
-      part.type === 'multiple-choice' ||
-      part.type === 'binary-choice' ||
-      part.type === 'plan' ||
-      part.type === 'diff-card' ||
-      part.type === 'artifact' ||
-      part.type === 'image'
-    ) {
+    // An edit draws as its own card and keeps its own result, so it only ends the round.
+    if (isSegmentPart(part) || (part.type === 'tool-use' && cachedSliceFiles(part))) {
       roundId++
       continue
     }
@@ -621,52 +582,9 @@ export function buildSegments(
   for (let i = 0; i < parts.length; i++) {
     if (droppedIndices.has(i) || skipIndices.has(i)) continue
     const part = parts[i]
-    if (part.type === 'text') {
+    if (isSegmentPart(part)) {
       flushRound()
-      out.push({ kind: 'text', part })
-      continue
-    }
-    if (part.type === 'error') {
-      flushRound()
-      out.push({ kind: 'error', part })
-      continue
-    }
-    if (part.type === 'multiple-choice') {
-      flushRound()
-      out.push({ kind: 'choice', part })
-      continue
-    }
-    if (part.type === 'binary-choice') {
-      flushRound()
-      out.push({ kind: 'binary-choice', part })
-      continue
-    }
-    if (part.type === 'plan') {
-      flushRound()
-      out.push({ kind: 'plan', part })
-      continue
-    }
-    if (part.type === 'diff-card') {
-      flushRound()
-      out.push({ kind: 'diff', part })
-      continue
-    }
-    if (part.type === 'artifact') {
-      flushRound()
-      out.push({ kind: 'artifact', part })
-      continue
-    }
-    // Agent preview screenshots render inline as their own segment. User-pasted images take a
-    // different path (UserMessage.vue renders those directly, not via segments), so this only
-    // lights up for agent messages.
-    if (part.type === 'image') {
-      flushRound()
-      out.push({ kind: 'image', part })
-      continue
-    }
-    if (part.type === 'compaction-divider') {
-      flushRound()
-      out.push({ kind: 'compaction', part })
+      out.push({ kind: SEGMENT_KINDS[part.type], part } as Segment)
       continue
     }
     // Pin previews are a user-only transcript part rendered by UserMessage.vue; squad rows (job
@@ -681,6 +599,7 @@ export function buildSegments(
       part.type === 'squad-ask-answer' ||
       part.type === 'verify-stuck' ||
       part.type === 'cut-off' ||
+      part.type === 'auto-continue' ||
       part.type === 'handoff-link' ||
       part.type === 'handoff-divider'
     ) {
@@ -727,9 +646,14 @@ export function buildSegments(
       // spawns: each parallel `Agent` call keeps its own card keyed by callId, because one
       // collapsed chip could only correlate the first child.
       const pairedResult = pairedByUseIndex.get(i)
+      // Parallel calls with results stay apart: a merged chip keeps one call's name beside
+      // another's result and leaves the second result without a row.
+      const hasResult = (callId?: string): boolean => !!callId && resultByCallId.has(callId)
       const sameTool =
         !pairedResult &&
         prev?.type === 'tool-use' &&
+        !hasResult(prev.callId) &&
+        !hasResult(part.callId) &&
         prev.toolName === part.toolName &&
         !prev.filePath &&
         !part.filePath &&
@@ -763,44 +687,8 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     shareSegments(previous ?? [], buildSegments(msg.value.parts, showThinking.value))
   )
 
-  /**
-   * Markdown HTML per text part, served from `htmlCache`: only a part whose text changed re-runs
-   * markdown-it and Shiki. `themeEpoch` and `grammarEpoch` are read as dependencies, so a theme
-   * publish or a newly loaded grammar re-highlights cached code.
-   */
-  const renderedTextHtml = computed(() => {
-    const theme = `${themeEpoch.value}#${grammarEpoch.value}`
-    const streaming = !!msg.value.streaming
-    const map = new Map<TextPart, string>()
-    for (const seg of segments.value) {
-      if (seg.kind !== 'text') continue
-      const part = seg.part
-      const key = toRaw(part)
-      const text = part.text
-      const cached = htmlCache.get(key)
-      let html: string
-      if (cached && cached.text === text && cached.theme === theme && (streaming || cached.exact)) {
-        html = cached.html
-      } else if (streaming && !WHOLE_FENCE_OPEN.test(text.trim())) {
-        // The streaming tail: closed fences render once, not per flush.
-        html = renderStreamingText(key, text, theme)
-        const settledLength = settledCache.get(key)?.text.length ?? 0
-        htmlCache.set(key, {
-          text,
-          theme,
-          html,
-          exact: settledLength === 0 || !REFERENCE_DEF.test(text)
-        })
-      } else {
-        html = renderMarkdown(text)
-        htmlCache.set(key, { text, theme, html, exact: true })
-        settledCache.delete(key)
-      }
-      map.set(part, html)
-    }
-    return map
-  })
-
+  // `themeEpoch` and `grammarEpoch` are read as dependencies, so a theme publish or a newly loaded
+  // grammar re-highlights cached code.
   const renderedTextChunks = computed(() => {
     const theme = `${themeEpoch.value}#${grammarEpoch.value}`
     const streaming = !!msg.value.streaming
@@ -843,13 +731,18 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return segments.value.some((s) => s.kind === 'text')
   })
 
+  const runningThought = computed(() => {
+    const last = msg.value.streaming ? msg.value.parts?.at(-1) : undefined
+    return last?.type === 'thinking' ? last : null
+  })
+
   return {
     segments,
-    renderedTextHtml,
     renderedTextChunks,
     showParts,
     fallbackContentHtml,
     isRoundCollapsed,
+    runningThought,
     roundSummary
   }
 }
@@ -883,12 +776,11 @@ export interface DelegateAwaitResult {
 
 /** A round part grouped for card-density rendering (default / spacious). */
 export type RoundGroup =
-  | { kind: 'thinking'; part: ThinkingPart }
+  | { kind: 'thinking'; parts: ThinkingPart[] }
   | {
       kind: 'tool-card'
       toolUse: ToolUsePart
       result?: ToolResultPart
-      thinking: ThinkingPart[]
       awaitResult?: DelegateAwaitResult
     }
   | { kind: 'tool-result'; part: ToolResultPart }
@@ -990,9 +882,9 @@ export function foldDelegateAwaits(groups: RoundGroup[]): RoundGroup[] {
 }
 
 /**
- * Pair each tool-use with its result (by callId, else next orphan result) and
- * attach any immediately preceding thinking blocks into the same card.
- * Orphan thinking / results pass through as standalone groups.
+ * Pair each tool-use with its result (by callId, else next orphan result).
+ * Unpaired results and thoughts get a row of their own, where they happened;
+ * thoughts that follow each other share one.
  */
 export function groupRoundParts(
   parts: RoundInnerPart[],
@@ -1000,17 +892,13 @@ export function groupRoundParts(
 ): RoundGroup[] {
   const usedResults = new Set<number>()
   const groups: RoundGroup[] = []
-  let pendingThinking: ThinkingPart[] = []
-
-  const flushThinking = (): void => {
-    for (const t of pendingThinking) groups.push({ kind: 'thinking', part: t })
-    pendingThinking = []
-  }
 
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]
     if (p.type === 'thinking') {
-      pendingThinking.push(p)
+      const last = groups.at(-1)
+      if (last?.kind === 'thinking') last.parts.push(p)
+      else groups.push({ kind: 'thinking', parts: [p] })
       continue
     }
     if (p.type === 'tool-use') {
@@ -1035,22 +923,14 @@ export function groupRoundParts(
           }
         }
       }
-      groups.push({
-        kind: 'tool-card',
-        toolUse: p,
-        result,
-        thinking: pendingThinking
-      })
-      pendingThinking = []
+      groups.push({ kind: 'tool-card', toolUse: p, result })
       continue
     }
     if (p.type === 'tool-result') {
       if (usedResults.has(i)) continue
-      flushThinking()
       groups.push({ kind: 'tool-result', part: p })
     }
   }
-  flushThinking()
   const folded = foldDelegateAwaits(groups)
   if (!awaitResults || awaitResults.size === 0) return folded
   return folded.map((g) => {
@@ -1068,9 +948,8 @@ export function groupRoundParts(
 }
 
 /**
- * Fold a round's groups down to the most recent `max`, so the running call is
- * always on screen. Kleron tool calls never count against the cap and never
- * fold — they carry board/wiki state the user needs to see.
+ * Keeps the last `max` calls, so the running one is always on screen. Kleron's own calls carry
+ * board and wiki state, so they never fold or count; a thought goes with the call after it.
  */
 export function capRoundGroups(
   groups: RoundGroup[],
@@ -1080,7 +959,9 @@ export function capRoundGroups(
   const keep = new Set<RoundGroup>()
   for (let i = groups.length - 1; i >= 0; i--) {
     const g = groups[i]
-    if (g.kind === 'tool-card' && kleronOp(g.toolUse.toolName) !== null) {
+    if (g.kind === 'thinking') {
+      if (i === groups.length - 1 || keep.has(groups[i + 1])) keep.add(g)
+    } else if (g.kind === 'tool-card' && kleronOp(g.toolUse.toolName) !== null) {
       keep.add(g)
     } else if (budget > 0) {
       keep.add(g)
@@ -1088,5 +969,6 @@ export function capRoundGroups(
     }
   }
   const visible = groups.filter((g) => keep.has(g))
-  return { visible, hiddenCount: groups.length - visible.length }
+  const hiddenCount = groups.filter((g) => g.kind !== 'thinking' && !keep.has(g)).length
+  return { visible, hiddenCount }
 }

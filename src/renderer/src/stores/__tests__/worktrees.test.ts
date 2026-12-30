@@ -6,6 +6,7 @@ import { useChatStore } from '../chat'
 import { useChatRoutingStore } from '../chat/routing'
 import { useTaskBindingsStore } from '../taskBindings'
 import type { WorktreeInfo } from '../../types/worktree'
+import type { BackgroundTask, PermissionRequest } from '@shared/streamEvents'
 import type { Project } from '../../types'
 
 // Apply/Discard refresh the Git panel; the real git store polls IPC on creation.
@@ -51,6 +52,18 @@ describe('worktrees store — conversation binding', () => {
     expect(store.byConversationId('conv-1').map((w) => w.id)).toEqual(['wt-a'])
     expect(store.byConversationId('conv-2').map((w) => w.id)).toEqual(['wt-b'])
     expect(store.byConversationId('conv-missing')).toEqual([])
+  })
+
+  it('removes a worktree of a space that was hidden while its folder was deleted', () => {
+    store.add(wt({ id: 'wt-a' }))
+    store.add(wt({ id: 'wt-b', path: '/proj/.claude/worktrees/wt-b' }))
+    store.updateStatus('wt-a', 'discarding')
+    store.stashFor('space:/proj')
+
+    store.remove('wt-a')
+
+    store.restoreFor('space:/proj')
+    expect(store.worktrees.map((w) => w.id)).toEqual(['wt-b'])
   })
 
   it('persists worktrees to electron-store on add, under the folder’s own key (WS31-1)', async () => {
@@ -275,6 +288,62 @@ describe('worktrees store — chat changes', () => {
     expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
   })
 
+  const chatWithTurn = (): ReturnType<typeof useChatStore> => {
+    const chatStore = useChatStore()
+    // Loads the thread, so the binding has a session to live on.
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = []
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+    chatStore.markPersistentStream('conv-1')
+    return chatStore
+  }
+  const parkedOn = [
+    { id: 'cmd-1', label: 'npm test', startedAt: 0, status: 'running' }
+  ] as BackgroundTask[]
+
+  it('keeps a missing worktree while a turn waits on background work', async () => {
+    const chatStore = chatWithTurn()
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = parkedOn
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+
+    await store.refreshConversationChanges('conv-1')
+    expect(store.byId('wt-a')).toBeDefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+    expect(chat.api.claudeStreamEnd).not.toHaveBeenCalled()
+
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = []
+    await store.refreshConversationChanges('conv-1')
+    expect(store.byId('wt-a')).toBeUndefined()
+    expect(chat.api.claudeStreamEnd).toHaveBeenCalledWith('conv-1', 'worktree-lost')
+  })
+
+  it('keeps a missing worktree while a permission waits for an answer', async () => {
+    const chatStore = chatWithTurn()
+    chatStore.ingestPermissionRequest('stream:conv-1', {
+      requestId: 'r1',
+      toolName: 'Bash',
+      toolInput: { command: 'ls' }
+    } as PermissionRequest)
+    expect(chatStore.getPermissionsFor('conv-1')).toHaveLength(1)
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+
+    await store.refreshConversationChanges('conv-1')
+    expect(store.byId('wt-a')).toBeDefined()
+    expect(chat.api.claudeStreamEnd).not.toHaveBeenCalled()
+  })
+
+  it('drops the unbind when the worktree is back by the end of the turn', async () => {
+    const chatStore = chatWithTurn()
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = parkedOn
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+    await store.refreshConversationChanges('conv-1')
+
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = []
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [change] }))
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+    expect(chat.api.claudeStreamEnd).not.toHaveBeenCalled()
+  })
+
   it('prunes a missing worktree when worktreeChanges throws no longer exists', async () => {
     const chatStore = useChatStore()
     chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
@@ -368,6 +437,26 @@ describe('worktrees store — WS31-1 persistence', () => {
       (c) => c[0] === worktreeStoreKey('/proj')
     )
     expect(folderWrites).toEqual([])
+  })
+
+  it('keeps chat bindings when the space is left before git has listed its worktrees', async () => {
+    const path = '/proj/.claude/worktrees/wt-a'
+    const key = worktreeStoreKey('/proj')
+    const record = { path, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }
+    const data = fakeStore({ [key]: [record] })
+    let listed!: (live: unknown[]) => void
+    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise((resolve) => (listed = resolve))
+    )
+
+    const hydrating = store.hydrate()
+    await vi.waitFor(() => expect(chat.api.worktreeList).toHaveBeenCalled())
+    store.stashFor('space:/proj')
+    await new Promise((r) => setTimeout(r))
+    listed([{ id: 'wt-a', branch: 'wt/a', path }])
+    await hydrating
+
+    expect(data.get(key)).toEqual([record])
   })
 
   it('recovers from an over-cap legacy value instead of failing forever', async () => {

@@ -7,8 +7,7 @@ import { useMuseModels, ensureModelsForAgent } from '../useMuseModels'
 function mockWindowApi(listModels: ReturnType<typeof vi.fn>): void {
   ;(globalThis as unknown as { window: { api: Record<string, unknown> } }).window = {
     api: {
-      museListModels: listModels,
-      museIsInstalled: vi.fn().mockResolvedValue(true)
+      museListModels: listModels
     }
   } as never
 }
@@ -37,19 +36,6 @@ describe('useMuseModels', () => {
     expect(models.value.map((m) => m.key)).toEqual(['muse-ember-1.1'])
     expect(health.value.state).toBe('ok')
     expect(modes.value).toEqual(['onRequest', 'allowAll'])
-  })
-
-  it('checkInstalled probes main without spawning muse', async () => {
-    const probe = vi.fn().mockResolvedValue(true)
-    mockWindowApi(vi.fn())
-    ;(globalThis as unknown as { window: { api: Record<string, unknown> } }).window.api = {
-      museListModels: vi.fn(),
-      museIsInstalled: probe
-    }
-    const { checkInstalled, installed } = useMuseModels()
-    await checkInstalled()
-    expect(probe).toHaveBeenCalled()
-    expect(installed.value).toBe(true)
   })
 
   it('ensureModelsForAgent loads only for muse- agent ids', async () => {

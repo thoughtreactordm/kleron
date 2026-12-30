@@ -115,7 +115,6 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import type { DiffTab } from '@renderer/types/code'
 import PanelHeader from '../panels/_shared/PanelHeader.vue'
 import { useCodeStore } from '@renderer/stores/code'
-import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useGitStore } from '@renderer/stores/git'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useDetachedMounts } from '@renderer/composables/useDetachedMounts'
@@ -130,7 +129,6 @@ import {
 const props = defineProps<{ tab: DiffTab }>()
 
 const codeStore = useCodeStore()
-const reviewStore = useReviewStore()
 const gitStore = useGitStore()
 const toast = useToast()
 
@@ -344,9 +342,6 @@ function refreshChunkState(): void {
   const current = handle.value
   if (!current) return
   chunkState.value = current.chunkState()
-  // No-ops when this file is not queued for review, so the diff surface stays
-  // usable outside the review flow.
-  reviewStore.reportChunkState(props.tab.filepath, chunkState.value.total)
 }
 
 function mountMergeEditor(): void {
@@ -388,7 +383,6 @@ function mountMergeEditor(): void {
     },
     onChunkState: (state) => {
       chunkState.value = state
-      reviewStore.reportChunkState(props.tab.filepath, state.total)
     }
   })
 

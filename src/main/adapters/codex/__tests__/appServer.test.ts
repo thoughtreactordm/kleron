@@ -85,6 +85,16 @@ it('separates server IDs and denies requests while correlating fragmented and re
   rpc.close()
 })
 
+it('accepts a thread history larger than 4 MiB', async () => {
+  const { child } = fake()
+  const rpc = new AppServerRpc(child, vi.fn())
+  const pending = rpc.request('thread/read', {})
+  const text = 'x'.repeat(5 * 1024 * 1024)
+  child.stdout.push(JSON.stringify({ id: 1, result: text }) + '\n')
+  expect(await pending).toHaveLength(text.length)
+  rpc.close()
+})
+
 it.each(['timeout', 'exit', 'overflow', 'error', 'malformed', 'legacy', 'unavailable'] as const)(
   'settles without leaking credentials on %s',
   async (mode) => {
@@ -95,7 +105,7 @@ it.each(['timeout', 'exit', 'overflow', 'error', 'malformed', 'legacy', 'unavail
     if (mode === 'legacy') child.stdout.push('{"id":1,"result":{}}\n')
     if (mode === 'unavailable') child.emit('error', new Error('spawn ENOENT secret'))
     if (mode === 'exit') child.emit('exit', 1)
-    if (mode === 'overflow') child.stdout.push(Buffer.alloc(4194305))
+    if (mode === 'overflow') child.stdout.push(Buffer.alloc(64 * 1024 * 1024 + 1))
     if (mode === 'error') child.stdout.push('{"id":1,"error":{"message":"secret"}}\n')
     await expect(pending).rejects.toThrow(
       {
@@ -226,9 +236,9 @@ it('resumes legacy history, journals reloads and rejects stale completions and d
       ]
     }
   })
-  await vi.waitFor(() => expect(journal.has(terminal)).toBe(true))
+  await vi.waitFor(() => expect(journal.activeTurn(terminal)).not.toBeNull())
   child.emit('exit', 1)
-  expect(journal.has(terminal)).toBe(false)
+  expect(journal.activeTurn(terminal)).toBeNull()
   expect(session.isAlive('legacy')).toBe(false)
   expect(sent.filter((x) => x.method === 'turn/start')).toHaveLength(2)
 })
@@ -250,6 +260,21 @@ it('never replaces a missing resume thread or sends its prompt', async () => {
   expect(session.lostResume('gone')).toBe(true)
   expect(session.sendUser('gone', 'retry')).toBe(false)
   expect(sent).toHaveLength(3)
+})
+
+it('reports a setup failure as itself when resuming, not as lost history', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const pending = session.start({
+    conversationId: 'outdated',
+    cwd: '/workspace',
+    resumeSessionId: 'intact'
+  })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  child.stdout.push('{"id":1,"result":{}}\n')
+  await expect(pending).rejects.toThrow(/Update Codex and reconnect/)
+  expect(session.lostResume('outdated')).toBe(false)
 })
 
 it('reconnects between turns using only the persisted ID without replaying the prompt', async () => {
@@ -721,4 +746,24 @@ it('routes /review to Codex App Server review/start and renders exitedReviewMode
     'Looks solid. One nit in foo.ts.'
   )
   session.stopAll()
+})
+
+it('does not call the history lost when starting fails after the thread resumed', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const pending = session.start({ conversationId: 'late-error', cwd: '/w', resumeSessionId: 'old' })
+  const reply = async (id: number, result: unknown): Promise<void> => {
+    await vi.waitFor(() => expect(sent.some((x) => x.id === id)).toBe(true))
+    child.stdout.push(JSON.stringify({ id, result }) + '\n')
+  }
+  await reply(1, { userAgent: 'fake' })
+  await reply(2, { thread: { id: 'old', turns: [] } })
+  await vi.waitFor(() => expect(sent.some((x) => x.id === 3)).toBe(true))
+  vi.mocked(broadcast).mockImplementationOnce(() => {
+    throw new Error('window gone')
+  })
+  await reply(3, { thread: { id: 'old' } })
+  await expect(pending).rejects.toThrow('window gone')
+  expect(session.lostResume('late-error')).toBe(false)
 })

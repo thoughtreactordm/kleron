@@ -12,6 +12,7 @@ import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import type { ConversationSummary } from '@shared/chatDb'
 import type { PreviewSession } from '@shared/preview/preview'
 import { usePreviewSessionsStore } from '../previewSessions'
+import { useWorktreesStore } from '../worktrees'
 import { answerUnsavedGate, unsavedGate } from '@renderer/composables/useUnsavedEditorsGate'
 import {
   countBoard,
@@ -109,6 +110,31 @@ describe('two live spaces side by side', () => {
     expect(h.api.spaceClose).not.toHaveBeenCalled()
   })
 
+  it("keeps A's worktrees out of B's list when git lists them after the switch", async () => {
+    const worktrees = useWorktreesStore()
+    const live = (root: string, id: string): unknown => ({
+      id,
+      branch: id,
+      path: `${root}/.claude/worktrees/${id}`
+    })
+    let listA!: (live: unknown[]) => void
+    ;(h.api.worktreeList as Mock).mockImplementation((folder: string) =>
+      folder === A.path
+        ? new Promise((resolve) => (listA = resolve))
+        : Promise.resolve([live(B.path, 'wt-b')])
+    )
+
+    const openingA = app.openProject(A)
+    await vi.waitFor(() => expect(h.api.worktreeList).toHaveBeenCalled())
+    await app.openProject(B)
+    listA([live(A.path, 'wt-a')])
+    await openingA
+    expect(worktrees.worktrees.map((w) => w.id)).toEqual(['wt-b'])
+
+    await app.openProject(A)
+    expect(worktrees.worktrees.map((w) => w.id)).toEqual(['wt-a'])
+  })
+
   it("switching away and back keeps A's terminal running, with its output", async () => {
     const tabA = await aThenB()
     expect(terminal.allTabs).toEqual([])
@@ -169,6 +195,21 @@ describe('two live spaces side by side', () => {
     expect(app.liveSpaceIds).toEqual([ID_B])
     expect(shownSpaceId.value).toBe(ID_B)
     expect(terminal.allTabs.map((t) => t.id)).toEqual([tabB])
+  })
+
+  it('closing a space drops the permission cards of its chats only', async () => {
+    await aThenB()
+    for (const conv of ['conv-a', 'conv-b']) {
+      chat.ingestPermissionRequest(streamTerminal(conv), {
+        requestId: `perm-${conv}`,
+        toolName: 'Bash',
+        toolInput: { command: 'ls' }
+      })
+    }
+    expect([...chat.conversationsNeedingInput].sort()).toEqual(['conv-a', 'conv-b'])
+
+    await app.closeSpace(ID_A)
+    expect(chat.conversationsNeedingInput).toEqual(['conv-b'])
   })
 
   it('closing the shown space lands in the Hub with nothing shown', async () => {

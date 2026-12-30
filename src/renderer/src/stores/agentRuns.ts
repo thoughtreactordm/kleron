@@ -241,6 +241,28 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     return m
   }
 
+  /** The last turn count each terminal's session reported, for brands that report one. */
+  const turnsSeen = new Map<string, { count: number; startedAt?: number }>()
+
+  /**
+   * A session counts from zero, but its chat goes on across sessions, so only the growth adds up.
+   * With nothing to compare to, as after a window reload, a run's next report is one new turn.
+   */
+  function newTurns(event: StreamEvent, count: number, runTurns: number): number {
+    const last = turnsSeen.get(event.agentId)
+    turnsSeen.set(event.agentId, { count, startedAt: event.sessionStartedAt ?? last?.startedAt })
+    if (!last) return runTurns ? Math.min(count, 1) : count
+    const sameSession = (event.sessionStartedAt ?? last.startedAt) === last.startedAt
+    return sameSession ? Math.max(0, count - last.count) : count
+  }
+
+  /** The turns the user started in a chat, across its sessions and models. */
+  function turnsFor(convId: string): number {
+    let turns = 0
+    for (const [key, m] of metrics) if (parseKey(key).convId === convId) turns += m.turnCount
+    return turns
+  }
+
   /**
    * Any parser event means this agent is or was running, so it materializes a run. The
    * conversation is resolved through the chat store's terminal map, which covers every brand:
@@ -258,9 +280,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       event.timestamp,
       TURN_ENDING_EVENTS.has(event.type)
     )
-    // Prefer the CLI's authoritative turn count; fall back to counting turn:end.
-    if (event.turnCount != null) m.turnCount = event.turnCount
-    else if (event.type === 'turn:end') m.turnCount += 1
+    if (event.type === 'agent:started') turnsSeen.delete(event.agentId)
+    if (event.turnCount != null) m.turnCount += newTurns(event, event.turnCount, m.turnCount)
+    else if (event.type === 'turn:end' && !event.answeredNothing && !turnsSeen.has(event.agentId))
+      m.turnCount += 1
     if (event.costUsd != null) m.costUsd = event.costUsd
     // Session-wide counts from `agent:usage`, taken like cost. Brands that never
     // report a field leave it undefined.
@@ -684,10 +707,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       .catch((err) => console.error('[agentRuns] persist failed:', err))
   }
 
-  function flushPersist(): void {
-    for (const run of runs.value) persistRun(run)
-  }
-
   /** Runs changed since the last debounced write, latest snapshot per key. */
   const dirtyRuns = new Map<string, AgentRun>()
 
@@ -715,7 +734,11 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       const rows = await window.api.chatListAgentRuns()
       for (const row of rows) {
         const now = new Date().toISOString()
-        metrics.set(runKey(row.conversationId, row.model), {
+        const key = runKey(row.conversationId, row.model)
+        // A space can open with a turn already running in it; its live entry is ahead of the row.
+        const live = metrics.get(key)
+        if (live?.turnOpen || live?.waitingSinceMs != null) continue
+        metrics.set(key, {
           model: row.model,
           agentLabel: row.agentLabel,
           agentIcon: row.agentIcon || undefined,
@@ -833,20 +856,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  function clear(): void {
-    if (persistTimer) {
-      clearTimeout(persistTimer)
-      persistTimer = null
-    }
-    clearChurnTimers()
-    metrics.clear()
-    toolTallies.clear()
-    openWaits.clear()
-  }
-
   return {
     runs,
     byConversationId,
+    turnsFor,
     conversationGroups,
     needsInputGroups,
     runningGroups,
@@ -856,14 +869,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     deleteConversationRuns,
     clearHistory,
     dropConversation,
-    ingestEvent,
-    ingestCost,
-    ingestHandoff,
     loadPersisted,
-    flushPersist,
     init,
     destroy,
-    clear,
     clearSpace
   }
 })

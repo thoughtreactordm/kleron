@@ -1,6 +1,5 @@
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 import type { KanbanCard } from '@shared/kanban'
@@ -14,23 +13,15 @@ function titleCase(s: string): string {
     .join(' ')
 }
 
-/** `#` — kanban cards, or a command's "pick a card…" request. */
+/** `#` — kanban cards. */
 export function useKanbanMode(ctx: PaletteContext): AsyncPaletteMode {
   const kanbanStore = useKanbanStore()
   const layoutStore = useLayoutStore()
-  const paletteStore = useCommandPaletteStore()
   const kanbanSidePanel = useKanbanSidePanel()
 
   function open(taskId: string): void {
     pushRecent(ctx.projectPath(), 'kanban', taskId)
-    // A "pick a card…" command takes the card instead (closing clears the pick).
-    const pick = paletteStore.cardPick
-    const card = pick ? kanbanStore.cardByTaskId(taskId) : undefined
     ctx.close()
-    if (pick) {
-      if (card) pick.onPick(card)
-      return
-    }
     if (ctx.isPopout) {
       ctx.dispatchToMain({ kind: 'kanban', taskId })
       return
@@ -68,8 +59,7 @@ export function useKanbanMode(ctx: PaletteContext): AsyncPaletteMode {
         // board unreadable — fall through with whatever is loaded
       }
     }
-    const pickFilter = paletteStore.cardPick?.filter
-    const cards = pickFilter ? kanbanStore.allCards.filter(pickFilter) : kanbanStore.allCards
+    const cards = kanbanStore.allCards
     if (!query) {
       const cardMap = new Map(cards.map((c) => [c.taskId, c]))
       const validRecents = getRecents(ctx.projectPath(), 'kanban')

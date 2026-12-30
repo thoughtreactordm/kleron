@@ -4,6 +4,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { KanbanBoardSnapshot, KanbanCard, KanbanColumn } from '@shared/kanban'
 import KanbanPanel from '@renderer/components/panels/kanban/KanbanPanel.vue'
 import type { PanelVisibilityApi } from '@renderer/composables/usePanelFirstShown'
+import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useAppStore } from '@renderer/stores/app'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
@@ -176,5 +177,29 @@ describe('KanbanPanel first-visibility gating (WS25-22)', () => {
 
     expect(unsubBoard).not.toHaveBeenCalled()
     expect(unsubWs).not.toHaveBeenCalled()
+  })
+
+  it('says so when the inspector cannot open a card file', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const app = useAppStore()
+    app.currentProject = { name: 'kleron', path: '/tmp/kleron' } as typeof app.currentProject
+    window.api.kanbanGetCardPath = vi.fn(async () => {
+      throw new Error('card file is gone')
+    })
+    ;({ wrapper } = mountInApp(KanbanPanel, {
+      pinia,
+      props: { params: { api: createFakeDockviewApi(true).api } }
+    }))
+    await settle()
+    useKanbanSidePanel().openCard('c1')
+    await settle()
+
+    const inspector = wrapper.findComponent({ name: 'KanbanCardInspector' })
+    inspector.vm.$emit('open-file', SNAPSHOT.cards[0])
+    await settle()
+
+    expect(document.body.textContent).toContain('Could not open card file')
+    useKanbanSidePanel().close()
   })
 })

@@ -13,12 +13,7 @@ export {
   EXECUTOR_IDS,
   EXECUTOR_OPTIONS,
   EXECUTOR_SESSION_PREFIX,
-  executorLabel,
   executorOption,
   isExecutorSessionId,
   isExecutorStreamTerminalId
 } from './executor'
-
-export type { RemoteExecContract, RemoteExecKind, RemotePollStrategy } from './remote'
-
-export { REMOTE_EXEC_CONTRACTS, remoteExecContract } from './remote'

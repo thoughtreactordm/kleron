@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { WorktreeInfo, WorktreeStatus } from '../types/worktree'
 import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { shownSpaceId } from '../composables/spaceScope'
 import type { SpaceId } from '@shared/spaces'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
@@ -103,10 +104,6 @@ export const useWorktreesStore = defineStore('worktrees', {
       return state.worktrees
     },
 
-    count(state): number {
-      return state.worktrees.length
-    },
-
     byId(state): (id: string) => WorktreeInfo | undefined {
       return (id: string) => state.worktrees.find((w) => w.id === id)
     },
@@ -163,8 +160,9 @@ export const useWorktreesStore = defineStore('worktrees', {
       }
     },
 
+    // Never persists: every change already did, and a list still hydrating would overwrite the
+    // folder's records with nothing.
     stashFor(spaceId: SpaceId): void {
-      this.persist()
       hiddenSpaces.set(spaceId, { worktrees: this.worktrees, changes: this.changes })
       this.clearAll()
     },
@@ -180,6 +178,14 @@ export const useWorktreesStore = defineStore('worktrees', {
 
     remove(id: string): void {
       const removed = this.worktrees.find((w) => w.id === id)
+      if (!removed) {
+        for (const [spaceId, hidden] of hiddenSpaces) {
+          if (!hidden.worktrees.some((w) => w.id === id)) continue
+          hidden.worktrees = hidden.worktrees.filter((w) => w.id !== id)
+          this.persist(hidden.worktrees, folderPathList(spaceId))
+          return
+        }
+      }
       this.worktrees = this.worktrees.filter((w) => w.id !== id)
       this.persist()
 
@@ -276,7 +282,7 @@ export const useWorktreesStore = defineStore('worktrees', {
 
     /**
      * Forgetting a chat's worktree ends its session, so a background refresh never does it while a
-     * turn runs. The Changes card refreshes again when the turn ends.
+     * turn runs or waits. The Changes card refreshes again when the turn is over.
      */
     forgetStaleWorktree(wt: WorktreeInfo): void {
       if (wt.conversationId && useChatRoutingStore().isTurnRunning(wt.conversationId)) return
@@ -286,6 +292,11 @@ export const useWorktreesStore = defineStore('worktrees', {
         { worktreeId: wt.id, path: wt.path, branch: wt.branch, conversationId: wt.conversationId },
         'warn'
       )
+      this.forget(wt)
+    },
+
+    /** Drops a worktree whose folder is gone, and unbinds the chat that worked in it. */
+    forget(wt: WorktreeInfo): void {
       if (wt.conversationId) {
         this.forgetConversationWorktree(wt.conversationId, wt.id)
       } else {
@@ -306,9 +317,9 @@ export const useWorktreesStore = defineStore('worktrees', {
       void useGitStore().refresh()
     },
 
-    async hydrate(): Promise<void> {
+    async hydrate(spaceId: SpaceId | null = shownSpaceId.value): Promise<void> {
       const endHydrateSpan = startStartupSpan('worktrees.hydrate')
-      const folderPaths = folderPathList()
+      const folderPaths = folderPathList(spaceId)
       if (folderPaths.length === 0) {
         endHydrateSpan({ folders: 0, worktrees: 0 })
         return
@@ -358,8 +369,12 @@ export const useWorktreesStore = defineStore('worktrees', {
         reconciled.push(...kept)
       }
 
-      this.worktrees = reconciled
       endHydrateSpan({ folders: folderPaths.length, worktrees: reconciled.length })
+      // The user can leave or close the space while git lists, so these may not be the shown ones.
+      const hidden = spaceId ? hiddenSpaces.get(spaceId) : undefined
+      if (hidden) hidden.worktrees = reconciled
+      if (hidden || spaceId !== shownSpaceId.value) return
+      this.worktrees = reconciled
 
       void this.refreshAllConversationChanges()
     },
@@ -496,10 +511,10 @@ function pathKey(p: string): string {
   return foldPathCase(toPosixPath(p))
 }
 
-function folderPathList(): string[] {
-  const workspaceStore = useWorkspaceStore()
-  if (workspaceStore.folders.length) return workspaceStore.folders.map((f) => f.path)
-  const projectPath = useAppStore().currentProject?.path
+function folderPathList(spaceId: SpaceId | null = shownSpaceId.value): string[] {
+  const folders = useWorkspaceStore().workspaceFor(spaceId)?.folders ?? []
+  if (folders.length) return folders.map((f) => f.path)
+  const projectPath = useAppStore().projectFor(spaceId)?.path
   return projectPath ? [projectPath] : []
 }
 
@@ -542,7 +557,7 @@ function ownerFolderIn(wtPath: string, folders: NormalizedFolder[]): string | un
 }
 
 const lifecycle = useProjectLifecycle()
-lifecycle.onSpaceOpen(() => useWorktreesStore().hydrate())
+lifecycle.onSpaceOpen((_project, spaceId) => useWorktreesStore().hydrate(spaceId))
 lifecycle.onSpaceLeave((spaceId) => useWorktreesStore().stashFor(spaceId))
 lifecycle.onSpaceShow((next) => {
   if (next) useWorktreesStore().restoreFor(next)

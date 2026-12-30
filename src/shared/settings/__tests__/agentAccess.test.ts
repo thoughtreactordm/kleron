@@ -214,6 +214,11 @@ describe('agentAccess helpers', () => {
     expect(validateSettingValue('editor.formatOnSave', 'yes')).toContain('expected boolean')
   })
 
+  it('holds a number with an enum to its allowed values', () => {
+    expect(validateSettingValue('appearance.uiScale', 1.2)).toBeNull()
+    expect(validateSettingValue('appearance.uiScale', 0.01)).toContain('must be one of')
+  })
+
   it('supports nullable string settings like theme.activeCustomId', () => {
     const meta = getSettingMeta('theme.activeCustomId')
     expect(meta?.agentAccess).toBe('write-gated')

@@ -77,6 +77,7 @@ export class SecretsService {
 
   private recordedAvailable: boolean | null = null
   private readonly staleReads = createRepeatCollapser(60_000)
+  private readonly earlyReads = createRepeatCollapser(60_000)
   private initialized = false
   private loading: Promise<void> = Promise.resolve()
 
@@ -121,12 +122,15 @@ export class SecretsService {
     if (!this.initialized) {
       const message = `[SecretsService] get(${key}) before init() resolved`
       if (this.strict) throw new Error(message)
-      recordDiagnostic({
-        level: 'error',
-        tag: 'secrets:read-before-init',
-        msg: 'secret read before stored secrets were decrypted',
-        data: { key }
-      })
+      const { report, repeats } = this.earlyReads(key, Date.now())
+      if (report) {
+        recordDiagnostic({
+          level: 'error',
+          tag: 'secrets:read-before-init',
+          msg: 'secret read before stored secrets were decrypted',
+          data: { key, ...(repeats ? { repeats } : {}) }
+        })
+      }
     }
     const stored = this.stored(key)
     if (!stored) return ''

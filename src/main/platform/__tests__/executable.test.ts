@@ -5,7 +5,6 @@ import fs from 'fs'
 import { execFileSync } from 'child_process'
 import {
   resolveExecutable,
-  resolveRealExecutable,
   resolveWindowsExecutable,
   resolvePosixExecutable,
   canRunExecutable,
@@ -37,7 +36,6 @@ describe('platform/executable', () => {
     expect(resolveExecutable('   ')).toBeNull()
     expect(resolveWindowsExecutable('')).toBeNull()
     expect(resolvePosixExecutable('')).toBeNull()
-    expect(resolveRealExecutable('')).toBeNull()
   })
 
   it('resolves Windows executables across platforms using pathEnv and pathExt fixtures', () => {
@@ -174,7 +172,7 @@ describe('platform/executable', () => {
     }
   })
 
-  it('resolves realpath when realpath option is enabled or resolveRealExecutable is called', () => {
+  it('returns the path of a symlinked command, not its target', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-symlink-test-'))
     const isWin = process.platform === 'win32'
     const targetName = isWin ? 'real-target.exe' : 'real-target'
@@ -195,15 +193,9 @@ describe('platform/executable', () => {
 
     try {
       if (symlinkCreated) {
-        // Without realpath: points to symlink path
         const normal = resolveExecutable('symlink-bin', { pathEnv: tmpDir, noCache: true })
         expect(normal).toBeTruthy()
         expect(path.resolve(normal!)).toBe(path.resolve(symlinkFile))
-
-        // With realpath: points to real target
-        const real = resolveRealExecutable('symlink-bin', { pathEnv: tmpDir, noCache: true })
-        expect(real).toBeTruthy()
-        expect(path.resolve(real!)).toBe(path.resolve(targetFile))
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })

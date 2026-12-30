@@ -8,7 +8,6 @@ import { getCurrentInstance, onBeforeUnmount, render, type VNode } from 'vue'
 export function useDetachedMounts(): {
   /** Render `vnode` into `host` (synchronously) and track it. */
   mount: (host: HTMLElement, vnode: VNode) => void
-  unmount: (host: HTMLElement) => void
   unmountAll: () => void
 } {
   const appContext = getCurrentInstance()?.appContext ?? null
@@ -20,11 +19,6 @@ export function useDetachedMounts(): {
     hosts.add(host)
   }
 
-  function unmount(host: HTMLElement): void {
-    if (!hosts.delete(host)) return
-    render(null, host)
-  }
-
   function unmountAll(): void {
     for (const host of hosts) render(null, host)
     hosts.clear()
@@ -32,5 +26,5 @@ export function useDetachedMounts(): {
 
   onBeforeUnmount(unmountAll)
 
-  return { mount, unmount, unmountAll }
+  return { mount, unmountAll }
 }

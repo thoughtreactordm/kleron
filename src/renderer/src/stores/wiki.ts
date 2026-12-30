@@ -22,6 +22,11 @@ function filenameBase(path: string): string {
   return name.replace(/\.md$/i, '')
 }
 
+/** A new doc's title: its first `# heading`. */
+export function wikiDocTitle(text: string): string {
+  return text.match(/^\s*#\s+(.+?)\s*$/m)?.[1].trim() ?? 'Untitled'
+}
+
 // Per-tab save handlers registered by the active edit view. Kept outside reactive state: these are
 // imperative callbacks, not data.
 const saveHandlers = new Map<string, () => Promise<void>>()
@@ -89,20 +94,9 @@ export const useWikiStore = defineStore('wiki', () => {
     return ensureInstance(instanceId ?? activeInstanceId.value)
   }
 
-  const tabs = computed<WikiTab[]>(() => {
-    const inst = getInstance(activeInstanceId.value)
-    return inst ? inst.tabs : []
-  })
-
   const activeTabId = computed<string | null>(() => {
     const inst = getInstance(activeInstanceId.value)
     return inst ? inst.activeTabId : null
-  })
-
-  const activeTab = computed<WikiTab | null>(() => {
-    const inst = getInstance(activeInstanceId.value)
-    if (!inst || !inst.activeTabId) return null
-    return inst.tabs.find((t) => t.id === inst.activeTabId) ?? null
   })
 
   const hasDirtyTabs = computed(() =>
@@ -167,9 +161,6 @@ export const useWikiStore = defineStore('wiki', () => {
     return tab.history[tab.historyIndex] ?? ''
   }
 
-  /** Path the active tab is showing (`''` when no tab / unsaved new doc). */
-  const activePath = computed(() => (activeTab.value ? currentPath(activeTab.value) : ''))
-
   function defaultMode(): WikiMode {
     return (settingsStore.get('wiki.defaultMode') as WikiMode) ?? 'read'
   }
@@ -177,16 +168,6 @@ export const useWikiStore = defineStore('wiki', () => {
   function getTab(id: string): WikiTab | null {
     for (const inst of instances.value) {
       const tab = inst.tabs.find((t) => t.id === id)
-      if (tab) return tab
-    }
-    return null
-  }
-
-  function findByPath(path: string, instanceId?: string): WikiTab | null {
-    const inst = instanceId ? getInstance(instanceId) : undefined
-    const search = inst ? [inst] : instances.value
-    for (const i of search) {
-      const tab = i.tabs.find((t) => currentPath(t) === path)
       if (tab) return tab
     }
     return null
@@ -308,19 +289,9 @@ export const useWikiStore = defineStore('wiki', () => {
     draftContents.delete(tabId)
   }
 
-  function setMode(tabId: string, mode: WikiMode): void {
-    const tab = getTab(tabId)
-    if (tab) tab.mode = mode
-  }
-
   function toggleMode(tabId: string): void {
     const tab = getTab(tabId)
     if (tab) tab.mode = tab.mode === 'read' ? 'edit' : 'read'
-  }
-
-  function setTitle(tabId: string, title: string): void {
-    const tab = getTab(tabId)
-    if (tab) tab.title = title
   }
 
   function setDirty(tabId: string, dirty: boolean): void {
@@ -350,12 +321,46 @@ export const useWikiStore = defineStore('wiki', () => {
     draftContents.delete(tabId)
   }
 
+  /** The unsaved docs of one space, or of every live space. */
+  function dirtyTabsIn(scope: SlotKey | 'all'): WikiTab[] {
+    const inScope =
+      scope === 'all' ? [...slots.each()].map(([, slot]) => slot) : [slots.peek(scope)]
+    return inScope.flatMap((slot) =>
+      (slot?.instances ?? []).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+    )
+  }
+
+  /**
+   * Save every unsaved doc in `scope`; each reports its own failure. A hidden space's new doc is
+   * left dirty: creating it would put it in the shown space's wiki.
+   */
+  async function saveAllDirty(scope: SlotKey | 'all'): Promise<void> {
+    const tabs = dirtyTabsIn(scope).filter((tab) => currentPath(tab) || getTab(tab.id))
+    await Promise.all(tabs.map((tab) => runSave(tab.id)))
+  }
+
+  /** Save a tab whose edit view isn't mounted (a background tab): its text is the kept draft. */
+  async function saveDraft(tabId: string): Promise<void> {
+    const tab = dirtyTabsIn('all').find((t) => t.id === tabId)
+    const draft = draftContents.get(tabId)
+    if (!tab || draft === undefined) return
+    const path = currentPath(tab)
+    if (path) {
+      await window.api.fsWriteFile(path, draft)
+    } else {
+      const doc = await window.api.wikiCreate({ title: wikiDocTitle(draft), body: draft })
+      const root = appStore.currentProject?.path
+      if (root) assignPath(tabId, `${root}/${WIKI_DIR}/${doc.name}.md`, doc.title)
+    }
+    draftContents.delete(tabId)
+    tab.isDirty = false
+  }
+
   /** Save a tab. Reports its own failure: false when the save failed, after the toast. */
   async function runSave(tabId: string): Promise<boolean> {
     const fn = saveHandlers.get(tabId)
-    if (!fn) return true
     try {
-      await fn()
+      await (fn ? fn() : saveDraft(tabId))
       return true
     } catch (error) {
       const title = getTab(tabId)?.title
@@ -384,24 +389,6 @@ export const useWikiStore = defineStore('wiki', () => {
     }
   }
 
-  function moveTabToInstance(tabId: string, toInstanceId: string): void {
-    const fromInst = findInstanceOfTab(tabId)
-    if (!fromInst) return
-    const toInst = ensureInstance(toInstanceId)
-    if (fromInst.id === toInst.id) return
-
-    const tabIdx = fromInst.tabs.findIndex((t) => t.id === tabId)
-    if (tabIdx === -1) return
-
-    const [tab] = fromInst.tabs.splice(tabIdx, 1)
-    toInst.tabs.push(tab)
-    if (fromInst.activeTabId === tabId) {
-      const next = fromInst.tabs[tabIdx] ?? fromInst.tabs[tabIdx - 1] ?? null
-      fromInst.activeTabId = next ? next.id : null
-    }
-    toInst.activeTabId = tab.id
-  }
-
   function forgetTabs(list: WikiInstance[]): void {
     for (const inst of list) {
       for (const tab of inst.tabs) {
@@ -414,12 +401,6 @@ export const useWikiStore = defineStore('wiki', () => {
   function clearSpace(spaceId: SlotKey): void {
     forgetTabs(slots.peek(spaceId)?.instances ?? [])
     slots.drop(spaceId)
-  }
-
-  function clearAll(): void {
-    forgetTabs(instances.value)
-    instances.value = []
-    activeInstanceId.value = PRIMARY_WIKI_INSTANCE_ID
   }
 
   // A switch keeps every space's tabs; a space's close drops its own. The app
@@ -445,17 +426,12 @@ export const useWikiStore = defineStore('wiki', () => {
     findInstanceOfTab,
     findTabAcrossInstances,
     setActiveInstance,
-    moveTabToInstance,
 
-    tabs,
     activeTabId,
-    activeTab,
-    activePath,
     hasDirtyTabs,
 
     currentPath,
     getTab,
-    findByPath,
     setActive,
     openTab,
     openInNewTab,
@@ -466,18 +442,17 @@ export const useWikiStore = defineStore('wiki', () => {
     canGoForward,
     back,
     forward,
-    setMode,
     toggleMode,
-    setTitle,
     setDirty,
     registerSaveHandler,
     clearSaveHandler,
     runSave,
+    dirtyTabsIn,
+    saveAllDirty,
     setDraft,
     getDraft,
     clearDraft,
     closeTab,
-    clearAll,
     clearSpace,
 
     recents,

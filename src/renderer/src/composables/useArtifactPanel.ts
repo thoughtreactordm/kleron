@@ -64,6 +64,11 @@ export function artifactExists(artifactId: string): Promise<boolean> {
       console.warn('[artifact:exists] failed to probe artifact', { artifactId, err })
       return false
     })
+    .then((exists) => {
+      // Only a hit is kept: a miss can be a store error, or another space being on screen.
+      if (!exists) existenceCache.delete(artifactId)
+      return exists
+    })
   existenceCache.set(artifactId, probe)
   return probe
 }

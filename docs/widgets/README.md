@@ -642,7 +642,7 @@ const claude = await kleron.usage.get('claude') // ProviderUsageSnapshot | null
 const all = await kleron.usage.getAll()        // Partial<Record<AgentBrand, ProviderUsageSnapshot>>
 ```
 
-Supported brands: `'claude'`, `'cursor'`, `'ollama'`, `'openai'`, `'openrouter'`, `'vercel-gateway'`, `'kimi'`, `'antigravity'`, `'kiro'`.
+Supported brands: `'claude'`, `'cursor'`, `'ollama'`, `'openai'`, `'openrouter'`, `'vercel-gateway'`, `'kimi'`, `'antigravity'`, `'kiro'`, `'muse'`.
 
 #### Interactive chat handoff (`chat.draft`)
 

@@ -58,7 +58,6 @@ function ctx(): UsageFetchContext {
     now: NOW,
     env: {},
     homeDir: '/home/u',
-    platform: 'linux',
     fetch: vi.fn() as unknown as typeof globalThis.fetch,
     getSecret: () => '',
     log: () => {}
@@ -100,6 +99,23 @@ describe('parseClaudeResetTime', () => {
     )
     expect(parseClaudeResetTime('Jan 2, 5am', 'America/New_York', NOW)).toBe(
       Date.parse('2027-01-02T10:00:00Z')
+    )
+  })
+
+  it('takes tomorrow for a bare time after midnight, and today for one just passed', () => {
+    const lateEvening = Date.parse('2026-12-01T04:00:00Z')
+    expect(parseClaudeResetTime('12:30am', 'America/New_York', lateEvening)).toBe(
+      Date.parse('2026-12-01T05:30:00Z')
+    )
+    expect(parseClaudeResetTime('10:55pm', 'America/New_York', lateEvening)).toBe(
+      Date.parse('2026-12-01T03:55:00Z')
+    )
+  })
+
+  it('keeps a reset that passed just before New Year in the old year', () => {
+    const justAfter = Date.parse('2027-01-01T05:01:00Z')
+    expect(parseClaudeResetTime('Dec 31, 11:59pm', 'America/New_York', justAfter)).toBe(
+      Date.parse('2027-01-01T04:59:00Z')
     )
   })
 
@@ -226,7 +242,6 @@ describe('createClaudeUsageFetcher', () => {
     const { fetcher } = fetcherWith(ok(STATUS), ok(usageReply()))
     await fetcher.fetch(context)
     expect(context.fetch).not.toHaveBeenCalled()
-    expect(fetcher.checkSignedOut).toBeUndefined()
   })
 
   it('reports a signed-out Claude Code without running /usage', async () => {

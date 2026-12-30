@@ -104,8 +104,6 @@
                 :board-group-by="boardGroupBy"
                 :has-hidden-columns="hiddenColumnIds.length > 0"
                 @edit="(card) => openCardInspector(card.taskId)"
-                @pin-to-chat="pinToChat"
-                @delete="requestDelete"
                 @create="createCard"
                 @hide-column="setColumnHidden($event, true)"
                 @delete-selected="requestDeleteSelected"
@@ -121,8 +119,6 @@
                 :active-task-id="sidePanel.editingCard.value?.taskId"
                 @update:list-group-by="listGroupBy = $event"
                 @edit="(card) => openCardInspector(card.taskId)"
-                @pin-to-chat="pinToChat"
-                @delete="requestDelete"
                 @delete-selected="requestDeleteSelected"
               />
             </div>
@@ -313,6 +309,7 @@
 
 <script setup lang="ts">
 import { notifyError } from '@renderer/utils/notifyError'
+import { openFileExternally } from '@renderer/utils/openFileExternally'
 import { panelSashClass } from '../_shared/panelSash'
 import {
   ref,
@@ -943,10 +940,10 @@ async function openFile(card: KanbanCard): Promise<void> {
   try {
     const path = await window.api.kanbanGetCardPath(card.taskId)
     if (path) {
-      await window.api.editorOpenExternal(path)
+      await openFileExternally(path, 'Could not open card file')
     }
-  } catch {
-    // ignore
+  } catch (error) {
+    notifyError({ title: 'Could not open card file', error })
   }
 }
 

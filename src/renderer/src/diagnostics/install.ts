@@ -15,6 +15,7 @@ import {
 import { errorMessage } from '@shared/errorStrategy'
 import { copyToClipboard } from '../utils/clipboard'
 import { notifyError, type NotifyErrorAction } from '../utils/notifyError'
+import { toPlain } from '../utils/plainCopy'
 import {
   decideAutoReload,
   dockHealthReport,
@@ -99,15 +100,18 @@ function diagnosticsEnabled(): boolean {
   return window.api?.diagnosticsEnabled ?? true
 }
 
-function remember(report: DiagReport): void {
-  state.ring.push(report)
+/** A plain copy: IPC refuses reactive data, and the refusal is swallowed with the record. */
+function remember(report: DiagReport): DiagReport {
+  const plain = toPlain(report)
+  state.ring.push(plain)
   if (state.ring.length > LOCAL_RING) state.ring.splice(0, state.ring.length - LOCAL_RING)
+  return plain
 }
 
 function send(report: DiagReport): void {
-  remember(report)
   try {
-    window.api?.diagReport(report)
+    const plain = remember(report)
+    window.api?.diagReport(plain)
   } catch {
     // never let logging throw into the caller
   }
@@ -143,9 +147,9 @@ function sendFoldedError(report: DiagReport, err: unknown): void {
 
 /** Only for the entry immediately before the document goes away. */
 function sendSync(report: DiagReport): void {
-  remember(report)
   try {
-    window.api?.diagReportSync(report)
+    const plain = remember(report)
+    window.api?.diagReportSync(plain)
   } catch {
     // ignore
   }
@@ -646,6 +650,18 @@ export function diagEvent(
 ): void {
   if (!diagnosticsEnabled() && level !== 'warn' && level !== 'error') return
   send({ level, tag, msg, ...(data ? { data } : {}), ...ctx() })
+}
+
+/** For a page whose app never mounted: the window stays empty, and no error handler is installed. */
+export function reportBootFailure(kind: 'app' | 'popout', err: unknown): void {
+  console.error(`${DIAG_CONSOLE_PREFIX} the ${kind} could not start:`, err)
+  send({
+    level: 'error',
+    tag: 'page:load',
+    msg: `${kind} could not start`,
+    data: { error: serializeError(err) },
+    ...ctx()
+  })
 }
 
 export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popout' }): void {

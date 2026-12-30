@@ -104,7 +104,7 @@ function mountScrollHarness(opts: MountHarnessOpts = {}): ScrollHarness {
   const container = ref<HTMLElement | null>(null)
   const content = ref<HTMLElement | null>(null)
   const ensureMounted = vi.fn()
-  const messageList = ref<{ ensureMounted: (messageId: string) => void } | null>({
+  const messageList = ref<{ ensureMounted: (messageId: string) => Promise<void> } | null>({
     ensureMounted
   })
   const convIdRef = ref<string | null>(opts.convId ?? 'conv-1')
@@ -327,7 +327,7 @@ describe('useChatScroll (WS53-15)', () => {
     await nextTick()
     flushRaf()
 
-    expect(h.ensureMounted).toHaveBeenCalledWith('msg-old')
+    expect(h.ensureMounted).toHaveBeenCalledWith('msg-old', undefined)
     // The glide lands (the target already sits where it should) and highlights it.
     for (let i = 0; i < 4; i++) {
       await nextTick()
@@ -343,6 +343,102 @@ describe('useChatScroll (WS53-15)', () => {
     await nextTick()
     flushRaf()
     expect(scroller.scrollTop).toBe(0)
+  })
+
+  it('waits for an unmounted segment, then lands on it', async () => {
+    mockChatStore.messagesByConv.set('conv-1', [{ id: 'msg-1' }])
+    const h = mountScrollHarness({ convId: 'conv-1', hasMessages: true, visible: true })
+    wrappers.push(h.wrapper)
+    setScrollMetrics(h.container.value!, { scrollHeight: 3000, clientHeight: 500 })
+    h.container.value!.scrollTop = 0
+    const msgEl = document.createElement('div')
+    msgEl.dataset.messageId = 'msg-1'
+    h.content.value!.appendChild(msgEl)
+    const segEl = document.createElement('div')
+    segEl.dataset.chatSeg = '3'
+    let mounted = (): void => {}
+    h.ensureMounted.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          mounted = () => {
+            msgEl.appendChild(segEl)
+            resolve()
+          }
+        })
+    )
+
+    const reveal = h.api.revealMessage('msg-1', 3)
+    const frames = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) {
+        await nextTick()
+        flushRaf()
+      }
+    }
+    await frames()
+    expect(h.ensureMounted).toHaveBeenCalledWith('msg-1', 3)
+    expect(msgEl.classList.contains('chat-reveal-highlight')).toBe(false)
+
+    mounted()
+    await frames()
+    await reveal
+    expect(segEl.classList.contains('chat-reveal-highlight')).toBe(true)
+    expect(msgEl.classList.contains('chat-reveal-highlight')).toBe(false)
+  })
+
+  it('holds a reader at the very top still while older segments mount above', async () => {
+    const h = mountScrollHarness({ convId: 'conv-1', hasMessages: true, visible: true })
+    wrappers.push(h.wrapper)
+    const scroller = h.container.value!
+    const metrics = { scrollHeight: 3000, clientHeight: 500 }
+    setScrollMetrics(scroller, metrics)
+    await nextTick()
+    flushRaf()
+
+    // The reader scrolls all the way up from the bottom.
+    scroller.scrollTop = 2500
+    scroller.dispatchEvent(new Event('scroll'))
+    scroller.dispatchEvent(new WheelEvent('wheel'))
+    scroller.scrollTop = 0
+    scroller.dispatchEvent(new Event('scroll'))
+    FakeResizeObserver.instances[0].trigger(h.content.value!)
+
+    metrics.scrollHeight = 3400
+    h.api.onTranscriptBackfill()
+    expect(scroller.scrollTop).toBe(400)
+
+    // Off the top, Chromium holds the reader's place itself.
+    metrics.scrollHeight = 3700
+    h.api.onTranscriptBackfill()
+    expect(scroller.scrollTop).toBe(400)
+  })
+
+  it('lets a user scroll up from the bottom while older segments mount above', async () => {
+    const h = mountScrollHarness({ convId: 'conv-1', hasMessages: true, visible: true })
+    wrappers.push(h.wrapper)
+    const scroller = h.container.value!
+    const metrics = { scrollHeight: 3000, clientHeight: 500 }
+    setScrollMetrics(scroller, metrics)
+    await nextTick()
+    flushRaf()
+    scroller.scrollTop = 2500
+    scroller.dispatchEvent(new Event('scroll'))
+    FakeResizeObserver.instances[0].trigger(h.content.value!)
+
+    // One notch up, not yet past the sticky distance, when a chunk lands above.
+    scroller.dispatchEvent(new WheelEvent('wheel'))
+    scroller.scrollTop = 2400
+    scroller.dispatchEvent(new Event('scroll'))
+    metrics.scrollHeight = 3800
+    h.api.onTranscriptBackfill()
+    expect(scroller.scrollTop).toBe(2400)
+
+    // The browser moves the scroller by the 800px added, and the wheel goes on up.
+    scroller.scrollTop = 2400 + 800 - 300
+    scroller.dispatchEvent(new Event('scroll'))
+    metrics.scrollHeight = 4600
+    h.api.onTranscriptBackfill()
+    expect(scroller.scrollTop).toBe(2900)
+    expect(h.api.showJumpToLatest.value).toBe(true)
   })
 
   it('keeps a message unclipped until every highlight inside it has ended', async () => {

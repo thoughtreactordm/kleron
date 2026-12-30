@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
@@ -68,7 +69,7 @@ describe('option-list permission requests', () => {
     useSettingsStore().set('chat.permissionMode', 'default')
     emit({ options: OPTIONS })
 
-    expect(await chat.choosePermissionOption(convId, 'p1', 'made-up')).toBe(false)
+    expect(await chat.choosePermissionOption(convId, 'p1', 'made-up')).toBe('lost')
     expect(h.api.claudeStreamRespondToPermission).not.toHaveBeenCalled()
     expect(chat.focusedPermissions).toHaveLength(1)
   })
@@ -140,5 +141,29 @@ describe('option-list permission requests', () => {
 
     expect(await chat.decidePermission(convId, 'p1', false)).toBe('lost')
     expect(lastDecision()).toMatchObject({ behavior: 'deny' })
+  })
+
+  it("sends an approved call's input exactly as the agent wrote it", async () => {
+    useSettingsStore().set('chat.permissionMode', 'default')
+    const toolInput = JSON.parse(
+      '{"command":"echo \\"é\\"\\n","timeout":0,"env":{},"files":[],"nothing":null,' +
+        '"edits":[{"old":"","new":"a","at":[1,[2.5,-3]]}],"__proto__":{"kept":true},"on":false}'
+    )
+    emit({ toolInput, options: OPTIONS })
+    await chat.allowPermission(convId, 'p1')
+    const { updatedInput } = structuredClone(lastDecision())
+    expect(updatedInput).toStrictEqual(toolInput)
+    expect(JSON.stringify(updatedInput)).toBe(JSON.stringify(toolInput))
+  })
+
+  it('sends answers on top of the untouched question', async () => {
+    useSettingsStore().set('chat.permissionMode', 'default')
+    const toolInput = { questions: [{ question: 'Which?', options: [{ label: 'A' }] }] }
+    emit({ toolName: 'AskUserQuestion', toolInput })
+    await chat.answerQuestions(convId, 'p1', reactive({ 'Which?': 'A' }))
+    expect(structuredClone(lastDecision()).updatedInput).toStrictEqual({
+      ...toolInput,
+      answers: { 'Which?': 'A' }
+    })
   })
 })

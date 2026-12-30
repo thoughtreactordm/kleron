@@ -88,22 +88,13 @@ export function insightToContextCard(event: InsightEvent): ContextCard {
     } catch {
       // Keep the raw URL.
     }
-    title = `${d.method} ${d.status ?? '…'} ${path}`
+    title = `${d.method} ${d.failed ? 'failed' : (d.status ?? '…')} ${path}`
     preview = [
       `${d.method} ${d.url}`,
-      `Status: ${d.status ?? '…'}`,
+      d.failed ? `Failed: ${d.failureText ?? 'unknown error'}` : '',
+      d.failed && d.status === undefined ? '' : `Status: ${d.status ?? '…'}`,
       d.durationMs !== undefined ? `Duration: ${d.durationMs}ms` : '',
       d.sizeBytes !== undefined ? `Size: ${d.sizeBytes}B` : ''
-    ]
-      .filter(Boolean)
-      .join('\n')
-  } else if (d.category === 'a11y') {
-    title = `[${d.impact}] ${d.ruleId}: ${clip(d.help, 60)}`
-    preview = [
-      `Rule: ${d.ruleId} (${d.impact})`,
-      d.help,
-      `Selector: ${d.targetSelector}`,
-      d.helpUrl ? `Help: ${d.helpUrl}` : ''
     ]
       .filter(Boolean)
       .join('\n')

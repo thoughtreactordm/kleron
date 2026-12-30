@@ -25,6 +25,8 @@ import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import type { AgentImageBlock } from '@shared/agentImages'
 import { delegateJobService } from './delegate'
+import type { AwakeHolder } from '../platform/keepAwake'
+import { keepAwakeGate } from './keepAwakeGate'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
 import { stopDelegatesFor } from './sessionStop'
@@ -66,7 +68,13 @@ export interface InterruptOptions {
 /** The common surface both transports implement (mirrors ClaudeStreamSessionService). */
 interface AgentSessionImpl {
   start(opts: StreamSessionStartOpts & { agentLabel?: string; brand?: AgentBrand }): Promise<string>
-  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean
+  /** `messageId`: Kleron's id for the message, for a brand whose session can keep it. */
+  sendUser(
+    conversationId: string,
+    text: string,
+    images?: AgentImageBlock[],
+    messageId?: string
+  ): boolean
   /** `endCommands`: the user's own Stop, which may also end background commands. */
   interrupt(conversationId: string, opts?: InterruptOptions): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
@@ -74,7 +82,6 @@ interface AgentSessionImpl {
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
   stop(conversationId: string, reason: SessionStopReason): void
   isAlive(conversationId: string): boolean
-  getSessionId(conversationId: string): string | undefined
   /** Asked to resume a session its CLI no longer has, so it started empty. */
   lostResume?(conversationId: string): boolean
   /** Hand the turn in flight an owner instruction (`steerBetweenTools`); false when it can't. */
@@ -84,6 +91,8 @@ interface AgentSessionImpl {
    * while the session is busy, a reason when it refuses for another one.
    */
   compact?(conversationId: string, focus?: string): boolean | string
+  /** Stop one background task; rejects when the agent refuses or doesn't answer. */
+  stopTask?(conversationId: string, taskId: string): Promise<void>
   stopAll(): void
 }
 
@@ -100,7 +109,10 @@ const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
 ])
 
 export class AgentSessionService {
-  constructor(private readonly codex: AgentSessionImpl = codexExecSession) {}
+  constructor(
+    private readonly codex: AgentSessionImpl = codexExecSession,
+    private readonly awake?: AwakeHolder
+  ) {}
   /** conversationId → brand, set at start(), retained until the next start(). */
   private brandOf = new Map<string, AgentBrand>()
   /** conversationId → model the session started with (undefined = brand default). */
@@ -109,6 +121,10 @@ export class AgentSessionService {
   private fafoOf = new Map<string, boolean | undefined>()
   private readonly journal = new TurnJournal()
   private tapped = false
+  /** Keep-awake releases by terminal id, held only while that terminal's turn is working. */
+  private readonly turnHolds = new Map<string, () => void>()
+  /** Terminals released because a permission/question card is waiting on the user; the next working event re-holds. */
+  private readonly turnWaiting = new Set<string>()
 
   ensureTapped(): void {
     if (this.tapped) return
@@ -118,8 +134,58 @@ export class AgentSessionService {
     onBroadcast((channel, args) => {
       if (channel !== 'parser:event') return
       const batch = args[0]
-      if (Array.isArray(batch)) this.journal.record(batch as StreamEvent[])
+      if (!Array.isArray(batch)) return
+      this.journal.record(batch as StreamEvent[])
+      for (const event of batch as StreamEvent[]) this.observeAwake(event)
     })
+  }
+
+  private acquireAwake(terminalId: string): void {
+    if (!this.awake || this.turnHolds.has(terminalId)) return
+    this.turnHolds.set(terminalId, this.awake.hold(`chat turn ${terminalId}`))
+  }
+
+  private releaseAwake(terminalId: string): void {
+    const release = this.turnHolds.get(terminalId)
+    if (!release) return
+    this.turnHolds.delete(terminalId)
+    release()
+  }
+
+  private releaseAwakeFor(conversationId: string): void {
+    const terminalId = `${STREAM_TERMINAL_PREFIX}${conversationId}`
+    this.releaseAwake(terminalId)
+    this.turnWaiting.delete(terminalId)
+  }
+
+  private observeAwake(event: StreamEvent): void {
+    const terminalId = event.agentId
+    switch (event.type) {
+      case 'turn:start':
+        this.turnWaiting.delete(terminalId)
+        this.acquireAwake(terminalId)
+        return
+      case 'agent:permission-request':
+        if (this.turnHolds.has(terminalId)) {
+          this.releaseAwake(terminalId)
+          this.turnWaiting.add(terminalId)
+        }
+        return
+      case 'turn:waiting':
+      case 'turn:end':
+      case 'agent:complete':
+      case 'agent:error':
+        this.releaseAwake(terminalId)
+        this.turnWaiting.delete(terminalId)
+        return
+      // A delegate's progress says nothing about whether the user answered.
+      case 'agent:task-started':
+      case 'agent:task-updated':
+      case 'agent:task-done':
+        return
+      default:
+        if (this.turnWaiting.delete(terminalId)) this.acquireAwake(terminalId)
+    }
   }
 
   getActiveTurn(conversationId: string): ActiveTurnSnapshot | null {
@@ -222,11 +288,17 @@ export class AgentSessionService {
     return impl.start(toolGate ? { ...opts, toolGate } : opts)
   }
 
-  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {
-    return this.resolve(conversationId)?.sendUser(conversationId, text, images) ?? false
+  sendUser(
+    conversationId: string,
+    text: string,
+    images?: AgentImageBlock[],
+    messageId?: string
+  ): boolean {
+    return this.resolve(conversationId)?.sendUser(conversationId, text, images, messageId) ?? false
   }
 
   interrupt(conversationId: string, opts?: InterruptOptions): void {
+    this.releaseAwakeFor(conversationId)
     const impl = this.resolve(conversationId)
     impl?.interrupt(conversationId, opts)
     // Claude drops a stopped turn's closing event when a newer message is sent before it ends, so
@@ -255,17 +327,17 @@ export class AgentSessionService {
    */
   stop(conversationId: string, reason: SessionStopReason): void {
     this.ensureTapped()
-    this.resolve(conversationId)?.stop(conversationId, reason)
-    this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
-    stopDelegatesFor(conversationId, reason)
+    this.releaseAwakeFor(conversationId)
+    try {
+      this.resolve(conversationId)?.stop(conversationId, reason)
+    } finally {
+      this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
+      stopDelegatesFor(conversationId, reason)
+    }
   }
 
   isAlive(conversationId: string): boolean {
     return this.resolve(conversationId)?.isAlive(conversationId) ?? false
-  }
-
-  getSessionId(conversationId: string): string | undefined {
-    return this.resolve(conversationId)?.getSessionId(conversationId)
   }
 
   lostResume(conversationId: string): boolean {
@@ -274,6 +346,12 @@ export class AgentSessionService {
 
   steer(conversationId: string, text: string, rejected?: () => void): boolean {
     return this.resolve(conversationId)?.steer?.(conversationId, text, rejected) ?? false
+  }
+
+  async stopTask(conversationId: string, taskId: string): Promise<void> {
+    const impl = this.resolve(conversationId)
+    if (!impl?.stopTask) throw new Error("This agent can't stop a single background task.")
+    await impl.stopTask(conversationId, taskId)
   }
 
   /**
@@ -380,6 +458,8 @@ export class AgentSessionService {
       }
     }
     for (const conversationId of this.brandOf.keys()) stopDelegatesFor(conversationId, 'app-quit')
+    for (const terminalId of [...this.turnHolds.keys()]) this.releaseAwake(terminalId)
+    this.turnWaiting.clear()
     // Shutdown must feel instant. A slow stop is the one line worth having
     // in the log; a fast one stays silent.
     const elapsedMs = Date.now() - startedAt
@@ -390,5 +470,6 @@ export class AgentSessionService {
 }
 
 export const agentSessionService = new AgentSessionService(
-  codexTransport() === 'app-server' ? new CodexAppServerSession() : codexExecSession
+  codexTransport() === 'app-server' ? new CodexAppServerSession() : codexExecSession,
+  keepAwakeGate
 )

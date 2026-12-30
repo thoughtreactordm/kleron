@@ -3,7 +3,6 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  executableCandidates,
   findExecutable,
   findTypescriptLib,
   nodeModulesRoots,
@@ -133,38 +132,6 @@ describe('findTypescriptLib', () => {
     fs.mkdirSync(path.join(root, 'node_modules/typescript/lib'), { recursive: true })
 
     expect(findTypescriptLib(root)).toBeNull()
-  })
-})
-
-describe('executableCandidates', () => {
-  // Candidates follow the target platform's rules, so these expectations are
-  // literal whichever OS runs the suite.
-  it('searches the extra directories before PATH', () => {
-    const candidates = executableCandidates(
-      'rust-analyzer',
-      ['/home/dev/.cargo/bin'],
-      { PATH: '/usr/bin:/usr/local/bin' },
-      'linux'
-    )
-
-    expect(candidates).toEqual([
-      '/home/dev/.cargo/bin/rust-analyzer',
-      '/usr/bin/rust-analyzer',
-      '/usr/local/bin/rust-analyzer'
-    ])
-  })
-
-  it('crosses each directory with PATHEXT on Windows', () => {
-    // A bare name is not executable there, so `rust-analyzer` alone would never
-    // be found however well installed it is.
-    const candidates = executableCandidates(
-      'rust-analyzer',
-      [],
-      { PATH: 'C:\\bin', PATHEXT: '.EXE;.CMD' },
-      'win32'
-    )
-
-    expect(candidates).toEqual(['C:\\bin\\rust-analyzer.EXE', 'C:\\bin\\rust-analyzer.CMD'])
   })
 })
 

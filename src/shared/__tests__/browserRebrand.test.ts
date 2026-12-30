@@ -73,6 +73,15 @@ describe('Browser rebrand (BR1)', () => {
       category: 'Browser'
     })
     expect(byId.get('preview:reload')?.aliases).toContain('Reload Preview')
+
+    expect(byId.get('preview:hard-reload')).toMatchObject({
+      label: 'Browser: Hard Reload',
+      category: 'Browser'
+    })
+    expect(byId.get('preview:toggle-disable-cache')).toMatchObject({
+      label: 'Browser: Toggle Disable Cache',
+      category: 'Browser'
+    })
   })
 
   it('maps Browser, preview, and Insights commands to their owning panel ids', () => {

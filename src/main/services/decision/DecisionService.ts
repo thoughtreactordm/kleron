@@ -58,15 +58,6 @@ export class DecisionService {
     this.cooldownMs = opts.breaker?.cooldownMs ?? BREAKER_COOLDOWN_MS
   }
 
-  /** Transports decide() would try, in order. */
-  availableTransports(): DecisionTransportId[] {
-    return this.ordered(this.getConfig()).map((t) => t.id)
-  }
-
-  isAvailable(): boolean {
-    return this.availableTransports().length > 0
-  }
-
   /** Close every breaker — a key changed, or the user asked to try now. */
   resetBreakers(): void {
     this.breakers.clear()

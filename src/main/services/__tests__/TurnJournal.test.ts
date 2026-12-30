@@ -170,28 +170,6 @@ describe('TurnJournal', () => {
     expect(journal.activeTurn('stream:conv-1')).toBeNull()
   })
 
-  it('drops entry after turn:end so activeTurn is null and journal no longer holds id', () => {
-    const start = makeEvent('turn:start', 'stream:conv-1')
-    const text = makeEvent('agent:text', 'stream:conv-1', { content: 'working' })
-    const end = makeEvent('turn:end', 'stream:conv-1')
-
-    journal.record([start, text, end])
-
-    expect(journal.activeTurn('stream:conv-1')).toBeNull()
-    expect(journal.has('stream:conv-1')).toBe(false)
-  })
-
-  it('replays events for an in-flight turn without terminal event', () => {
-    const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
-    const thinking = makeEvent('agent:thinking', 'stream:conv-1', { content: 'thinking...' })
-    const text = makeEvent('agent:text', 'stream:conv-1', { content: 'hello' })
-
-    journal.record([start, thinking, text])
-
-    expect(journal.has('stream:conv-1')).toBe(true)
-    expect(journal.activeTurn('stream:conv-1')).toEqual([start, thinking, text])
-  })
-
   it('says when a running turn has lost events to the cap', () => {
     const id = 'stream:conv-long'
     journal.record([makeEvent('turn:start', id)])
@@ -202,6 +180,26 @@ describe('TurnJournal', () => {
     expect(journal.activeTurn(id)?.[0].type).toBe('turn:start')
     journal.record([makeEvent('turn:start', id)])
     expect(journal.isTruncated(id)).toBe(false)
+  })
+
+  it('counts the events lost to the cap by their own type', () => {
+    vi.useFakeTimers()
+    const id = 'stream:conv-overflow'
+    journal.record([makeEvent('turn:start', id)])
+    const lost = ['agent:tool-use', 'agent:tool-use', 'agent:compaction', 'agent:tool-use']
+    for (const type of lost) journal.record([makeEvent(type, id)])
+    for (let i = lost.length; i < 999; i++) journal.record([makeEvent('agent:tool-result', id)])
+    diag.records.length = 0
+    for (let i = 0; i < 3; i++) journal.record([makeEvent('agent:file-edit', id)])
+    vi.advanceTimersByTime(61_000)
+    journal.record([makeEvent('agent:file-edit', id)])
+    vi.useRealTimers()
+
+    expect(diag.records.map((r) => [r.data?.type, r.data?.repeats])).toEqual([
+      ['agent:tool-use', undefined],
+      ['agent:compaction', undefined],
+      ['agent:tool-use', 1]
+    ])
   })
 
   it('records pre-turn drops once per cause at debug level', () => {

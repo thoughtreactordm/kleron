@@ -54,17 +54,21 @@ export const useProjectGitStore = defineStore('projectGit', () => {
   }
 
   async function check(project: Project): Promise<void> {
+    // Another project may be shown by the time an answer lands.
+    const isShown = (): boolean => appStore.currentProject?.path === project.path
     promptOpen.value = false
     isRepo.value = null
     try {
-      isRepo.value = (await window.api.projectGitState(project.path)).isRepo
+      const state = await window.api.projectGitState(project.path)
+      if (!isShown()) return
+      isRepo.value = state.isRepo
     } catch (err) {
       // Unknown is treated as fine: the send-time guard still fails closed.
       console.error('[projectGit] git state check failed:', err)
       return
     }
     if (isolationBlocked.value && !(await declinedPaths()).includes(project.path)) {
-      promptOpen.value = true
+      if (isShown()) promptOpen.value = true
     }
   }
 

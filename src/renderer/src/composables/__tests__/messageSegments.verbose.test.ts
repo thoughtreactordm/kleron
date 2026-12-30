@@ -51,6 +51,33 @@ function roundOf(segments: Segment[]): Extract<Segment, { kind: 'round' }> {
   return round
 }
 
+describe('useMessageSegments: the thought being written now', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    setVerbosity('verbose')
+  })
+
+  it('is the last part of a reply that is still streaming, and no other thought', () => {
+    const msg = msgRef([
+      p({ type: 'thinking', text: 'first' }),
+      p({ type: 'text', text: 'intro' }),
+      p({ type: 'thinking', text: 'second' })
+    ])
+    msg.value.streaming = true
+    const { runningThought } = useMessageSegments(msg)
+    expect(runningThought.value).toBe(msg.value.parts![2])
+
+    msg.value.parts!.push(p({ type: 'text', text: 'outro' }))
+    expect(runningThought.value).toBeNull()
+  })
+
+  it('is none once the reply has ended', () => {
+    expect(
+      useMessageSegments(msgRef([p({ type: 'thinking', text: 'only' })])).runningThought.value
+    ).toBeNull()
+  })
+})
+
 describe('useMessageSegments — thinking is shown only in Verbose', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -107,14 +134,13 @@ describe('useMessageSegments — thinking is shown only in Verbose', () => {
     expect(segments.value.map((s) => s.kind)).toEqual(['text', 'round'])
   })
 
-  it('attaches no thinking to tool cards outside Verbose, and does inside it', () => {
+  it('gives a thought its row only in Verbose', () => {
     setVerbosity('default')
     const { segments } = useMessageSegments(msgRef(fullTurn()))
-    const card = groupRoundParts(roundOf(segments.value).parts)[0]
-    expect(card.kind === 'tool-card' && card.thinking).toEqual([])
+    const kinds = (): string[] => groupRoundParts(roundOf(segments.value).parts).map((g) => g.kind)
+    expect(kinds()).toEqual(['tool-card'])
     setVerbosity('verbose')
-    const verboseCard = groupRoundParts(roundOf(segments.value).parts)[0]
-    expect(verboseCard.kind === 'tool-card' && verboseCard.thinking).toHaveLength(1)
+    expect(kinds()).toEqual(['thinking', 'tool-card'])
   })
 
   it('does not mention Reasoning in the summary of a non-verbose round', () => {

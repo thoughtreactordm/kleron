@@ -193,11 +193,13 @@ export class SquadRouting {
 
         if (cards && !this.disposed) this.sweepSpace(spaceId, cards)
       } catch (err) {
+        const { report, repeats } = routingDrops(`sweep\u0000${spaceId}`, Date.now())
+        if (!report) continue
         recordDiagnostic({
           level: 'warn',
           tag: 'squad',
-          msg: 'routing sweep failed for space {spaceId}',
-          data: { spaceId: spaceId, error: serializeError(err) }
+          msg: 'routing sweep failed for a space',
+          data: { spaceId, ...(repeats ? { repeats } : {}), error: serializeError(err) }
         })
       }
     }
@@ -392,9 +394,6 @@ export class SquadRouting {
     else if (job.state === 'in-review') {
       this.syncCardGit(job)
       this.toReview(job)
-    } else if (job.state === 'done' && job.landedOn) {
-      this.syncCardGit(job)
-      this.follow(job, DONE_STATUS)
     } else if (job.state === 'done' && from === 'running' && !job.prUrl) {
       this.syncCardGit(job)
       this.toReview(job)

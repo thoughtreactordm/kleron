@@ -38,12 +38,32 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 2,
         pendingTasks: [subagentTask('child-1'), subagentTask('child-2')]
       })
     )
 
     expect(chat.getWaitingTasksFor('conv-A')).toHaveLength(2)
+  })
+
+  it('ends the wait for a task the user stopped, since no turn follows it', () => {
+    const term = streamTerminal('conv-A')
+    const tasks = ['t1', 't2'].map((id): BackgroundTask => ({
+      ...subagentTask(id),
+      stoppable: true
+    }))
+    const done = (task: BackgroundTask, extra: Partial<BackgroundTask>): void =>
+      h.emitParserEvent(
+        streamEvent('agent:task-done', term, { backgroundTask: { ...task, ...extra } })
+      )
+    chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(streamEvent('turn:waiting', term, { pendingTasks: tasks }))
+
+    done(tasks[0]!, { status: 'failed', cancelled: 'running' })
+    expect(chat.getWaitingTasksFor('conv-A').map((t) => t.id)).toEqual(['t2'])
+
+    // The CLI wakes up for a task that finished, so the wait goes on until its turn starts.
+    done(tasks[1]!, { status: 'done' })
+    expect(chat.getWaitingTasksFor('conv-A').map((t) => t.id)).toEqual(['t2'])
   })
 
   // Every renderer send path calls `startAgentMessage` immediately before
@@ -54,7 +74,6 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-1')]
       })
     )
@@ -74,7 +93,6 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-1')]
       })
     )
@@ -91,13 +109,11 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(termB, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', termA, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-a')]
       })
     )
     h.emitParserEvent(
       streamEvent('turn:waiting', termB, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-b')]
       })
     )
@@ -118,7 +134,6 @@ describe('chat store — parked waiting-bar state', () => {
 
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-1')]
       })
     )
@@ -141,7 +156,6 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Claude')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('sleep')]
       })
     )

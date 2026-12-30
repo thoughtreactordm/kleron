@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
+  app: { getVersion: () => '9.9.9' },
   ipcMain: {
     handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
   }
@@ -51,7 +52,7 @@ describe('registerMuseHandlers', () => {
     ])
     expect(res.health.state).toBe('ok')
     expect(res.modes).toEqual(['onRequest', 'allowAll'])
-    expect(h.handlers.get('muse:isInstalled')!()).toBe(true)
+    expect(h.loadMuseCatalog).toHaveBeenCalledWith(expect.any(String), '9.9.9')
   })
 
   it('serves the cached catalog without starting a session when not forced', async () => {
@@ -70,7 +71,6 @@ describe('registerMuseHandlers', () => {
     expect(res.health).toMatchObject({ reason: 'not-installed', retryable: false })
     expect(res.health.detail).toMatch(/not.*found|Install Muse/)
     expect(h.loadMuseCatalog).not.toHaveBeenCalled()
-    expect(h.handlers.get('muse:isInstalled')!()).toBe(false)
   })
 
   it('reports a sign-in failure as not-signed-in', async () => {

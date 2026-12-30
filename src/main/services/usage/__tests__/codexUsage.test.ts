@@ -128,7 +128,6 @@ function createFakeContext(overrides: Partial<UsageFetchContext> = {}): UsageFet
     now: 1_790_000_000_000,
     env: {},
     homeDir: '/home/u',
-    platform: 'linux',
     fetch: vi.fn(),
     getSecret: () => '',
     log: vi.fn(),
@@ -149,65 +148,7 @@ describe('codexUsage', () => {
   })
 
   describe('parseCodexRateLimits', () => {
-    it('parses the documented response shape with primary and secondary windows', () => {
-      const now = 1_790_000_000_000
-      const raw = {
-        plan_type: 'plus',
-        rate_limit: {
-          allowed: true,
-          limit_reached: false,
-          primary_window: {
-            used_percent: 42.5,
-            limit_window_seconds: 18000,
-            reset_after_seconds: 3600
-          },
-          secondary_window: {
-            used_percent: 15,
-            limit_window_seconds: 604800,
-            reset_after_seconds: 86400
-          }
-        },
-        credits: {
-          has_credits: true,
-          unlimited: false,
-          balance: 50.5
-        }
-      }
-
-      const parsed = parseCodexRateLimits(raw, now)
-      expect(parsed.planName).toBe('plus')
-      expect(parsed.windows).toHaveLength(2)
-
-      expect(parsed.windows[0]).toEqual({
-        id: 'primary',
-        label: 'Session',
-        subtitle: '5-hour window',
-        percentUsed: 42.5,
-        resetsAt: now + 3600 * 1000,
-        windowMinutes: 300
-      })
-
-      expect(parsed.windows[1]).toEqual({
-        id: 'secondary',
-        label: 'Weekly',
-        subtitle: '7-day window',
-        percentUsed: 15,
-        resetsAt: now + 86400 * 1000,
-        windowMinutes: 10080
-      })
-
-      expect(parsed.credits).toEqual([
-        {
-          label: 'Credits',
-          balance: 50.5,
-          unit: 'credits',
-          unlimited: false
-        }
-      ])
-    })
-
-    it('parses alternative field names (JSONL-style resets_at and window_minutes)', () => {
-      const now = 1_790_000_000_000
+    it('parses the session file shape with primary and secondary windows', () => {
       const rawAlt = {
         plan_type: 'team',
         rate_limits: {
@@ -228,13 +169,23 @@ describe('codexUsage', () => {
         }
       }
 
-      const parsed = parseCodexRateLimits(rawAlt, now)
+      const parsed = parseCodexRateLimits(rawAlt)
       expect(parsed.planName).toBe('team')
       expect(parsed.windows).toHaveLength(2)
-      expect(parsed.windows[0].id).toBe('primary')
+      expect(parsed.windows[0]).toMatchObject({
+        id: 'primary',
+        label: 'Session',
+        subtitle: '5-hour window',
+        windowMinutes: 300
+      })
       expect(parsed.windows[0].percentUsed).toBe(85)
       expect(parsed.windows[0].resetsAt).toBe(1790010000 * 1000)
-      expect(parsed.windows[1].id).toBe('secondary')
+      expect(parsed.windows[1]).toMatchObject({
+        id: 'secondary',
+        label: 'Weekly',
+        subtitle: '7-day window',
+        windowMinutes: 10080
+      })
       expect(parsed.windows[1].percentUsed).toBe(10)
       expect(parsed.windows[1].resetsAt).toBe(Date.parse('2026-10-01T00:00:00Z'))
       expect(parsed.credits).toEqual([
@@ -248,23 +199,22 @@ describe('codexUsage', () => {
     })
 
     it('defensively handles null, primitives, and unexpected shapes without throwing', () => {
-      const now = 1_790_000_000_000
-      expect(parseCodexRateLimits(null, now)).toEqual({
+      expect(parseCodexRateLimits(null)).toEqual({
         planName: null,
         windows: [],
         credits: []
       })
-      expect(parseCodexRateLimits('invalid json', now)).toEqual({
+      expect(parseCodexRateLimits('invalid json')).toEqual({
         planName: null,
         windows: [],
         credits: []
       })
-      expect(parseCodexRateLimits({}, now)).toEqual({
+      expect(parseCodexRateLimits({})).toEqual({
         planName: null,
         windows: [],
         credits: []
       })
-      expect(parseCodexRateLimits({ rate_limit: { primary_window: null } }, now)).toEqual({
+      expect(parseCodexRateLimits({ rate_limits: { primary: null } })).toEqual({
         planName: null,
         windows: [],
         credits: []
@@ -303,7 +253,6 @@ describe('codexUsage', () => {
 
     it('regression #120: drops an expired primary at 91% used so stale limits do not persist', () => {
       const limits: CodexRateLimits = {
-        limit_id: 'codex',
         primary: { used_percent: 91, window_minutes: 300, resets_at: 1000 },
         secondary: null
       }

@@ -2,6 +2,7 @@
 // resume id and later turns spawn against it. The parser attaches once and spans every turn, so
 // never emit a per-turn `agent:complete`. The base owns the Kleron MCP bridge lifecycle.
 
+import { StringDecoder } from 'node:string_decoder'
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService, type StreamErrorOverride } from '../services/StreamParserService'
@@ -289,7 +290,6 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const target = resolveSpawnTarget(this.command, args)
     const wrapped = wrapAgentSpawn(target, {
       role: this.brand,
-      sessionKey: conversationId,
       gated: entry.gated
     })
     const proc = spawn(wrapped.command, wrapped.args, {
@@ -302,12 +302,19 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     let spawnError: string | undefined
     streamParserService.beginTurn(entry.terminalId)
 
+    // A CLI that exits before reading its prompt fails this write with EPIPE, which would crash
+    // main unhandled. The exit itself is reported on close.
+    proc.stdin?.on('error', (err) => {
+      this.slog('stdin-error', conversationId, { error: err.message })
+    })
     if (this.promptViaStdin) proc.stdin?.write(prompt, 'utf-8')
     proc.stdin?.end()
 
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
-      const data = chunk.toString('utf-8')
+      const data = stdoutDecoder.write(chunk)
       queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feed(entry.terminalId, data)
       if (!entry.resumeId) this.captureResumeId(entry, resumeLines.push(data))
@@ -316,7 +323,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
 
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
-      const data = chunk.toString('utf-8')
+      const data = stderrDecoder.write(chunk)
       queueBroadcastText('terminal:data', entry.terminalId, data)
       streamParserService.feedStderr(entry.terminalId, data)
     })

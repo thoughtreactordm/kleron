@@ -17,31 +17,16 @@ import {
 
 export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
 
-export interface OpenRouterRateLimit {
-  requests?: number
-  interval?: string
-}
-
 export interface OpenRouterKeyData {
   label?: string
   usage?: number
   limit?: number | null
-  limit_remaining?: number | null
   is_free_tier?: boolean
-  rate_limit?: OpenRouterRateLimit
-}
-
-export interface OpenRouterKeyResponse {
-  data?: OpenRouterKeyData
 }
 
 export interface OpenRouterCreditsData {
   total_credits?: number
   total_usage?: number
-}
-
-export interface OpenRouterCreditsResponse {
-  data?: OpenRouterCreditsData
 }
 
 export interface ParsedOpenRouterUsage {

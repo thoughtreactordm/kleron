@@ -7,6 +7,8 @@ import { useTerminalStore } from '../terminal'
 import { useSettingsStore } from '../settings'
 import { useAppStore } from '../app'
 import { useCodeStore } from '../code'
+import { useChatStore } from '../chat'
+import { useReviewStore } from '../reviewStore'
 import type { WorktreeInfo } from '../../types/worktree'
 
 // Worktree ops on run cards act on the correct worktree (Merge and Delete), Preview launches the
@@ -183,6 +185,24 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     expect(wts.byId(wt.id)).toBeUndefined()
   })
 
+  it.each(['merge', 'discard'])('unbinds the chat from the folder after a %s', async (how) => {
+    const chat = useChatStore()
+    const wt = worktree('conv-bound')
+    useWorktreesStore().add(wt)
+    chat.bindChatWorktree(wt.id, wt.path, 'claude', 'conv-bound')
+
+    const actions = useWorktreeActions()
+    if (how === 'merge') {
+      await actions.mergeWorktree(wt)
+    } else {
+      actions.openDiscardDialog(wt)
+      actions.confirmDiscard()
+    }
+    await flush()
+
+    expect(chat.getChatSessionFor('conv-bound').worktreePath).toBeUndefined()
+  })
+
   it('cancelDiscard closes the dialog and acts on nothing', () => {
     const actions = useWorktreeActions()
     actions.openDiscardDialog(worktree('conv-c'))
@@ -217,6 +237,9 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
       gitGetFileAtRefCapped: vi.fn(async () => ({ status: 'ok', content: 'base' }))
     })
     const wt = worktree('conv-review', { path: 'C:\\wt\\feat' })
+    // Queued earlier, so it sits ahead of this worktree's file.
+    const old = { title: 'old.ts', language: 'typescript', originalContent: '' }
+    useReviewStore().openDiff({ ...old, filepath: 'C:/repo/old.ts', modifiedContent: 'x' })
 
     await useWorktreeActions().reviewWorktree(wt)
 

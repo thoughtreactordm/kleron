@@ -18,6 +18,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { usePreviewConfigStore } from './previewConfig'
 import { useSettingsStore } from './settings'
 import { notifyError } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
 
 export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   /** Active preview sessions, keyed by sessionId. */
@@ -26,8 +27,6 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   const currentProjectSupport = ref<ProjectSupport | null>(null)
   /** The root the latest detectSupport call asked about; older replies are dropped. */
   let detectingRoot: string | null = null
-  /** True while a detectSupport IPC call is in flight. */
-  const isDetecting = ref(false)
   /** Set after subscribeEvents() runs once so HMR re-mounts don't double-subscribe. */
   const eventsSubscribed = ref(false)
   /** Most-recent failure message, surfaced to the BUILD UI as a toast / banner. */
@@ -36,8 +35,6 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   const agentControllingConversationIds = ref<Set<string>>(new Set())
   /** Per-session browser history availability driven by `session:navigated`. */
   const navStateBySessionId = ref<Record<string, { canGoBack: boolean; canGoForward: boolean }>>({})
-
-  const hasAnySession = computed<boolean>(() => sessions.value.length > 0)
 
   /** True while any agent is driving the preview — powers the "agent is driving" banner. */
   const isAgentControlling = computed<boolean>(() => agentControllingConversationIds.value.size > 0)
@@ -215,9 +212,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
       }
       await window.api.previewStop(existing.id)
     }
-    // Deep-clone before sending across the contextBridge — Pinia / Vue
-    // reactive proxies do not survive Electron's structured clone, which
-    // surfaces as "An object could not be cloned" at the IPC boundary.
+    // JSON, not toPlain: a config with no folder or variables has them as `undefined`.
     const plainOpts = JSON.parse(JSON.stringify(opts)) as CreatePreviewSessionOptions
     const session = await window.api.previewCreate(plainOpts)
     upsertSession(session)
@@ -275,10 +270,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 
   async function createTab(sessionId: string, opts?: CreateBrowserTabOptions): Promise<BrowserTab> {
-    const plainOpts = opts
-      ? (JSON.parse(JSON.stringify(opts)) as CreateBrowserTabOptions)
-      : undefined
-    return window.api.previewCreateTab(sessionId, plainOpts)
+    return window.api.previewCreateTab(sessionId, toPlain(opts))
   }
 
   async function switchTab(sessionId: string, tabId: string): Promise<BrowserTab> {
@@ -415,7 +407,6 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
       currentProjectSupport.value = null
       return
     }
-    isDetecting.value = true
     try {
       const support = await window.api.previewDetectSupport(projectRoot)
       // A folder switch mid-flight: a newer call owns the cache now.
@@ -431,17 +422,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
         reason: `Support detection failed: ${(err as Error).message}`,
         devCommand: null
       }
-    } finally {
-      isDetecting.value = false
     }
-  }
-
-  function clear(): void {
-    sessions.value = []
-    currentProjectSupport.value = null
-    lastFailure.value = null
-    agentControllingConversationIds.value = new Set()
-    navStateBySessionId.value = {}
   }
 
   /** Revoke every live agent preview-control grant (from the "Stop" indicator). */
@@ -465,11 +446,9 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   return {
     sessions,
     currentProjectSupport,
-    isDetecting,
     eventsSubscribed,
     lastFailure,
     agentControllingConversationIds,
-    hasAnySession,
     isAgentControlling,
     revokeAgentControl,
     sessionForProject,
@@ -493,8 +472,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     stepZoom,
     setViewport,
     setViewportFitScale,
-    detectSupport,
-    clear
+    detectSupport
   }
 })
 

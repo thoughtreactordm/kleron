@@ -31,7 +31,7 @@ import {
   resolveWorkspaceFolder,
   suggestCardBranchName
 } from '@shared/kanbanGit'
-import { hasNoCliTransport } from '@shared/adapters'
+import { hasNoCliTransport, isHttpAgenticBrand } from '@shared/adapters'
 import { IsolationFailedError, type ChatPlacement } from '@shared/chatPlacement'
 
 export type WikilinkResolver = (target: string) => string | null | Promise<string | null>
@@ -216,6 +216,8 @@ interface KickoffOptions {
   fafo?: boolean
 
   userMsgId?: string
+  /** A retry of `userMsgId`: a fresh session whose history ends before it. A failure throws. */
+  retry?: boolean
 }
 
 const DEFAULT_HEADLESS_FLAGS =
@@ -343,34 +345,28 @@ export function useKickoff() {
     })
   }
 
-  /** The folder a chat's next session runs in, and why. Makes its worktree when it needs one. */
-  async function resolvePlacement(opts: {
-    agent: AgentConfig
-    conversationId: string
-    terminalId: string
-    fafo: boolean
-  }): Promise<ChatPlacement> {
+  /** Where a chat runs next, when that needs no new worktree. */
+  function knownPlacement(conversationId: string, fafo: boolean): ChatPlacement | null {
     const at = Date.now()
     // The chat's own space's project: a hidden space's chat (a Hub dispatch, a queued send) isn't
     // the shown one's.
-    const home = chatStore.spaceOfConversation(opts.conversationId)
-    const project = (home && appStore.projectFor(home)) || appStore.currentProject
+    const project = projectOf(conversationId)
 
     // Bug-diagnosis sessions already run inside their own isolated worktree or fork clone prepared
     // by DiagnosisWorkspaceService — never nest a second worktree.
-    if (chatStore.summaryOf(opts.conversationId)?.origin?.kind === 'bug-diagnosis') {
-      return { cwd: chatStore.cwdFor(opts.conversationId) ?? '', reason: 'prepared', at }
+    if (chatStore.summaryOf(conversationId)?.origin?.kind === 'bug-diagnosis') {
+      return { cwd: chatStore.cwdFor(conversationId) ?? '', reason: 'prepared', at }
     }
 
-    if (!project || chatStore.inHub(opts.conversationId)) {
-      return { cwd: chatStore.cwdFor(opts.conversationId) ?? '', reason: 'no-project', at }
+    if (!project || chatStore.inHub(conversationId)) {
+      return { cwd: chatStore.cwdFor(conversationId) ?? '', reason: 'no-project', at }
     }
 
-    const cwd = chatStore.cwdFor(opts.conversationId) ?? project.path
+    if (fafo && chatStore.fafoAllowed) {
+      return { cwd: chatStore.cwdFor(conversationId) ?? project.path, reason: 'fafo', at }
+    }
 
-    if (opts.fafo && chatStore.fafoAllowed) return { cwd, reason: 'fafo', at }
-
-    const session = chatStore.getChatSessionFor(opts.conversationId)
+    const session = chatStore.getChatSessionFor(conversationId)
     if (session.worktreeId && session.worktreePath) {
       return {
         cwd: session.worktreePath,
@@ -383,17 +379,37 @@ export function useKickoff() {
 
     // The binding is in memory only, but the worktree record persists with its conversation. After a
     // restart, pick the kept worktree back up rather than cutting a second one beside it.
-    const kept = worktreesStore.byConversationId(opts.conversationId)[0]
-    if (kept) {
-      chatStore.bindChatWorktree(kept.id, kept.path, opts.agent.id, opts.conversationId)
-      return {
-        cwd: kept.path,
-        reason: 'worktree-restored',
-        worktreeId: kept.id,
-        branch: kept.branch,
-        at
-      }
+    const kept = worktreesStore.byConversationId(conversationId)[0]
+    return kept
+      ? {
+          cwd: kept.path,
+          reason: 'worktree-restored',
+          worktreeId: kept.id,
+          branch: kept.branch,
+          at
+        }
+      : null
+  }
+
+  function projectOf(conversationId: string): typeof appStore.currentProject {
+    const home = chatStore.spaceOfConversation(conversationId)
+    return (home && appStore.projectFor(home)) || appStore.currentProject
+  }
+
+  /** The folder a chat's next session runs in, and why. Makes its worktree when it needs one. */
+  async function resolvePlacement(opts: {
+    agent: AgentConfig
+    conversationId: string
+    terminalId: string
+    fafo: boolean
+  }): Promise<ChatPlacement> {
+    const at = Date.now()
+    const known = knownPlacement(opts.conversationId, opts.fafo)
+    if (known?.reason === 'worktree-restored' && known.worktreeId) {
+      chatStore.bindChatWorktree(known.worktreeId, known.cwd, opts.agent.id, opts.conversationId)
     }
+    if (known) return known
+    const cwd = chatStore.cwdFor(opts.conversationId) ?? projectOf(opts.conversationId)?.path ?? ''
 
     try {
       const wtInfo = await window.api.worktreeCreate({
@@ -426,7 +442,7 @@ export function useKickoff() {
   }
 
   async function kickoff(opts: KickoffOptions): Promise<string | null> {
-    const { agent, prompt, mode = 'auto', remoteControl, userMsgId } = opts
+    const { agent, prompt, mode = 'auto', remoteControl, userMsgId, retry } = opts
 
     const effort = chatStore.boundedEffort(agent, opts.effort)
     const fafo = (opts.fafo ?? false) && chatStore.fafoAllowed
@@ -437,11 +453,12 @@ export function useKickoff() {
 
     const cwd = chatStore.cwdFor(chatStore.currentConversationId) ?? ''
 
-    // `hasNoCliTransport` brands (Antigravity, Kiro) must never fall through to the terminal spawn
-    // below, which would run a `cliCommand` that doesn't exist. They have no one-shot mode, so
-    // `mode` and the flag don't apply.
+    // `hasNoCliTransport` brands (Antigravity, Kiro) and HTTP brands (Ollama, OpenRouter) must never
+    // fall through to the terminal spawn below, which would run a `cliCommand` that doesn't exist or
+    // isn't an agent. They have no one-shot mode, so `mode` and the flag don't apply.
     if (
       hasNoCliTransport(agent.brand) ||
+      isHttpAgenticBrand(agent.brand) ||
       (mode === 'auto' && agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput'))
     ) {
       const convTitle = prompt?.slice(0, 80) ?? 'Agent session'
@@ -527,7 +544,9 @@ export function useKickoff() {
     // model (or adapter with `resumeAcrossModels: true`).
     const session = chatStore.chatSession
     const resumeInfo =
-      mode === 'auto' && agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+      mode === 'auto' && agent.supportsResume && !retry
+        ? resumeSessionFor(session, agent)
+        : undefined
     const canResumeChat = mode === 'auto' && !!resumeInfo
 
     // When resuming, the CLI carries its own conversation state, so don't re-inject context.
@@ -536,7 +555,7 @@ export function useKickoff() {
     let effectivePrompt = prompt
     const convId = chatStore.currentConversationId
     const handoffEnabled = settingsStore.get('chat.handoff.enabled') !== false
-    if (prompt && !canResumeChat && convId && handoffEnabled) {
+    if (prompt && !canResumeChat && convId && (handoffEnabled || retry)) {
       const msgs = chatStore.messages
       const cutIdx = userMsgId ? msgs.findIndex((m) => m.id === userMsgId) : -1
       const priorMessages = cutIdx >= 0 ? msgs.slice(0, cutIdx) : historyBeforeCurrentTurn(msgs)
@@ -547,7 +566,8 @@ export function useKickoff() {
         const handoff = await requestHandoffContext({
           conversationId: convId,
           agent,
-          excludeFromMessageId: userMsgId
+          excludeFromMessageId: userMsgId,
+          required: retry
         })
         if (handoff?.prefix) {
           effectivePrompt = `${handoff.prefix}\n\n${prompt}`
@@ -664,6 +684,7 @@ export function useKickoff() {
         try {
           acceptNoWorktree(err)
         } catch (refused) {
+          if (retry) throw refused
           notifyError({ title: 'Worktree creation failed', error: refused })
           return null
         }
@@ -821,10 +842,11 @@ export function useKickoff() {
       hasChecks
     })
 
-    // hasNoCliTransport brands (Antigravity) must never fall through to the one-shot terminal branch
+    // hasNoCliTransport and HTTP brands must never fall through to the one-shot terminal branch
     // below — matches kickoff()'s own gate above.
     const useStream =
       hasNoCliTransport(agent.brand) ||
+      isHttpAgenticBrand(agent.brand) ||
       (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean))
 
     let spawnedTerminalId = terminalId
@@ -835,8 +857,13 @@ export function useKickoff() {
           cwd: wt.path,
           model: agent.model,
           effort: effort ?? undefined,
+          brand: agent.brand,
+          agentLabel: agent.label,
           placement: 'worktree-created'
         })
+        const session = chatStore.getChatSessionFor(conversationId)
+        session.agentId = agent.id
+        session.brand = agent.brand
         chatStore.recordPlacement(conversationId, {
           cwd: wt.path,
           reason: 'worktree-created',
@@ -1093,5 +1120,5 @@ export function useKickoff() {
     }
   }
 
-  return { kickoff, kickoffCard, refineWorkstreamInChat, resolvePlacement }
+  return { kickoff, kickoffCard, refineWorkstreamInChat, resolvePlacement, knownPlacement }
 }

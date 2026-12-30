@@ -288,7 +288,7 @@ describe('the subscription gate', () => {
     const res = await run({ tier: { name: 'Google AI Pro', id: 'g1-pro-tier' }, noConfig: true })
     expect(res.success).toBe(false)
     expect(res.error).toMatch(/Google subscription \(Google AI Pro\)/)
-    expect(res.error).toMatch(/terms don't allow delegates on a subscription/)
+    expect(res.error).toMatch(/not the Gemini API key or Vertex sign-in you chose/)
     expect(sent('session/prompt')).toEqual([])
     expect(sent('session/set_config_option')).toEqual([])
     expect(sent('session/new')).toHaveLength(1)
@@ -461,6 +461,25 @@ describe('the write guard', () => {
     expect(res.error).toMatch(/The write was reverted/)
     expect(sent('session/cancel')).toHaveLength(1)
     expect(readFileSync(file, 'utf8')).toBe('original')
+  })
+
+  it('reverts every write a read-only job makes, and names each', async () => {
+    const files = ['one.txt', 'two.txt'].map((name) => join(cwd, name))
+    for (const file of files) writeFileSync(file, 'delegate text')
+    const res = await run({
+      turn: [
+        ...files.flatMap((file) => [
+          edit(file, 'in_progress'),
+          edit(file, 'completed', { oldText: 'original', newText: 'delegate text' })
+        ]),
+        cancelled
+      ],
+      stopReason: 'cancelled'
+    })
+    for (const file of files) {
+      expect(readFileSync(file, 'utf8')).toBe('original')
+      expect(res.error).toContain(file)
+    }
   })
 
   it('lets a writable job write inside the project and reports the file', async () => {

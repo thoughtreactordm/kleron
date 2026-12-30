@@ -321,6 +321,21 @@ describe('IPC handler failures', () => {
     )
   })
 
+  it('keeps handler failures for bug reports when the disk log is off', async () => {
+    isPackagedMock = true
+    settingsMock = { mode: 'auto', consoleTee: true }
+    const { getDiagnosticsLog } = await installFresh()
+    const { ipcMain } = await import('electron')
+    ipcMain.handle('test:reject', async () => {
+      throw new Error('disk full')
+    })
+    await expect(registeredHandlers.get('test:reject')!({}, '/repo')).rejects.toThrow('disk full')
+
+    const diag = getDiagnosticsLog()
+    expect(diag.writable).toBe(false)
+    expect(failures(diag).map((l) => l.msg)).toEqual(['test:reject: disk full'])
+  })
+
   it('records { ok: false, error } results as warnings and leaves { ok: false, reason } quiet', async () => {
     settingsMock = { mode: 'on', consoleTee: false }
     const { getDiagnosticsLog } = await installFresh()

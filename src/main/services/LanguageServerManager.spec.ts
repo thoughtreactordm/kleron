@@ -4,7 +4,7 @@ import net from 'net'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   LspDiagnosticsPayload,
   LspReleasedPayload,
@@ -423,11 +423,7 @@ describe('crash recovery', () => {
     expect(restarting.message).toContain('exited')
 
     // `restartDelay(1)` is 500ms; the fresh session then re-`didOpen`s.
-    const revived = await awaitStatus(
-      manager,
-      (status) => status.state === 'running' && status.restarts === 0,
-      15_000
-    )
+    const revived = await awaitStatus(manager, (status) => status.state === 'running', 15_000)
     expect(revived.capabilities?.hover).toBe(true)
 
     const entries = await trace(manager)
@@ -436,6 +432,112 @@ describe('crash recovery', () => {
     // The *latest* text is replayed, not the text the file was opened with.
     expect(opens[0].params.textDocument).toMatchObject({ version: 2, text: 'alpha gamma\n' })
   }, 20_000)
+
+  it('starts one server when an edit beats the restart delay', async () => {
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(manager)
+
+    const session = manager.sessionFor(filePath, 'stub-lang')!
+    statuses.length = 0
+    await expect(session.request('kleron/crash', {}, 3000)).rejects.toThrow()
+    await awaitStatus(manager, (status) => status.state === 'restarting')
+
+    manager.notify({ kind: 'didChange', document: document('alpha gamma\n', 2) })
+    await running(manager)
+
+    // Past `restartDelay(1)`, when the pending restart would have fired.
+    await new Promise((r) => setTimeout(r, 700))
+    expect(statuses.filter((status) => status.state === 'starting')).toHaveLength(1)
+  }, 15_000)
+
+  it('gives up on a server that initializes and then crashes on the replayed file', async () => {
+    manager.shutdownAll()
+    manager = build(['--crash-on-open'])
+    let version = 1
+    manager.onStatus((status) => {
+      if (status.state !== 'restarting') return
+      setTimeout(() => {
+        manager.notify({ kind: 'didChange', document: document('alpha\n', ++version) })
+      })
+    })
+    manager.notify({ kind: 'didOpen', document: document('alpha\n', version) })
+
+    await awaitStatus(manager, (status) => status.state === 'failed')
+    expect(statuses.filter((status) => status.state === 'running')).toHaveLength(6)
+  }, 20_000)
+
+  it('counts restarts afresh after a crash that follows a long run', async () => {
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    const crash = async (): Promise<LspServerStatus> => {
+      await running(manager)
+      const session = manager.sessionFor(filePath, 'stub-lang')!
+      statuses.length = 0
+      await expect(session.request('kleron/crash', {}, 3000)).rejects.toThrow()
+      return awaitStatus(manager, (status) => status.state === 'restarting')
+    }
+    await crash()
+    expect((await crash()).restarts).toBe(2)
+
+    await running(manager)
+    const later = Date.now() + 60_000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    try {
+      expect((await crash()).restarts).toBe(1)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  }, 20_000)
+
+  it('closes a server that refuses to initialize, and gives up after the restart budget', async () => {
+    manager.shutdownAll()
+    manager = build(['--fail-init'])
+    let version = 1
+    // An edit skips the backoff, so the budget is spent at once.
+    manager.onStatus((status) => {
+      if (status.state !== 'restarting') return
+      setTimeout(() => {
+        manager.notify({ kind: 'didChange', document: document('alpha\n', ++version) })
+      })
+    })
+    manager.notify({ kind: 'didOpen', document: document('alpha\n', version) })
+    await awaitStatus(manager, (status) => status.state === 'failed')
+
+    const refused = statuses.map((status) => /init refused by (\d+)/.exec(status.message ?? ''))
+    const pids = refused.flatMap((match) => (match ? [Number(match[1])] : []))
+    expect(pids).toHaveLength(6)
+    const alive = (pid: number): boolean => {
+      try {
+        return process.kill(pid, 0)
+      } catch {
+        return false // ESRCH: it exited.
+      }
+    }
+    await vi.waitFor(() => expect(pids.filter(alive)).toEqual([]), 5000)
+
+    statuses.length = 0
+    manager.notify({ kind: 'didChange', document: document('alpha\n', ++version) })
+    expect(statuses).toEqual([])
+
+    // Reopening the file is the way to try again.
+    const { uri, languageId } = document('', 1)
+    manager.notify({ kind: 'didClose', uri, filePath, languageId })
+    manager.notify({ kind: 'didOpen', document: document('alpha\n', ++version) })
+    expect(statuses.map((status) => status.state)).toEqual(['stopped', 'starting'])
+  }, 20_000)
+
+  it('drops a crashed server when its last file closes before the restart', async () => {
+    const doc = document('alpha beta\n', 1)
+    manager.notify({ kind: 'didOpen', document: doc })
+    await running(manager)
+    const session = manager.sessionFor(filePath, 'stub-lang')!
+    statuses.length = 0
+    await expect(session.request('kleron/crash', {}, 3000)).rejects.toThrow()
+    await awaitStatus(manager, (status) => status.state === 'restarting')
+
+    manager.notify({ kind: 'didClose', uri: doc.uri, filePath, languageId: 'stub-lang' })
+    expect(statuses.at(-1)?.state).toBe('stopped')
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
+  }, 15_000)
 
   it('stays down when the crashed server had nothing open', async () => {
     const doc = document('alpha beta\n', 1)

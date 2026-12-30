@@ -50,7 +50,6 @@ export function paletteHex(name: string, step: RampStep | number): string {
 export interface ThemeHex {
   /** A single-colour token (`surface.base`, `accent.primary`, …). */
   token(id: string): string
-  tokenAlpha(id: string, alpha: number): string
   /** A step of one of the theme's own ramps. */
   step(role: ColorRoleId, step: RampStep | number): string
   stepAlpha(role: ColorRoleId, step: RampStep | number, alpha: number): string
@@ -71,7 +70,6 @@ export function themeHex(tokens: ResolvedTokens): ThemeHex {
 
   return {
     token: read,
-    tokenAlpha: (id, alpha) => withAlpha(read(id), alpha),
     step: (role, step) => read(stepId(role, step)),
     stepAlpha: (role, step, alpha) => withAlpha(read(stepId(role, step)), alpha)
   }

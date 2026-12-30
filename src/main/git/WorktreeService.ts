@@ -249,8 +249,8 @@ const FULL_STATUS = ['status', '--porcelain', '--untracked-files=all']
 
 /**
  * Stages everything except worktrees inside this one, which git records as submodules with no URL.
- * They are dropped from the index, so one that an agent staged or committed goes too. Excluding
- * them from `git add` instead would fail whenever git ignores their folder.
+ * They are dropped from the index, even if an agent committed one, because excluding them from
+ * `git add` fails whenever git ignores their folder.
  */
 export async function stageAll(wtPath: string, env?: Record<string, string>): Promise<void> {
   await gitOk(wtPath, ['add', '-A'], env)
@@ -260,17 +260,84 @@ export async function stageAll(wtPath: string, env?: Record<string, string>): Pr
   await gitOk(wtPath, ['update-index', '--force-remove', '--', ...paths], env)
 }
 
+async function refExists(cwd: string, ref: string): Promise<boolean> {
+  return (await runGit(cwd, ['rev-parse', '--verify', '--quiet', ref])).code === 0
+}
+
+/** Not `git status` or `git diff`: both can rewrite the index. */
+async function unmergedPaths(cwd: string): Promise<string[]> {
+  const entries = splitZ(await gitOk(cwd, ['ls-files', '--unmerged', '-z']))
+  return [...new Set(entries.map((entry) => entry.slice(entry.indexOf('\t') + 1)))]
+}
+
+type Operation = 'rebase' | 'am' | 'merge' | 'cherry-pick' | 'revert' | 'bisect'
+
+/** What git is stopped partway through in this worktree, in the order `git status` checks. */
+async function operationInProgress(wtPath: string): Promise<Operation | undefined> {
+  const names = [
+    'rebase-apply/applying',
+    'rebase-apply',
+    'rebase-merge',
+    'sequencer/todo',
+    'BISECT_LOG'
+  ]
+  const out = await gitOk(wtPath, ['rev-parse', ...names.flatMap((n) => ['--git-path', n])])
+  const [am, rebaseApply, rebaseMerge, todo, bisectLog] = out
+    .trim()
+    .split(/\r?\n/)
+    .map((p) => path.resolve(wtPath, p))
+  if (fs.existsSync(am)) return 'am'
+  if (fs.existsSync(rebaseApply) || fs.existsSync(rebaseMerge)) return 'rebase'
+
+  // Asked as refs, because a reftable repo has no file for them.
+  const heads = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert' }
+  for (const [ref, operation] of Object.entries(heads)) {
+    if (await refExists(wtPath, ref)) return operation as Operation
+  }
+
+  // Committing a conflict by hand clears the ref, but the commits after it are still to come.
+  if (fs.existsSync(todo)) {
+    return /^revert\b/m.test(await readFile(todo, 'utf-8')) ? 'revert' : 'cherry-pick'
+  }
+  return fs.existsSync(bisectLog) ? 'bisect' : undefined
+}
+
+/**
+ * Why the worktree can't be merged or applied yet. While git is stopped partway, HEAD can lack some
+ * of the branch's commits, and staging would take in conflict markers. Only reads.
+ */
+export async function unfinishedWork(
+  wtPath: string
+): Promise<{ error: string; files: string[] } | undefined> {
+  const files = await unmergedPaths(wtPath)
+  const operation = await operationInProgress(wtPath)
+  if (operation === 'bisect') {
+    return {
+      files,
+      error:
+        'The worktree has a bisect in progress, so an older commit can be checked out. End it with "git bisect reset" in the worktree.'
+    }
+  }
+  if (operation) {
+    const name = operation === 'am' ? 'git am' : operation
+    return {
+      files,
+      error: `The worktree has a ${name} in progress. In the worktree, resolve any conflicts and finish it with "git ${operation} --continue", or undo it with "git ${operation} --abort".`
+    }
+  }
+  if (files.length === 0) return undefined
+  return {
+    files,
+    error: `The worktree has unresolved merge conflicts in ${files.join(', ')}. Resolve them and stage the result with "git add".`
+  }
+}
+
 /**
  * Commits whatever the worktree has not committed yet. Throws the reason when git or a hook refuses,
  * with the worktree's staged and unstaged changes put back as they were.
  */
-async function commitLeftovers(wtPath: string, message: string): Promise<void> {
+export async function commitLeftovers(wtPath: string, message: string): Promise<void> {
   const git = createGit(wtPath)
-  const status = await git.raw(FULL_STATUS)
-  if (/^(?:DD|AU|UD|UA|DU|AA|UU) /m.test(status)) {
-    throw new Error('The worktree has unresolved merge conflicts. Resolve them, then merge again.')
-  }
-
   const before = await checkedOutCommit(wtPath)
   const indexPath = path.resolve(wtPath, (await git.revparse(['--git-path', 'index'])).trim())
   const index = await readFile(indexPath)
@@ -303,6 +370,14 @@ export async function mergeWorktree(
   const git = getGit()
 
   if (worktreePath && fs.existsSync(worktreePath)) {
+    const unfinished = await unfinishedWork(worktreePath)
+    if (unfinished) {
+      return {
+        success: false,
+        merged: false,
+        error: `Nothing was merged. ${unfinished.error} Then try again.`
+      }
+    }
     try {
       await commitLeftovers(worktreePath, commitMessage)
     } catch (err) {
@@ -325,37 +400,40 @@ export async function mergeWorktree(
     }
   }
 
-  try {
-    await git.merge([ref])
-    if (await isAncestor(git, tip, 'HEAD')) return { success: true, merged: true, tip }
-    // A silent hook, a localized conflict or `mergeoptions = --no-commit` ends here without a throw.
-    await abortMerge(git)
+  // `runGit`, because `createGit` turns off `core.autocrlf`: a CRLF file whose cached stat is stale
+  // would count as a local change, and git would refuse to merge over it.
+  const checkout = (await git.revparse(['--show-toplevel'])).trim()
+  const alreadyMerging = await refExists(checkout, 'MERGE_HEAD')
+  const run = await runGit(checkout, ['merge', '--no-edit', ref])
+  if (await isAncestor(git, tip, 'HEAD')) return { success: true, merged: true, tip }
+
+  // Undo only what this merge started, never one the user has in progress.
+  const started = !alreadyMerging && (await refExists(checkout, 'MERGE_HEAD'))
+  if (!started && run.code !== 0) {
+    return { success: false, merged: false, error: run.stderr.trim() || run.stdout.trim() }
+  }
+  const conflict = started && (await unmergedPaths(checkout)).length > 0
+  if (started) await abortMerge(checkout)
+  if (conflict) {
     return {
       success: false,
       merged: false,
-      error: 'Git did not finish the merge. The work is still in the worktree.'
+      conflict: true,
+      error: 'Merge conflicts detected \u2014 resolve manually in the terminal, then merge again.'
     }
-  } catch (err: unknown) {
-    const message = errorMessage(err)
-    const isConflict = /CONFLICTS|Automatic merge failed|merge conflict/i.test(message)
-
-    if (isConflict) {
-      await abortMerge(git)
-      return {
-        success: false,
-        merged: false,
-        conflict: true,
-        error: 'Merge conflicts detected \u2014 resolve manually in the terminal, then merge again.'
-      }
-    }
-
-    return { success: false, merged: false, error: message }
+  }
+  // A hook that refuses the merge, or `mergeoptions = --no-commit`.
+  const reason = run.stderr.trim()
+  return {
+    success: false,
+    merged: false,
+    error: `Git did not finish the merge${started ? ', so it was undone' : ''}. The work is still in the worktree.${reason && ` Git said: ${reason}`}`
   }
 }
 
-async function abortMerge(git: SimpleGit): Promise<void> {
+async function abortMerge(checkout: string): Promise<void> {
   try {
-    await git.merge(['--abort'])
+    await gitOk(checkout, ['merge', '--abort'])
   } catch (err) {
     worktreeDrop('WorktreeService.ts:merge', err)
   }
@@ -429,9 +507,11 @@ export async function removeWorktree(
   if (nested) throw new Error(nested)
   await opts.beforeRemove?.()
 
+  let failure: unknown
   try {
     await git.raw(['worktree', 'remove', '--force', wtPath])
   } catch (err) {
+    failure = err
     recordDiagnostic({
       level: 'error',
       tag: 'worktree',
@@ -441,6 +521,9 @@ export async function removeWorktree(
   }
 
   await deleteOwnedBranch(git, wtPath, branchName)
+  if (failure && fs.existsSync(wtPath)) {
+    throw new Error(`Its folder is still at ${wtPath}. ${errorMessage(failure).trim()}`)
+  }
 }
 
 /** With `landed`, a branch holding commits outside that commit is kept too. */
@@ -536,28 +619,17 @@ async function whyKept(
 export async function getWorktreeDiff(
   branchName: string,
   worktreePath?: string
-): Promise<{ files: string[]; patches: Record<string, string> }> {
+): Promise<{ files: string[] }> {
   if (worktreePath && fs.existsSync(worktreePath)) {
     const checkout = await owningCheckout(worktreePath)
     const changes = await fileChanges({ wt: { path: worktreePath }, checkout })
-    return {
-      files: changes.map((f) => f.path),
-      patches: Object.fromEntries(changes.map((f) => [f.path, f.patch]))
-    }
+    return { files: changes.map((f) => f.path) }
   }
 
   const git = getGit()
   const range = `HEAD...${branchName}`
   const files = (await git.raw(['diff', '--name-only', range])).trim().split('\n').filter(Boolean)
-  const patches: Record<string, string> = {}
-  for (const file of files) {
-    try {
-      patches[file] = await git.raw(['diff', range, '--', file])
-    } catch {
-      patches[file] = ''
-    }
-  }
-  return { files, patches }
+  return { files }
 }
 
 interface GitRun {
@@ -663,16 +735,21 @@ async function appliedFiles(
 }
 
 /**
- * Refuses, touching nothing, if the checkout has uncommitted changes to a path the worktree
- * changes, or if the merge would conflict.
- * The worktree and branch are removed only after the merge result is applied to the checkout, and
- * stay (`kept`) if work arrived in the meantime.
+ * Refuses, leaving the checkout alone, if git is stopped partway in the worktree, if a path it
+ * changes has uncommitted changes in the checkout, or if the merge would conflict. The worktree and
+ * branch go only once the result is applied, and stay (`kept`) if work arrived in the meantime.
  */
 export async function applyWorktreeToIndex(
   worktreeId: string,
   opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
 ): Promise<WorktreeApplyResult> {
   const { wt, checkout } = await resolveWorktree(worktreeId, opts.folderPath)
+
+  const unfinished = await unfinishedWork(wt.path)
+  if (unfinished) {
+    const { files, error } = unfinished
+    return { ok: false, reason: 'unfinished', files, error: `${error} Then try again.` }
+  }
 
   await stageAll(wt.path)
   if ((await gitOk(wt.path, ['diff', '--cached', '--name-only'])).trim()) {

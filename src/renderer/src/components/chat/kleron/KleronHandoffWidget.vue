@@ -13,6 +13,7 @@
       :disabled="!badge.tooltip"
     >
       <UBadge
+        :key="String(badge.spin)"
         :label="badge.label"
         :color="badge.color"
         :icon="badge.familiar ? undefined : badge.icon"

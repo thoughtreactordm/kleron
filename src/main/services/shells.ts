@@ -18,10 +18,7 @@ import {
 } from '../platform'
 
 interface ShellCandidate {
-  id: ResolvedTerminalShellId
-  label: string
   paths: string[]
-  dialect: TerminalShellDialect
 }
 
 export interface ShellSpawnConfig {
@@ -31,8 +28,6 @@ export interface ShellSpawnConfig {
 
 const WINDOWS_CANDIDATES: ShellCandidate[] = [
   {
-    id: 'pwsh',
-    label: 'PowerShell 7',
     paths: [
       'pwsh.exe',
       'pwsh',
@@ -45,12 +40,9 @@ const WINDOWS_CANDIDATES: ShellCandidate[] = [
       ...(process.env.LOCALAPPDATA
         ? [path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'pwsh.exe')]
         : [])
-    ],
-    dialect: 'powershell'
+    ]
   },
   {
-    id: 'powershell',
-    label: 'Windows PowerShell',
     paths: [
       'powershell.exe',
       'powershell',
@@ -65,12 +57,9 @@ const WINDOWS_CANDIDATES: ShellCandidate[] = [
             )
           ]
         : ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'])
-    ],
-    dialect: 'powershell'
+    ]
   },
   {
-    id: 'bash',
-    label: 'Git Bash',
     paths: [
       ...(process.env.ProgramFiles
         ? [path.join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe')]
@@ -82,42 +71,29 @@ const WINDOWS_CANDIDATES: ShellCandidate[] = [
         ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'bin', 'bash.exe')]
         : []),
       'bash.exe'
-    ],
-    dialect: 'posix'
+    ]
   }
 ]
 
 const POSIX_CANDIDATES: ShellCandidate[] = [
   {
-    id: 'zsh',
-    label: 'Zsh',
-    paths: ['/bin/zsh', '/usr/bin/zsh', '/usr/local/bin/zsh', '/opt/homebrew/bin/zsh'],
-    dialect: 'posix'
+    paths: ['/bin/zsh', '/usr/bin/zsh', '/usr/local/bin/zsh', '/opt/homebrew/bin/zsh']
   },
   {
-    id: 'bash',
-    label: 'Bash',
-    paths: ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash', '/opt/homebrew/bin/bash'],
-    dialect: 'posix'
+    paths: ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash', '/opt/homebrew/bin/bash']
   },
   {
-    id: 'fish',
-    label: 'Fish',
-    paths: ['/usr/local/bin/fish', '/opt/homebrew/bin/fish', '/bin/fish', '/usr/bin/fish'],
-    dialect: 'fish'
+    paths: ['/usr/local/bin/fish', '/opt/homebrew/bin/fish', '/bin/fish', '/usr/bin/fish']
   },
-  { id: 'sh', label: 'sh', paths: ['/bin/sh', '/usr/bin/sh'], dialect: 'posix' },
+  { paths: ['/bin/sh', '/usr/bin/sh'] },
   {
-    id: 'pwsh',
-    label: 'PowerShell 7',
     paths: [
       '/usr/local/bin/pwsh',
       '/opt/homebrew/bin/pwsh',
       '/usr/bin/pwsh',
       '/opt/microsoft/powershell/7/pwsh',
       '/snap/bin/pwsh'
-    ],
-    dialect: 'powershell'
+    ]
   }
 ]
 

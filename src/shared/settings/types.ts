@@ -26,38 +26,6 @@ import type { HandoffModeSetting } from '../chatHandoff'
 
 export type { HandoffModeSetting }
 
-/** Tailwind 4.2 color names available for the primary/secondary accent. */
-export type TailwindColor =
-  | 'red'
-  | 'orange'
-  | 'amber'
-  | 'yellow'
-  | 'lime'
-  | 'green'
-  | 'emerald'
-  | 'teal'
-  | 'cyan'
-  | 'sky'
-  | 'blue'
-  | 'indigo'
-  | 'violet'
-  | 'purple'
-  | 'fuchsia'
-  | 'pink'
-  | 'rose'
-  | 'slate'
-  | 'gray'
-  | 'zinc'
-  | 'neutral'
-  | 'stone'
-  | 'mist'
-  | 'mauve'
-  | 'taupe'
-  | 'olive'
-
-/** Tailwind 4.2 color names available for the neutral base. */
-export type TailwindNeutral = TailwindColor
-
 /** Light, dark, or follow the operating system. Dim and OLED refine dark only. */
 export type ColorModePreference = 'system' | 'light' | 'dark'
 
@@ -323,6 +291,8 @@ export interface SettingsSchema {
   'browser.insightsDefaultDock': 'bottom' | 'right'
   /** Max live Browser tabs kept warm in memory before hibernating inactive tabs */
   'browser.maxWarmTabs': number
+  /** Bypass the HTTP cache in Browser tabs via CDP Network.setCacheDisabled */
+  'browser.disableCache': boolean
   /** Capture rate (Hz) for Browser micro-recordings (10 or 15 fps) */
   'browser.microRecordingFps': 10 | 15
   /** Maximum capture length (seconds) for Browser micro-recordings (3–15) */
@@ -456,6 +426,8 @@ export interface SettingsSchema {
   'chat.density': ChatDensity
   /** Send queued messages automatically when a turn finishes (off = hold them until pushed) */
   'chat.queue.autoSend': boolean
+  'chat.autoContinue.enabled': boolean
+  'chat.retry.keepAnswers': boolean
   /** Open subagent cards in the transcript expanded (prompt, activity, result) instead of collapsed */
   'chat.subagents.expandByDefault': boolean
   /** Auto-expansion mode for tool-call cards (active-only = expand while running, collapse on result) */
@@ -480,6 +452,7 @@ export interface SettingsSchema {
   'chat.showGroupIconOnTabs': boolean
   /** Offer "Spin off side chat" on replies, tool results, errors and code blocks. */
   'chat.showSpinOffActions': boolean
+  'chat.showRewindAction': boolean
   /** Offer FAFO (run in the checkout). Off forces every chat into a worktree. */
   'chat.allowFafo': boolean
   /** Show the composer effort picker. Hidden means chats send `chat.effortCeiling`. */
@@ -937,7 +910,7 @@ export interface SettingsSchema {
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
   'familiar.startAtLogin': boolean
-  /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
+  /** Hold off idle sleep while a chat turn or delegate runs (off on battery) */
   'familiar.keepAwake': boolean
   /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
   'familiar.connector.enabled': boolean

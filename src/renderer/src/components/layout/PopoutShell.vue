@@ -88,6 +88,7 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
+import { useDialogTrace } from '@renderer/composables/useDialogTrace'
 import { useCatalogSync } from '@renderer/composables/useCatalogModels'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import CommandPalette from '../CommandPalette.vue'
@@ -175,6 +176,7 @@ onMounted(async () => {
   await settingsStore.hydrate()
   unsubSettings = initSettingsListener()
   useThemeSync()
+  useDialogTrace()
 
   // Init stdout parser for terminal data buffering and agent event routing
   initStdoutParser()

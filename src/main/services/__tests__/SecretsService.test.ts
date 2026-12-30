@@ -89,6 +89,22 @@ describe('SecretsService', () => {
     expect(() => secrets.get('openrouter.apiKey')).toThrow(/before init/)
   })
 
+  it('records reads before init() once per key', () => {
+    const secrets = new SecretsService({
+      crypto: mockCrypto(true),
+      settings: memorySettings(),
+      strict: false
+    })
+    diag.records.length = 0
+    for (let i = 0; i < 3; i++) secrets.get('openrouter.apiKey')
+    secrets.get('typesafe.apiKey')
+    const early = diag.records.filter((r) => r.tag === 'secrets:read-before-init')
+    expect(early.map((r) => r.data)).toEqual([
+      { key: 'openrouter.apiKey' },
+      { key: 'typesafe.apiKey' }
+    ])
+  })
+
   it('picks up a hand-edited ciphertext on refresh(), never serving the stale key', async () => {
     const settings = memorySettings({ 'typesafe.apiKey': encrypted('old-key') })
     const secrets = await service(settings)

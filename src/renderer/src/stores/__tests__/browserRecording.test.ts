@@ -163,7 +163,7 @@ describe('useBrowserRecordingStore structured-clone IPC safety', () => {
       expect(startMicroRecordingMock).toHaveBeenCalledTimes(1)
     })
     expect(notifyErrorMock).not.toHaveBeenCalled()
-    expect(store.phaseFor('space-a')).toBe('recording')
+    expect(store.stateFor('space-a').phase).toBe('recording')
 
     const clip: MicroRecordingClip = {
       recordingId: 'rec-region-1234',
@@ -187,7 +187,7 @@ describe('useBrowserRecordingStore structured-clone IPC safety', () => {
       correlatedEvents: []
     }
     onStoppedCb!({ sessionId: 'sess-1', reason: 'manual', clip })
-    expect(store.phaseFor('space-a')).toBe('scrubbing')
+    expect(store.stateFor('space-a').phase).toBe('scrubbing')
 
     const committed = await store.commitPendingClip(
       {

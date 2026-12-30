@@ -136,7 +136,8 @@ export class StdioTransport implements LspTransport {
       transportDrop('transport.ts:kill', err)
     }
     const force = setTimeout(() => {
-      if (!proc.killed) proc.kill('SIGKILL')
+      // `proc.killed` only means a signal was sent, not that the server is gone.
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
     }, this.forceKillMs)
     force.unref?.()
   }

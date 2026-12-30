@@ -33,7 +33,6 @@ it('replaces cumulative snapshots across tool turns, resume and compaction', () 
   expect(second).toMatchObject({
     turnInputTokens: 980332,
     turnOutputTokens: 4485,
-    turnCacheReadTokens: 960512,
     inputTokens: 4160599,
     outputTokens: 27673,
     contextUsedTokens: 127622

@@ -16,7 +16,9 @@ import {
   type WidgetInstallSource,
   type WidgetManifest
 } from '../../../shared/widgets'
+import { serializeError } from '../../../shared/diagnostics'
 import { validateWidgetManifest } from '../../../shared/widgetPolicy'
+import { recordDiagnostic } from '../../diagnostics/record'
 import { confineRealPath } from './pathConfine'
 
 export const MAX_INSTALL_FILES = 2_000
@@ -740,7 +742,6 @@ function atomicSwapPreservingData(
       }
       fs.renameSync(oldData, newData)
     }
-    fs.rmSync(backupDir, { recursive: true, force: true })
   } catch (err) {
     // Roll back to the backup so an existing widget is never lost.
     try {
@@ -754,5 +755,16 @@ function atomicSwapPreservingData(
       // best-effort rollback; original error still propagates
     }
     throw err
+  }
+  // Outside the rollback: data/ now lives only in targetDir, which the rollback deletes.
+  try {
+    fs.rmSync(backupDir, { recursive: true, force: true })
+  } catch (err) {
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'widgets',
+      msg: 'could not remove the replaced widget version',
+      data: { widgetId: id, error: serializeError(err) }
+    })
   }
 }

@@ -64,7 +64,7 @@
             variant="soft"
             color="primary"
             aria-label="Replace all"
-            :disabled="replaceBusy || !findQuery || findGroups.length === 0"
+            :disabled="!canReplaceAll"
             :loading="replaceBusy"
             @click="openReplaceAllPreview"
           />
@@ -323,6 +323,7 @@ import { useDebounceFn } from '@vueuse/core'
 import {
   clearFind,
   clearReplaceSnapshot,
+  currentReplaceOptions,
   findCaseSensitive,
   findError,
   findExclude,
@@ -430,14 +431,18 @@ function openMatch(absPath: string, match: SearchMatch, preview: boolean): void 
   void openFile(absPath, { preview, reveal: { line: match.line, column: match.column } })
 }
 function diffSegments(match: SearchMatch): DiffPreviewSegment[] {
-  return buildLineDiffPreview(match.preview, match.ranges, replaceText.value, {
-    query: findQuery.value,
-    isRegex: findIsRegex.value,
-    caseSensitive: findCaseSensitive.value,
-    wholeWord: findWholeWord.value
-  })
+  return buildLineDiffPreview(
+    match.preview,
+    match.ranges,
+    replaceText.value,
+    currentReplaceOptions()
+  )
 }
+const canReplaceAll = computed(
+  () => !replaceBusy.value && !!findQuery.value && findGroups.value.length > 0
+)
 function openReplaceAllPreview(): void {
+  if (!canReplaceAll.value) return
   confirmAllOpen.value = true
 }
 async function confirmReplaceAll(): Promise<void> {

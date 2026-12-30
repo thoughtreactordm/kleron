@@ -4,6 +4,7 @@
  * Electron-free.
  */
 import type { StreamEventType } from '../../../shared/streamEvents'
+import { formatShellSummary } from '../../../shared/chat/shellCommand'
 import { widgetIdFromMcpServerName, widgetMcpAttribution } from '../../../shared/widgets'
 
 export const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -28,8 +29,9 @@ export function formatToolMessage(
     return `${name}: ${filePath || 'file'}`
   }
   if (SHELL_CMD_TOOLS.has(name)) {
-    const cmd = (input?.command ?? '') as string
-    return `Shell: ${clipText(cmd, 80)}`
+    const cmd = str(input?.command)
+    const desc = cleanSummary || str(input?.description)
+    return formatShellSummary(cmd, desc, 80)
   }
   if (name.startsWith(KLERON_TOOL_PREFIX)) {
     return formatKleronTool(name, input)
@@ -211,9 +213,6 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   space_result: () => 'Space result',
   squad_ask: (i) => (str(i.kind) ? `Squad ask (${str(i.kind)})` : 'Squad ask'),
   squad_file_card: (i) => `File squad card: ${str(i.title) || 'untitled'}`,
-  squad_remember: (i) =>
-    `Remember: ${clipText(str(i.title) || str(i.topic) || str(i.note), 50) || 'note'}`,
-  squad_recall: (i) => (str(i.query) ? `Recall: ${clipText(str(i.query), 40)}` : 'Recall'),
   squad_start_job: () => 'Start squad job',
   squad_message: (i) =>
     str(i.text) ? `Squad message: ${clipText(str(i.text), 50)}` : 'Squad message',

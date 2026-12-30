@@ -1,14 +1,26 @@
 <template>
-  <div>
-    <div class="chat-card-section">
-      <div class="chat-card-section-label">
+  <div
+    class="min-w-0"
+    :class="
+      surface === 'modal'
+        ? 'flex flex-col gap-6'
+        : surface === 'drawer'
+          ? 'flex flex-col gap-4'
+          : ''
+    "
+  >
+    <div :class="sectionClass">
+      <div :class="labelRowClass">
         <span
-          class="chat-card-section-icon"
+          :class="labelIconWrapClass"
           aria-hidden="true"
         >
-          <UIcon name="i-tabler-message" />
+          <UIcon
+            name="i-tabler-message"
+            :class="isSpacious ? 'size-3.5' : undefined"
+          />
         </span>
-        <span class="chat-card-section-text">Prompt</span>
+        <span :class="labelTextClass">Prompt</span>
         <IconButton
           v-if="prompt"
           :label="isCopied ? 'Copied!' : 'Copy prompt'"
@@ -21,7 +33,17 @@
         />
       </div>
       <template v-if="prompt">
+        <div
+          v-if="isSpacious"
+          class="rounded-lg border border-muted bg-elevated/50 px-3.5 py-2.5"
+        >
+          <pre
+            class="m-0 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted"
+            :class="promptExpanded || !promptIsLong ? 'max-h-72' : 'max-h-36'"
+            >{{ prompt }}</pre>
+        </div>
         <pre
+          v-else
           class="chat-card-pre"
           :class="{ 'chat-card-pre--expanded': promptExpanded || !promptIsLong }"
           >{{ prompt }}</pre>
@@ -31,7 +53,7 @@
           size="xs"
           variant="link"
           color="neutral"
-          class="mt-1 px-0"
+          class="mt-1.5 px-0"
           @click="promptExpanded = !promptExpanded"
         />
       </template>
@@ -46,24 +68,33 @@
     <!-- Activity (steps), reusing the same tool-card / reasoning rendering as the main round. -->
     <div
       v-if="stepItems.length"
-      class="chat-card-section flex flex-col gap-1.5"
+      :class="[
+        sectionClass,
+        isSpacious ? 'flex flex-col gap-2.5 border-t border-muted pt-5' : 'flex flex-col gap-1.5'
+      ]"
     >
-      <div class="chat-card-section-label">
+      <div :class="labelRowClass">
         <span
-          class="chat-card-section-icon"
+          :class="labelIconWrapClass"
           aria-hidden="true"
         >
-          <UIcon name="i-tabler-activity" />
+          <UIcon
+            name="i-tabler-activity"
+            :class="isSpacious ? 'size-3.5' : undefined"
+          />
         </span>
-        <span class="chat-card-section-text">Activity</span>
+        <span :class="labelTextClass">Activity</span>
       </div>
       <template
         v-for="item in visibleStepItems"
         :key="item.key"
       >
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on copy buttons and file refs in rendered markdown -->
         <div
           v-if="item.kind === 'text'"
-          class="chat-markdown text-sm"
+          class="chat-markdown min-w-0"
+          :class="{ 'chat-markdown-compact': !isSpacious }"
+          @click="onMarkdownClick"
           v-html="item.html"
         />
         <RoundGroupView
@@ -84,31 +115,40 @@
     <template v-if="!props.hideResult">
       <div
         v-if="result"
-        class="chat-card-section"
+        :class="[sectionClass, isSpacious && 'border-t border-muted pt-5']"
       >
-        <div class="chat-card-section-label">
+        <div :class="labelRowClass">
           <span
-            class="chat-card-section-icon"
+            :class="labelIconWrapClass"
             aria-hidden="true"
           >
-            <UIcon name="i-tabler-circle-check" />
+            <UIcon
+              name="i-tabler-circle-check"
+              :class="isSpacious ? 'size-3.5' : undefined"
+            />
           </span>
-          <span class="chat-card-section-text">Result</span>
+          <span :class="labelTextClass">Result</span>
         </div>
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on copy buttons and file refs in rendered markdown -->
         <div
-          class="chat-markdown text-sm"
+          class="chat-markdown min-w-0"
+          :class="{ 'chat-markdown-compact': !isSpacious }"
+          @click="onMarkdownClick"
           v-html="resultHtml"
         />
       </div>
       <div
         v-else-if="status === 'failed'"
-        class="chat-card-section chat-card-section--error"
+        :class="[
+          sectionClass,
+          isSpacious ? 'border-t border-muted pt-4' : 'chat-card-section--error'
+        ]"
       >
         <p class="text-xs text-error">Failed — no result returned.</p>
       </div>
       <div
         v-else-if="status === 'abandoned'"
-        class="chat-card-section"
+        :class="[sectionClass, isSpacious && 'border-t border-muted pt-4']"
       >
         <p class="text-xs italic text-muted">
           {{
@@ -120,7 +160,7 @@
       </div>
       <div
         v-else-if="status === 'untracked'"
-        class="chat-card-section"
+        :class="[sectionClass, isSpacious && 'border-t border-muted pt-4']"
       >
         <p class="text-xs italic text-muted">
           Not tracked in this session (e.g. after a reload) — showing the recorded prompt only.
@@ -135,6 +175,10 @@ import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { copyToClipboard } from '@renderer/utils/clipboard'
+import { notifyError } from '@renderer/utils/notifyError'
+import { openExternal } from '@renderer/utils/openExternal'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import RoundGroupView from './RoundGroupView.vue'
 import KleronListFooter from './kleron/KleronListFooter.vue'
 import {
@@ -145,16 +189,95 @@ import { LOST_DELEGATE_TEXT, type SubagentStatus } from '@renderer/composables/u
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
 /**
- * A subagent's prompt, activity and result — the body of both ChatSubagentCard
- * and SubagentModal. `fallbackPrompt` is the prompt parsed from the persisted
- * tool-use input, shown when there is no tracked task.
+ * A subagent's prompt, activity and result — the body of ChatSubagentCard,
+ * ChatSubagentDrawer and SubagentModal. `fallbackPrompt` is the prompt parsed
+ * from the persisted tool-use input, shown when there is no tracked task.
  */
-const props = defineProps<{
-  task?: BackgroundTask
-  steps?: SubagentStep[]
-  fallbackPrompt?: string
-  hideResult?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    task?: BackgroundTask
+    steps?: SubagentStep[]
+    fallbackPrompt?: string
+    hideResult?: boolean
+    /** `'card'` keeps compact inline-card padding; `'drawer'` and `'modal'` use chat spacing. */
+    surface?: 'card' | 'drawer' | 'modal'
+  }>(),
+  {
+    surface: 'card'
+  }
+)
+
+const isSpacious = computed(() => props.surface === 'modal' || props.surface === 'drawer')
+const sectionClass = computed(() => (isSpacious.value ? 'min-w-0' : 'chat-card-section min-w-0'))
+const labelRowClass = computed(() =>
+  isSpacious.value ? 'mb-2.5 flex items-center gap-1.5 text-muted' : 'chat-card-section-label'
+)
+const labelIconWrapClass = computed(() =>
+  isSpacious.value ? 'inline-flex shrink-0 items-center' : 'chat-card-section-icon'
+)
+const labelTextClass = computed(() =>
+  isSpacious.value ? 'type-section-label' : 'chat-card-section-text'
+)
+
+const { openChatFile } = useFileOpen()
+
+function reportCopyFailed(): void {
+  notifyError({
+    title: "Couldn't copy to the clipboard",
+    description: 'The clipboard refused the write. Select the text and copy it by hand.'
+  })
+}
+
+/** Handle copy buttons, file-ref pills, and external links inside rendered markdown. */
+function onMarkdownClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null
+  if (!target) return
+
+  const copyBtn = target.closest<HTMLElement>('.code-copy-btn')
+  if (copyBtn) {
+    event.preventDefault()
+    event.stopPropagation()
+    const pre = copyBtn.closest('.code-block-wrapper')?.querySelector('pre')
+    const codeEl = pre?.querySelector('code') ?? pre
+    if (codeEl) {
+      void copyToClipboard(codeEl.textContent?.trim() ?? '').then((ok) => {
+        if (ok) {
+          copyBtn.classList.add('code-copy-btn--copied')
+          setTimeout(() => copyBtn.classList.remove('code-copy-btn--copied'), 2000)
+        } else {
+          reportCopyFailed()
+        }
+      })
+    }
+    return
+  }
+
+  const refEl = target.closest<HTMLElement>('.chat-file-ref')
+  if (refEl?.dataset.path) {
+    event.preventDefault()
+    event.stopPropagation()
+    const line = refEl.dataset.line ? parseInt(refEl.dataset.line, 10) : undefined
+    void openChatFile(refEl.dataset.path, {
+      ...(line && Number.isFinite(line) ? { line } : {}),
+      roots: chatFileRoots()
+    })
+    return
+  }
+
+  const anchor = target.closest<HTMLAnchorElement>('a[href]')
+  if (anchor) {
+    try {
+      const url = new URL(anchor.href)
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        event.preventDefault()
+        event.stopPropagation()
+        void openExternal(url.toString())
+      }
+    } catch {
+      // malformed link — fall through
+    }
+  }
+}
 
 const status = computed<SubagentStatus>(() => props.task?.status ?? 'untracked')
 const isRunning = computed(() => status.value === 'running')
@@ -178,7 +301,10 @@ let copyTimeout: ReturnType<typeof setTimeout> | null = null
 async function copyPrompt(): Promise<void> {
   if (!prompt.value) return
   const success = await copyToClipboard(prompt.value)
-  if (!success) return
+  if (!success) {
+    reportCopyFailed()
+    return
+  }
   isCopied.value = true
   if (copyTimeout) clearTimeout(copyTimeout)
   copyTimeout = setTimeout(() => {

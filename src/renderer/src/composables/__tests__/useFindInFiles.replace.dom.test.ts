@@ -70,6 +70,25 @@ describe('useFindInFiles.replace', () => {
     expect(lastReplaceSnapshot.value?.entries.length).toBe(1)
   })
 
+  it('replaceAllMatches replaces the listed matches when the query has a trailing space', async () => {
+    files['/repo/clean.ts'] = 'foo; foo bar\n'
+    findQuery.value = 'foo '
+    replaceText.value = 'baz'
+    findGroups.value = [
+      {
+        key: '/repo/clean.ts',
+        rootId: 'r1',
+        rootPath: '/repo',
+        file: 'clean.ts',
+        absPath: '/repo/clean.ts',
+        matches: []
+      }
+    ]
+
+    expect((await replaceAllMatches())?.totalMatches).toBe(2)
+    expect(files['/repo/clean.ts']).toBe('baz; baz bar\n')
+  })
+
   it('replaceSingleMatch updates dirty buffer without writing to disk', async () => {
     findQuery.value = 'foo'
     const tabId = codeStore.openFile('/repo/dirty.ts', 'const foo = 1\n', 'typescript')
@@ -139,5 +158,74 @@ describe('useFindInFiles.replace', () => {
     expect(files['/repo/clean.ts']).toBe('const foo = 1\n')
     expect(codeStore.getTab(tabId)?.content).toBe('const foo = 2\n')
     expect(lastReplaceSnapshot.value).toBeNull()
+  })
+
+  function groupFor(name: string): FindFileGroup {
+    return {
+      key: `/repo/${name}`,
+      rootId: 'r1',
+      rootPath: '/repo',
+      file: name,
+      absPath: `/repo/${name}`,
+      matches: []
+    }
+  }
+
+  it('leaves a file that could not be written out of the undo snapshot', async () => {
+    files['/repo/ok.ts'] = 'const foo = 1\n'
+    files['/repo/readonly.ts'] = 'const foo = 2\n'
+    vi.mocked(window.api.fsWriteFile).mockImplementation(async (path, content) => {
+      if (path === '/repo/readonly.ts') throw new Error('EACCES')
+      files[path] = content
+    })
+    findQuery.value = 'foo'
+    replaceText.value = 'bar'
+    findGroups.value = ['ok.ts', 'readonly.ts'].map(groupFor)
+
+    await replaceAllMatches()
+    expect(lastReplaceSnapshot.value).toMatchObject({ totalMatches: 1, fileCount: 1 })
+
+    const group = groupFor('readonly.ts')
+    const before = lastReplaceSnapshot.value
+    const match = { ...group, line: 1, column: 7, preview: 'const foo = 2', ranges: [] }
+    expect(await replaceSingleMatch(group, match)).toBe(false)
+    expect(lastReplaceSnapshot.value).toBe(before)
+  })
+
+  it('undo skips a file deleted since the replace, and restores the rest', async () => {
+    files['/repo/kept.ts'] = 'const foo = 1\n'
+    files['/repo/deleted.ts'] = 'const foo = 2\n'
+    findQuery.value = 'foo'
+    replaceText.value = 'bar'
+    findGroups.value = ['deleted.ts', 'kept.ts'].map(groupFor)
+    await replaceAllMatches()
+
+    delete files['/repo/deleted.ts']
+    vi.mocked(window.api.fsReadFile).mockImplementation(async (path) => {
+      if (!(path in files)) throw new Error('File not found')
+      return files[path]
+    })
+    await undoLastReplace()
+    expect(files).toEqual({ '/repo/kept.ts': 'const foo = 1\n' })
+  })
+
+  it('undo skips files edited since the replace, and restores the rest', async () => {
+    files['/repo/untouched.ts'] = 'const foo = 1\n'
+    files['/repo/saved.ts'] = 'const foo = 2\n'
+    files['/repo/typing.ts'] = 'const foo = 3\n'
+    findQuery.value = 'foo'
+    replaceText.value = 'bar'
+    const typing = codeStore.openFile('/repo/typing.ts', 'const foo = 3\n', 'typescript')
+    codeStore.markDirty(typing, 'const foo = 4\n')
+    findGroups.value = ['untouched.ts', 'saved.ts', 'typing.ts'].map(groupFor)
+    await replaceAllMatches()
+
+    files['/repo/saved.ts'] = 'const bar = 2\nconst added = true\n'
+    codeStore.markDirty(typing, 'const bar = 4\nconst typed = true\n')
+    await undoLastReplace()
+
+    expect(files['/repo/untouched.ts']).toBe('const foo = 1\n')
+    expect(files['/repo/saved.ts']).toBe('const bar = 2\nconst added = true\n')
+    expect(codeStore.getTab(typing)?.content).toBe('const bar = 4\nconst typed = true\n')
   })
 })

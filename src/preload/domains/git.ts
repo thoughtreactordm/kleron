@@ -1,6 +1,11 @@
 import { invokeIpc, onIpc } from '../ipc'
 import type { GraphScope } from '@shared/gitGraph'
-import type { TaskBindingsChangedPayload, TaskWorktreeBindInput } from '@shared/kanban'
+import type {
+  TaskBindingsChangedPayload,
+  TaskClaimPinnedInput,
+  TaskReleaseChatAssignmentInput,
+  TaskWorktreeBindInput
+} from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
 
 export const gitApi = {
@@ -38,7 +43,6 @@ export const gitApi = {
   gitCreateBranch: (name: string, checkout?: boolean, folderPath?: string) =>
     invokeIpc('git:createBranch', { name, checkout, folderPath }),
   gitCheckoutBranch: (name: string) => invokeIpc('git:checkoutBranch', { name }),
-  gitFileStatuses: () => invokeIpc('git:fileStatuses'),
   gitStatusesForRoots: (roots: string[]) => invokeIpc('git:statusesForRoots', roots),
   gitBranchesForRoots: (roots: string[]) => invokeIpc('git:branchesForRoots', roots),
   gitPanelStatus: () => invokeIpc('git:panelStatus'),
@@ -80,6 +84,9 @@ export const gitApi = {
   taskBindWorktree: (input: TaskWorktreeBindInput) => invokeIpc('task:bindWorktree', input),
   taskUnbindWorktree: (taskId: string) => invokeIpc('task:unbindWorktree', taskId),
   taskListBindings: () => invokeIpc('task:listBindings'),
+  taskClaimPinnedCard: (input: TaskClaimPinnedInput) => invokeIpc('task:claimPinnedCard', input),
+  taskReleaseChatAssignment: (input: TaskReleaseChatAssignmentInput) =>
+    invokeIpc('task:releaseChatAssignment', input),
   onTaskBindingsChanged: (callback: (payload: TaskBindingsChangedPayload) => void): (() => void) =>
     onIpc('task:bindings-changed', callback)
 }

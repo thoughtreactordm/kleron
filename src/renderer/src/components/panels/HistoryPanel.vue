@@ -115,6 +115,7 @@ import { computeLanes, laneCount } from '@renderer/utils/computeLanes'
 import { laneColor } from '@renderer/utils/laneColor'
 import { buildCommitContextCard } from '@renderer/utils/commitContextCard'
 import { copyToClipboard } from '@renderer/utils/clipboard'
+import { notifyError } from '@renderer/utils/notifyError'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import PanelHeader from './_shared/PanelHeader.vue'
@@ -148,6 +149,9 @@ const scope = computed({
 })
 const maxCommits = computed(() => settingsStore.get('git.history.maxCommits') as number)
 
+const repoPath = computed(
+  () => workspaceStore.activeRepoPath ?? appStore.currentProject?.path ?? null
+)
 const commits = shallowRef<RawGraphCommit[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -229,6 +233,8 @@ async function load(): Promise<void> {
     } finally {
       loading.value = false
       inFlight = null
+      // A failed load leaves the loop before its queued pass.
+      if (queued) void load()
     }
   })()
   return inFlight
@@ -284,6 +290,7 @@ function checkout(branch: string): void {
     void runCheckout(branch)
     return
   }
+  const askedIn = repoPath.value
   toast.add({
     title: 'Uncommitted changes',
     description: `Switch to ${branch} anyway? Git keeps changes that do not conflict.`,
@@ -294,7 +301,13 @@ function checkout(branch: string): void {
       {
         label: `Checkout ${branch}`,
         color: 'warning',
-        onClick: () => void runCheckout(branch)
+        onClick: () => {
+          if (repoPath.value === askedIn) return void runCheckout(branch)
+          notifyError({
+            title: `Didn't check out ${branch}`,
+            description: 'Another repo is active now. Switch back to the first one and try again.'
+          })
+        }
       }
     ]
   })
@@ -315,14 +328,11 @@ async function copyHash(hash: string): Promise<void> {
 watch([scope, maxCommits], () => void load())
 
 // Follow the active repo like the Git panel does.
-watch(
-  () => workspaceStore.activeRepoPath ?? appStore.currentProject?.path ?? null,
-  () => {
-    commits.value = []
-    void load()
-    void loadGithubBase()
-  }
-)
+watch(repoPath, () => {
+  commits.value = []
+  void load()
+  void loadGithubBase()
+})
 
 // Status-only churn (edits, staging) cannot change the graph.
 useIpcListener(window.api.onGitChanged, (payload) => {

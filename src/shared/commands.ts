@@ -119,11 +119,6 @@ const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
   'file:open': 'i-tabler-folder-open',
   'file:save': 'i-tabler-download',
   'file:close': 'i-tabler-circle-x',
-  'edit:undo': 'i-tabler-arrow-back-up',
-  'edit:redo': 'i-tabler-arrow-forward-up',
-  'edit:cut': 'i-tabler-scissors',
-  'edit:copy': 'i-tabler-copy',
-  'edit:paste': 'i-tabler-clipboard-text',
   'edit:find': 'i-tabler-search',
   'edit:replace': 'i-tabler-replace',
   'view:explorer': 'i-tabler-binary-tree',
@@ -246,6 +241,7 @@ export const COMMAND_SETTING_GATES: Readonly<
     | 'chat.allowFafo'
     | 'chat.showEffortPicker'
     | 'chat.showSpinOffActions'
+    | 'chat.showRewindAction'
     | 'chat.allowAutoPermission'
     | 'workspaces.enabled'
     | 'prose.ai.enabled'
@@ -255,6 +251,7 @@ export const COMMAND_SETTING_GATES: Readonly<
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
   'chat:spin-off': 'chat.showSpinOffActions',
+  'chat:rewind': 'chat.showRewindAction',
   'chat:permission-allow-always': 'chat.allowAutoPermission',
   'workspace:add-folder': 'workspaces.enabled',
   'workspace:remove-folder': 'workspaces.enabled',
@@ -437,6 +434,20 @@ const BROWSER_SEEDS: CommandSeed[] = [
     aliases: ['Reload Preview', 'Preview: Reload'],
     category: 'Browser',
     icon: 'i-tabler-refresh'
+  },
+  {
+    id: 'preview:hard-reload',
+    label: 'Browser: Hard Reload',
+    aliases: ['Hard Reload Preview', 'Preview: Hard Reload', 'Reload Ignoring Cache'],
+    category: 'Browser',
+    icon: 'i-tabler-refresh-alert'
+  },
+  {
+    id: 'preview:toggle-disable-cache',
+    label: 'Browser: Toggle Disable Cache',
+    aliases: ['Disable Cache', 'Browser: Disable Cache', 'Preview: Toggle Disable Cache'],
+    category: 'Browser',
+    icon: 'i-tabler-database-off'
   },
   {
     id: 'preview:switch-config',
@@ -684,6 +695,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-layout-board-split'
   },
   {
+    id: 'chat:rewind',
+    label: 'Chat: Rewind to Your Last Message',
+    category: 'Chat',
+    icon: 'i-tabler-arrow-back-up'
+  },
+  {
     id: 'chat:effort-increase',
     label: 'Chat: Increase Effort',
     category: 'Chat',
@@ -774,6 +791,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-square'
   },
   {
+    id: 'chat:stop-background-tasks',
+    label: 'Chat: Stop Background Tasks',
+    category: 'Chat',
+    icon: 'i-tabler-square'
+  },
+  {
     id: 'chat:stop-delegates',
     label: 'Chat: Stop Delegates',
     category: 'Chat',
@@ -790,6 +813,30 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Continue Cut-Off Turn',
     category: 'Chat',
     icon: 'i-tabler-player-play'
+  },
+  {
+    id: 'chat:toggle-auto-continue',
+    label: 'Chat: Continue Cut-Off Turns in This Chat (On/Off)',
+    category: 'Chat',
+    icon: 'i-tabler-repeat'
+  },
+  {
+    id: 'chat:retry-turn',
+    label: 'Chat: Retry Last Message',
+    category: 'Chat',
+    icon: 'i-tabler-rotate'
+  },
+  {
+    id: 'chat:earlier-answer',
+    label: 'Chat: Show Earlier Answer',
+    category: 'Chat',
+    icon: 'i-tabler-chevron-left'
+  },
+  {
+    id: 'chat:later-answer',
+    label: 'Chat: Show Later Answer',
+    category: 'Chat',
+    icon: 'i-tabler-chevron-right'
   },
   {
     id: 'chat:push-queued',
@@ -1785,6 +1832,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'context:clear-all': 'contextCards.clearAll',
   'context:pin-selection': 'contextCards.pinSelection',
   'preview:reload': 'preview.reload',
+  'preview:hard-reload': 'preview.hardReload',
   'preview:toggle-picker': 'preview.togglePicker',
   'preview:toggle-screenshot-capture': 'preview.toggleCapture',
   'preview:zoom-in': 'preview.zoomIn',
@@ -1810,6 +1858,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:select-agent': 'chat.agent.select',
   'chat:attach': 'chat.attach',
   'chat:spin-off': 'chat.spinOff',
+  'chat:rewind': 'chat.rewind',
   'chat:effort-increase': 'chat.effort.increase',
   'chat:effort-decrease': 'chat.effort.decrease',
   'chat:toggle-fafo': 'chat.fafo.toggle',
@@ -1818,9 +1867,14 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:toggle-dictation': 'chat.speech.dictate',
   'chat:push-queued': 'chat.queue.pushNext',
   'chat:stop-turn': 'chat.stopTurn',
+  'chat:stop-background-tasks': 'chat.stopBackgroundTasks',
   'chat:stop-delegates': 'chat.stopDelegates',
   'chat:run-delegates-again': 'chat.runDelegatesAgain',
   'chat:continue-turn': 'chat.continueTurn',
+  'chat:toggle-auto-continue': 'chat.autoContinue.toggle',
+  'chat:retry-turn': 'chat.retryTurn',
+  'chat:earlier-answer': 'chat.earlierAnswer',
+  'chat:later-answer': 'chat.laterAnswer',
   'chat:rolodex-next': 'chat.rolodex.next',
   'chat:rolodex-previous': 'chat.rolodex.previous',
   'git:pull': 'git.pull',

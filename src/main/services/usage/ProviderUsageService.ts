@@ -26,7 +26,6 @@ export interface ProviderUsageServiceOptions {
   now?: () => number
   env?: NodeJS.ProcessEnv
   homeDir?: string
-  platform?: NodeJS.Platform
   fetch?: typeof globalThis.fetch
   getSecret?: (key: SecretSettingKey) => string
   publish?: (snapshot: ProviderUsageSnapshot) => void
@@ -55,15 +54,10 @@ export class ProviderUsageService {
     this.ctxBase = {
       env: options.env ?? process.env,
       homeDir: options.homeDir ?? homedir(),
-      platform: options.platform ?? process.platform,
       fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)),
       getSecret: options.getSecret ?? (() => '')
     }
     for (const fetcher of options.fetchers ?? []) this.fetchers.set(fetcher.brand, fetcher)
-  }
-
-  brands(): AgentBrand[] {
-    return [...this.fetchers.keys()]
   }
 
   async get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> {
@@ -134,26 +128,11 @@ export class ProviderUsageService {
   }
 
   async probeSignIn(): Promise<void> {
-    await Promise.all(
-      [...this.fetchers.values()].map(async (fetcher) => {
-        const state = this.state(fetcher.brand)
-        if (this.readingOff(fetcher.brand)) {
-          if (!state.snapshot?.readingOff) this.publishReadingOff(fetcher.brand, state)
-          return
-        }
-        if (!fetcher.checkSignedOut) return
-        if (state.snapshot || state.inflight) return
-        const snapshot = await fetcher
-          .checkSignedOut(this.context(fetcher.brand))
-          .catch((err: unknown) => {
-            this.log(`${fetcher.brand}: sign-in check failed: ${String(err)}`)
-            return null
-          })
-        if (!snapshot || state.snapshot || state.inflight || this.readingOff(fetcher.brand)) return
-        state.snapshot = snapshot
-        this.publish(snapshot)
-      })
-    )
+    for (const brand of this.fetchers.keys()) {
+      const state = this.state(brand)
+      if (this.readingOff(brand) && !state.snapshot?.readingOff)
+        this.publishReadingOff(brand, state)
+    }
   }
 
   /**

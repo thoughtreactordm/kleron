@@ -121,8 +121,11 @@ export function gitSubcommand(args: readonly string[]): {
   let configOverride = false
   for (; i < args.length; i++) {
     const a = args[i]
-    if (a === '-C') chdir = args[++i]
-    else if (a === '-c') {
+    if (a === '-C') {
+      // Each `-C` is relative to the one before it, unless it starts from a root, home or variable.
+      const to: string | undefined = args[++i]
+      chdir = chdir && to && !/^(?:[/\\~$]|[A-Za-z]:)/.test(to) ? `${chdir}/${to}` : to
+    } else if (a === '-c') {
       configOverride = true
       i++
     } else if (a.startsWith('--git-dir') || a.startsWith('--work-tree')) {

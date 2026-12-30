@@ -31,6 +31,7 @@ type Update = SessionNotification['update']
 interface Spawned {
   fake: FakeAcpAgent
   alive: boolean
+  oomRuledOut?: boolean
 }
 
 interface Harness {
@@ -63,7 +64,9 @@ function fakeProcess(spawned: Spawned, stderr: string[] = []): KiroProcess {
     spawned.alive = false
     resolveExit(e)
   }
-  void spawned.fake.connection.closed.then(() => exit({ code: null, signal: 'SIGKILL' }))
+  void spawned.fake.connection.closed.then(() =>
+    exit({ code: null, signal: 'SIGKILL', oomRuledOut: spawned.oomRuledOut })
+  )
   return {
     stream: spawned.fake.clientStream,
     exited,
@@ -328,6 +331,21 @@ describe('KiroAcpSession', () => {
     expect(h.types('e')).toEqual(['agent:started'])
   })
 
+  it('does not take a command list during session/load for restored history', async () => {
+    const update = { sessionUpdate: 'available_commands_update', availableCommands: [] }
+    const params = { sessionId: 'sess_unknown', update }
+    const fixture: FixtureEntry[] = [
+      ...loadFixture('basic-prompt'),
+      { dir: 'client', t: 0, msg: { jsonrpc: '2.0', id: 9001, method: 'session/load' } },
+      { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', method: 'session/update', params } },
+      { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', id: 9001, result: {} } }
+    ]
+    const h = (current = harness([{ fixture }]))
+    await h.session.start({ conversationId: 'l', cwd: '/tmp/l', resumeSessionId: 'sess_unknown' })
+    expect(h.spawned[0].fake.received.map((r) => r.method)).toContain('session/new')
+    expect(h.session.getSessionId('l')).not.toBe('sess_unknown')
+  })
+
   it('cancels mid-turn and settles once as interrupted', async () => {
     const h = (current = harness([{ fixture: 'cancel' }]))
     await h.session.start({ conversationId: 'x', cwd: '/tmp/x' })
@@ -346,6 +364,18 @@ describe('KiroAcpSession', () => {
     expect(h.session.sendUser('x', 'next')).toBe(true)
     await until(() => turnEnds(h, 'x') === 2)
     expect(h.session.isAlive('x')).toBe(true)
+  })
+
+  it.each([true, false])('calls it a crash only with memory ruled out (%s)', async (ruledOut) => {
+    const h = (current = harness([
+      { fixture: 'basic-prompt', crash: { method: 'session/prompt', afterOutbound: 3 } }
+    ]))
+    await h.session.start({ conversationId: 'k', cwd: '/tmp/k' })
+    h.session.sendUser('k', 'pong?')
+    h.spawned[0].oomRuledOut = ruledOut
+    await until(() => h.types('k').includes('agent:error'))
+    const error = h.events.find((e) => e.type === 'agent:error')!
+    expect(error.errorCode).toBe(ruledOut ? 'process-died' : undefined)
   })
 
   it('reports a child crash mid-turn once, settles the turn and marks the entry dead', async () => {
@@ -397,7 +427,8 @@ describe('KiroAcpSession', () => {
     // `cancel` goes quiet mid-turn until the client sends session/cancel.
     const h = (current = harness([{ fixture: 'cancel' }], {
       turnTimeoutMs: () => 100,
-      watchdogTickMs: 20
+      watchdogTickMs: 20,
+      suspendTimeoutDuringTools: () => false
     }))
     await h.session.start({ conversationId: 't', cwd: '/tmp/t' })
     h.session.sendUser('t', 'run something slow')
@@ -407,6 +438,21 @@ describe('KiroAcpSession', () => {
     expect(h.spawned[0].fake.received.map((r) => r.method)).toContain('session/cancel')
     expect(h.logs.map((l) => l.event)).not.toContain('cancel-ignored')
     expect(h.live()).toBe(1)
+  })
+
+  it('does not cancel a turn as stalled while a tool runs silently', async () => {
+    // `cancel` leaves its sleep command in progress until the client sends session/cancel.
+    const h = (current = harness([{ fixture: 'cancel' }], {
+      turnTimeoutMs: () => 100,
+      watchdogTickMs: 20
+    }))
+    await h.session.start({ conversationId: 'q', cwd: '/tmp/q' })
+    h.session.sendUser('q', 'run something slow')
+    await until(() => h.updates.some(({ update }) => update.sessionUpdate === 'tool_call'))
+    await new Promise((r) => setTimeout(r, 400))
+
+    expect(h.logs.map((l) => l.event)).not.toContain('stall')
+    expect(h.types('q')).toEqual(['agent:started', 'turn:start'])
   })
 
   it('rejects the V2 engine with an actionable error', async () => {

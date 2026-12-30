@@ -244,6 +244,7 @@ const search = computed({
 })
 const selectedKey = ref<string | null>(null)
 const editValue = ref('')
+let unedited = ''
 
 const showAddForm = ref(false)
 const newKey = ref('')
@@ -278,7 +279,8 @@ function reportFailure(title: string, err: unknown): void {
 function tryPrettyPrint(value: string): string {
   try {
     const parsed = JSON.parse(value)
-    return JSON.stringify(parsed, null, 2)
+    // Show the raw text when parsing would change it, as it rounds long numbers.
+    return JSON.stringify(parsed) === value ? JSON.stringify(parsed, null, 2) : value
   } catch {
     return value
   }
@@ -321,13 +323,18 @@ function selectEntry(entry: StorageEntry): void {
     return
   }
   selectedKey.value = entry.key
-  editValue.value = tryPrettyPrint(entry.value)
+  unedited = tryPrettyPrint(entry.value)
+  editValue.value = unedited
 }
 
 async function saveEdit(): Promise<void> {
   const sessionId = props.activeSessionId
   const key = selectedKey.value
   if (!sessionId || !key) return
+  if (editValue.value === unedited) {
+    selectedKey.value = null
+    return
+  }
 
   const api = window.kleron?.preview
   if (!api) return
@@ -429,6 +436,11 @@ watch([() => props.activeSessionId, () => props.activeTabId], () => {
   entries.value = []
   loadEntries()
 })
+
+watch(
+  () => feedStore.storageRefreshes,
+  () => loadEntries()
+)
 
 onMounted(() => {
   loadEntries()

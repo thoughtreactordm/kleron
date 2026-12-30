@@ -78,7 +78,6 @@ export const systemApi = {
     invokeIpc('diag:captureBugReport', input),
   bugReportInspectEnv: (input?: DiagnosisEnvInspectInput) =>
     invokeIpc('bugReport:inspectEnv', input),
-  bugReportCheckGhAuth: () => invokeIpc('bugReport:checkGhAuth'),
   bugReportPrepareWorkspace: (input: DiagnosisWorkspacePrepareInput) =>
     invokeIpc('bugReport:prepareWorkspace', input),
   bugReportGetDiff: (workspacePath: string) => invokeIpc('bugReport:getDiff', workspacePath),

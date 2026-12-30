@@ -65,10 +65,7 @@ export class ProjectModelService {
   /** The last read of each type, kept fresh by the board's and wiki's change events. */
   private readonly cache = new Map<string, Map<string, SourceRecord>>()
 
-  constructor(
-    readonly root: string,
-    private readonly deps: ProjectModelDeps
-  ) {}
+  constructor(private readonly deps: ProjectModelDeps) {}
 
   private typeFor(typeId: string): BuiltinType {
     const builtin = this.types.get(typeId)

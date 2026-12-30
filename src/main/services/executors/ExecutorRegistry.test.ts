@@ -56,14 +56,10 @@ describe('ExecutorRegistry', () => {
     const fake = createFakeExecutor('fake-local')
     registry.register(fake)
 
-    expect(registry.has('fake-local')).toBe(true)
-    expect(registry.resolve('fake-local')).toBe(fake)
     expect(registry.tryResolve('fake-local')).toBe(fake)
-    expect(registry.ids()).toEqual(['fake-local'])
   })
 
-  it('throws on unknown id and on duplicate register', () => {
-    expect(() => registry.resolve('missing')).toThrow(/Unknown executor: missing/)
+  it('returns null for an unknown id and throws on duplicate register', () => {
     expect(registry.tryResolve('missing')).toBeNull()
 
     registry.register(createFakeExecutor('dup'))
@@ -78,7 +74,7 @@ describe('ExecutorRegistry', () => {
   it('round-trips fake dispatch → poll → done', async () => {
     const fake = createFakeExecutor('fake-sync', 'sync')
     registry.register(fake)
-    const executor = registry.resolve('fake-sync')
+    const executor = registry.tryResolve('fake-sync')!
 
     const handle = await executor.dispatch({
       runId: 'r1',
@@ -102,7 +98,7 @@ describe('ExecutorRegistry', () => {
   it('supports async handles (pending then done) without blocking dispatch', async () => {
     const fake = createFakeExecutor('fake-cloud', 'async')
     const seeded = createExecutorRegistry([fake])
-    const executor = seeded.resolve('fake-cloud')
+    const executor = seeded.tryResolve('fake-cloud')!
 
     const handle = await executor.dispatch({
       runId: 'r2',
@@ -117,16 +113,5 @@ describe('ExecutorRegistry', () => {
     const second = await executor.poll(handle)
     expect(second.status).toBe('done')
     expect(second.output).toBe('fake-ok')
-  })
-
-  it('unregister and clear remove registrations', () => {
-    registry.register(createFakeExecutor('a'))
-    registry.register(createFakeExecutor('b'))
-    expect(registry.unregister('a')).toBe(true)
-    expect(registry.has('a')).toBe(false)
-    expect(registry.unregister('a')).toBe(false)
-
-    registry.clear()
-    expect(registry.ids()).toEqual([])
   })
 })

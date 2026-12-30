@@ -204,6 +204,9 @@ import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
   normalizeCommandAllowlist
 } from '@shared/delegate/commandAllowlist'
+import { DELEGATE_BRAND_OF_AGENT } from '@shared/delegate/route'
+import { agentBrandLabel } from '@shared/agentBrands'
+import type { AgentBrand } from '@shared/adapters/types'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
@@ -324,15 +327,13 @@ const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
   { label: 'Keep — leave delegates running', value: 'keep' }
 ]
 
-// Delegate-model options: Ollama (installed) + Claude tiers from the agent catalog — the only
-// brands with a runner today. Value is the brand-qualified delegate id (`<brand>:<model>`)
-// resolveDelegateModel expects.
+// Delegate-model options: every agent in the catalog whose brand can run as a delegate. Value is
+// the brand-qualified delegate id (`<brand>:<model>`) resolveDelegateModel expects.
 const { agents, isAgentAvailable } = useAgentConfig()
-const DELEGATE_BRAND_LABELS: Record<string, string> = { ollama: 'Ollama', claude: 'Claude' }
 const delegateModelItems = computed(() => {
-  const byBrand = new Map<string, typeof agents.value>()
+  const byBrand = new Map<AgentBrand, typeof agents.value>()
   for (const a of agents.value) {
-    if (a.brand !== 'ollama' && a.brand !== 'claude') continue
+    if (!a.model || !a.brand || !DELEGATE_BRAND_OF_AGENT[a.brand]) continue
     const list = byBrand.get(a.brand) ?? []
     list.push(a)
     byBrand.set(a.brand, list)
@@ -353,17 +354,17 @@ const delegateModelItems = computed(() => {
     }
   ]
   for (const [brand, list] of byBrand) {
-    items.push({ type: 'label', label: DELEGATE_BRAND_LABELS[brand] ?? brand })
+    items.push({ type: 'label', label: agentBrandLabel(brand) })
     for (const a of list) {
       const available = isAgentAvailable(a)
-      const meta: string[] = a.model ? [a.model] : []
+      const meta = [a.model]
       if (a.supportsVision) meta.push('vision')
       if (!available) meta.push('not installed')
       items.push({
         label: a.label,
         description: meta.join(' · '),
         icon: a.icon,
-        value: `${a.brand}:${a.model}`,
+        value: `${DELEGATE_BRAND_OF_AGENT[brand]}:${a.model}`,
         disabled: !available
       })
     }

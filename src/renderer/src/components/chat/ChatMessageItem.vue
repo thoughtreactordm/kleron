@@ -35,6 +35,7 @@
     v-else-if="msg.role === 'system' && cutOffPart"
     :data-message-id="msg.id"
     :reason="cutOffPart.reason"
+    :not-continued="cutOffPart.notContinued"
     :message-id="msg.id"
   />
 
@@ -76,6 +77,8 @@
     :cancelled="stopMark === 'cancelled'"
     :steered-by="jobChat?.steered(msg) ? jobChat.name.value : undefined"
     :user-context="userContext"
+    :answers="answers"
+    :answers-settled="answersSettled"
     :on-markdown-click="onMarkdownClick"
     v-bind="fileRefAuxOpen"
   />
@@ -90,6 +93,8 @@
       :familiar="familiar"
       :grouped="grouped"
       :edit-proposed="editProposed"
+      :answers="answers"
+      :answers-settled="answersSettled"
       :on-markdown-click="onMarkdownClick"
       v-bind="fileRefAuxOpen"
       @select-choice="(part, key) => emit('selectChoice', part, key)"
@@ -97,7 +102,7 @@
       @approve-plan="(part) => emit('approvePlan', part)"
       @reject-plan="(part) => emit('rejectPlan', part)"
       @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-      @retry="emit('retry')"
+      @retry="(confirmed) => emit('retry', confirmed)"
     />
     <!-- The open reply's context is being compacted. -->
     <div
@@ -140,6 +145,7 @@ import type {
   PlanPart
 } from '@renderer/composables/useMessageSegments'
 import { displayTextOf, type StopMarkKind } from '@renderer/utils/conversationHistory'
+import type { AnswerVersions } from '@shared/chatDb'
 import type { SquadDocEditTarget } from '@shared/familiar/squad'
 import type {
   SquadJobLine as SquadJobLineData,
@@ -172,6 +178,8 @@ const props = defineProps<{
   userContext?: string
   /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply. */
   editProposed?: SquadDocEditTarget
+  answers?: AnswerVersions
+  answersSettled?: boolean
 }>()
 
 type SquadPart = Extract<ChatMessagePart, { type: 'squad-job-line' | 'squad-route' }>
@@ -222,7 +230,7 @@ const emit = defineEmits<{
   (e: 'approvePlan', part: PlanPart): void
   (e: 'rejectPlan', part: PlanPart): void
   (e: 'openPlanMarkdown', part: PlanPart): void
-  (e: 'retry'): void
+  (e: 'retry', confirmed?: boolean): void
 }>()
 
 // Shared file-reference preview overlay + delegated markdown click handler.

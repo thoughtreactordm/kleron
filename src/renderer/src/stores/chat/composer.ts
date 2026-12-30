@@ -45,7 +45,11 @@ export function createComposer(c: ComposerContext) {
     if (!state) return
     runConvWrite(convKey, 'composer selection', () =>
       window.api.chatUpdateConversation(convKey, {
-        composerSelection: { agentId: state.agentId, effort: state.effort }
+        composerSelection: {
+          agentId: state.agentId,
+          effort: state.effort,
+          ...(state.autoContinue !== null && { autoContinue: state.autoContinue })
+        }
       })
     ).catch(reportPersistFailure('composer selection'))
   }
@@ -207,6 +211,14 @@ export function createComposer(c: ComposerContext) {
     ensureViewState(convId).fafoMode = v
   }
 
+  function autoContinueFor(convId: string | null): boolean {
+    return readState(convId).autoContinue ?? settingsStore.get('chat.autoContinue.enabled')
+  }
+  function setAutoContinueFor(convId: string | null, on: boolean): void {
+    ensureViewState(convId).autoContinue = on
+    persistComposerSelection(keyFor(convId))
+  }
+
   // Richest-to-leanest effort ring, filtered per the selected agent exactly like the effort picker
   // in AgentSelectorBar: max and ultracode stay Claude-only, and 'none' only appears when an agent
   // lists it in `validEfforts`.
@@ -250,8 +262,6 @@ export function createComposer(c: ComposerContext) {
     return ceiling === 'unlimited' ? [null, ...bounded] : bounded
   }
 
-  const canCycleEffort = computed(() => effortCycleFor(selectedAgent.value).length > 0)
-
   /**
    * Step the focused conversation's effort (+1 richer, -1 leaner), brand-filtered.
    * Returns the new effort + display label, or null when the selected agent has
@@ -291,10 +301,6 @@ export function createComposer(c: ComposerContext) {
 
   const MULTI_AGENT_ICON = 'i-tabler-stack-2'
 
-  function setSelectedAgent(agent: AgentConfig | null): void {
-    selectedAgent.value = agent
-  }
-
   /**
    * The icon follows the agents that actually replied. It is seeded from the composer agent at
    * creation, which a switch before the first send leaves wrong. One agent gives its icon; several
@@ -323,8 +329,6 @@ export function createComposer(c: ComposerContext) {
   }
 
   return {
-    persistStickySelection,
-    persistComposerSelection,
     resolveAgent,
     agentForBrand,
     agentConfigFor,
@@ -336,24 +340,20 @@ export function createComposer(c: ComposerContext) {
     fafoMode,
     effortFor,
     fafoFor,
+    autoContinueFor,
+    setAutoContinueFor,
     boundedEffort,
     effectiveEffortFor,
     setComposerAgent,
     setComposerEffort,
     setFafoFor,
-    EFFORT_CYCLE,
-    EFFORT_LABELS,
-    effortCycleFor,
     effortOptionsFor,
-    canCycleEffort,
     cycleEffort,
     toggleFafo,
     agentPickerRequest,
     requestAgentPicker,
     composerFocusRequest,
     requestComposerFocus,
-    MULTI_AGENT_ICON,
-    setSelectedAgent,
     syncConversationIcon
   }
 }

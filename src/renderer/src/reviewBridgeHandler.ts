@@ -6,7 +6,6 @@ import { useAppStore } from './stores/app'
 import { useReviewStore } from './stores/reviewStore'
 import { useTerminalStore } from './stores/terminal'
 import { useWorktreesStore } from './stores/worktrees'
-import { languageFromExt } from './utils/languageFromExt'
 import { notifyError } from './utils/notifyError'
 import { loadReviewSides, notifyLeftOutOfReview } from './utils/readWorkingTreeSide'
 
@@ -44,20 +43,20 @@ async function queueFilesForReview(
 ): Promise<void> {
   const reviewStore = useReviewStore()
   let leftOut = 0
+  let firstTabId: string | null = null
   for (const { filepath, absPath } of files) {
     const sides = await loadSides({ absPath, filepath, baseRef, fallbackRef })
     if (sides === 'too-large') leftOut++
     if (!sides || sides === 'too-large') continue
-    reviewStore.openDiff({
+    const tabId = reviewStore.openDiff({
       filepath: absPath,
       title: filepath.split(/[/\\]/).pop()!,
-      language: languageFromExt(filepath),
       ...sides
     })
+    firstTabId ??= tabId
   }
   notifyLeftOutOfReview(leftOut)
 
-  const firstTabId = reviewStore.tabs[0]?.id ?? null
   if (firstTabId) reviewStore.setActive(firstTabId)
 }
 
@@ -72,7 +71,6 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
 
   const terminalStore = useTerminalStore()
   const appStore = useAppStore()
-  const reviewStore = useReviewStore()
   const worktreesStore = useWorktreesStore()
 
   const tab = terminalStore.allTabs.find((t) => t.id === terminalId)
@@ -89,7 +87,6 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
           return
         }
 
-        reviewStore.markAllReviewed()
         const wtRoot = wt.path.replace(/\\/g, '/')
         await queueFilesForReview(
           diff.files.map((filepath) => ({ filepath, absPath: wtRoot + '/' + filepath })),

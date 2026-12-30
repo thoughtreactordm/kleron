@@ -53,48 +53,36 @@ describe('toolFacts — edits', () => {
 })
 
 describe('toolFacts — shell', () => {
-  it('parses Claude exit codes from error content', () => {
-    const [outcome, tail] = toolFacts(
-      use('Bash'),
-      result('Exit code 2\nerror TS2304: Cannot find name', { isError: true })
-    )
-    expect(outcome).toMatchObject({ label: 'exit 2', color: 'error' })
-    expect(tail).toMatchObject({ kind: 'text', label: 'error TS2304: Cannot find name' })
-  })
-
-  it('prefers the structured Codex exit code', () => {
-    const [outcome] = toolFacts(
-      use('command_execution'),
-      result('boom', { isError: true, exitCode: 127 })
-    )
-    expect(outcome.label).toBe('exit 127')
-  })
-
-  it('marks success with an icon-only badge and the last line', () => {
-    const facts = toolFacts(use('Bash'), result('building…\n\nFound 0 errors.\n'))
-    expect(facts[0]).toMatchObject({ label: '', color: 'success' })
-    expect(facts[1].label).toBe('Found 0 errors.')
-  })
-
-  it('omits the last line when the content was truncated', () => {
-    const facts = toolFacts(use('Bash'), result('partial output', { truncated: true }))
-    expect(facts).toHaveLength(1)
-  })
-
-  it('shows nothing while running', () => {
+  it('defers shell outcome, exit code, and raw stdout tails to ChatToolCard', () => {
+    expect(
+      toolFacts(
+        use('Bash'),
+        result('Exit code 2\nerror TS2304: Cannot find name', { isError: true })
+      )
+    ).toEqual([])
+    expect(
+      toolFacts(use('command_execution'), result('boom', { isError: true, exitCode: 127 }))
+    ).toEqual([])
+    expect(toolFacts(use('Bash'), result('building…\n\nFound 0 errors.\n'))).toEqual([])
+    expect(
+      toolFacts(
+        use('Bash'),
+        result('{"jobId":"dlg-1","model":"ollama:gemma4:latest","status":"started"}')
+      )
+    ).toEqual([])
     expect(toolFacts(use('Bash'))).toEqual([])
   })
 })
 
 describe('toolFacts — JSON results', () => {
-  it('surfaces card title and a status the summary lacks', () => {
+  it('surfaces card title and a status the summary lacks as unboxed inline facts', () => {
     const facts = toolFacts(
       use('mcp__kleron__kleron_kanban_get_card', { taskId: 'x' }, 'Get card'),
       result(JSON.stringify({ taskId: 'x', title: 'Polish chat', status: 'in-progress' }))
     )
     expect(facts).toEqual([
-      { kind: 'badge', label: 'in-progress', color: 'neutral' },
-      { kind: 'text', label: 'Polish chat', title: 'Polish chat' }
+      { kind: 'text', label: 'Polish chat', title: 'Polish chat' },
+      { kind: 'text', label: 'in-progress' }
     ])
   })
 
@@ -113,5 +101,23 @@ describe('toolFacts — JSON results', () => {
   it('ignores truncated or non-JSON content', () => {
     expect(toolFacts(use('mcp__x__list'), result('[{"a":1},{"b":'))).toEqual([])
     expect(toolFacts(use('mcp__x__list'), result('plain text'))).toEqual([])
+  })
+
+  it('strips brand prefixes from model facts and skips JSON-looking titles', () => {
+    const facts = toolFacts(
+      use('mcp__kleron__kleron_delegate', {}, 'Delegate: inspect'),
+      result(
+        JSON.stringify({
+          jobId: 'dlg-1',
+          model: 'ollama:gemma4:latest',
+          status: 'started',
+          title: '{"raw":"json"}'
+        })
+      )
+    )
+    expect(facts).toEqual([
+      { kind: 'text', label: 'started' },
+      { kind: 'text', label: 'gemma4:latest' }
+    ])
   })
 })

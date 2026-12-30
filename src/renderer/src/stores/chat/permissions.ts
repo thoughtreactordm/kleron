@@ -1,4 +1,4 @@
-import { computed, reactive, toRaw } from 'vue'
+import { computed, reactive } from 'vue'
 import { resolvePermissionMode } from '@shared/agents/chatBounds'
 import { adapterOf } from '@renderer/composables/useAgentConfig'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -17,6 +17,7 @@ import {
 } from '@shared/permissions'
 import { type ChatNotificationEvent, chatNotifyRequest } from '@renderer/utils/chatNotification'
 import { agentBrandLabel } from '@shared/agentBrands'
+import { toPlain } from '@renderer/utils/plainCopy'
 import { useAppStore } from '@renderer/stores/app'
 import type { ChatMessage } from '../../types'
 import { DRAFT_KEY } from './shared'
@@ -372,8 +373,8 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * `respondToPermission`, reporting how the decision landed. The card only needs `resume`; the
-   * Hub's inbox answers away from the thread, so it also reports `lost`.
+   * `respondToPermission`, reporting how the decision landed, for the callers that tell the user
+   * when it was `lost`.
    */
   async function deliverPermission(
     convKey: string,
@@ -396,14 +397,8 @@ export function createPermissions(c: PermissionsContext) {
     }
     dropPermission(convKey, decision.requestId)
     if (convKey === DRAFT_KEY) return 'delivered' // no live session backs the draft thread
-    // Strip Vue reactive Proxies from updatedInput before IPC. Proxies held in a reactive Map are
-    // lazily wrapped, so spreading them yields nested Proxies that fail Electron's
-    // structured-clone step.
-    const safeDecision = decision.updatedInput
-      ? { ...decision, updatedInput: JSON.parse(JSON.stringify(toRaw(decision.updatedInput))) }
-      : decision
     try {
-      const result = await window.api.claudeStreamRespondToPermission(convKey, safeDecision)
+      const result = await window.api.claudeStreamRespondToPermission(convKey, toPlain(decision))
       if (result?.needsResume) return 'resume'
       return result?.delivered === false ? 'lost' : 'delivered'
     } catch (err) {
@@ -426,47 +421,37 @@ export function createPermissions(c: PermissionsContext) {
     )
   }
 
-  /**
-   * True when a live card's tool call has already been released, so a decision
-   * on it will have to be replayed as a user turn. Always false for Claude's
-   * native control-protocol cards, which have no such timeout.
-   */
-  async function isInteractionDetached(requestId: string): Promise<boolean> {
-    try {
-      return await window.api.kleronMcpIsInteractionDetached(requestId)
-    } catch (err) {
-      console.warn('[chat:permissions] failed to check detached interaction', { requestId, err })
-      return false
-    }
-  }
-
   function allowPermission(
     convKey: string,
     requestId: string,
     updatedInput?: Record<string, unknown>
-  ): Promise<boolean> {
+  ): Promise<PermissionDelivery> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
-    return respondToPermission(convKey, {
+    return deliverPermission(convKey, {
       requestId,
       behavior: 'allow',
       updatedInput: updatedInput ?? req?.toolInput ?? {}
     })
   }
 
-  function denyPermission(convKey: string, requestId: string, message?: string): Promise<boolean> {
-    return respondToPermission(convKey, { requestId, behavior: 'deny', message })
+  function denyPermission(
+    convKey: string,
+    requestId: string,
+    message?: string
+  ): Promise<PermissionDelivery> {
+    return deliverPermission(convKey, { requestId, behavior: 'deny', message })
   }
 
   function choosePermissionOption(
     convKey: string,
     requestId: string,
     optionId: string
-  ): Promise<boolean> {
+  ): Promise<PermissionDelivery> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
     const option = req?.options?.find((o) => o.optionId === optionId)
-    if (!req || !option) return Promise.resolve(false)
+    if (!req || !option) return Promise.resolve('lost')
     const behavior = optionBehavior(option.kind)
-    return respondToPermission(convKey, {
+    return deliverPermission(convKey, {
       requestId,
       behavior,
       optionId,
@@ -484,9 +469,9 @@ export function createPermissions(c: PermissionsContext) {
     requestId: string,
     answers: Record<string, string>,
     annotations?: Record<string, { notes?: string }>
-  ): Promise<boolean> {
+  ): Promise<PermissionDelivery> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
-    if (!req) return Promise.resolve(false)
+    if (!req) return Promise.resolve('lost')
     return allowPermission(convKey, requestId, {
       ...req.toolInput,
       answers,
@@ -496,8 +481,8 @@ export function createPermissions(c: PermissionsContext) {
 
   /**
    * Records a mid-turn plan or question decision: freezes the streaming bubble (a plan locks when
-   * `planDecision` is set), echoes the decision, opens a fresh bubble below it. Must run before the
-   * permission resolves, while ExitPlanMode is still pending.
+   * `planDecision` is set), echoes the decision, opens a fresh bubble below it. Call it as soon as the
+   * decision is delivered, before the agent streams again.
    */
   function recordPermissionDecision(
     convKey: string,
@@ -565,7 +550,6 @@ export function createPermissions(c: PermissionsContext) {
     respondToPermission,
     deliverPermission,
     decidePermission,
-    isInteractionDetached,
     allowPermission,
     denyPermission,
     choosePermissionOption,

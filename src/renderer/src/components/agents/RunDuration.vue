@@ -33,18 +33,13 @@
     </span>
 
     <template v-else-if="!inline">
-      <UTooltip
+      <span
         v-if="time.waiting !== undefined"
-        text="Time waiting on your input"
-        disabled
+        class="inline-flex items-center gap-1 tabular-nums"
+        :class="group.waitingSince ? 'text-warning' : 'text-default'"
       >
-        <span
-          class="inline-flex items-center gap-1 tabular-nums"
-          :class="group.waitingSince ? 'text-warning' : 'text-default'"
-        >
-          {{ formatMs(time.waiting) }}
-        </span>
-      </UTooltip>
+        {{ formatMs(time.waiting) }}
+      </span>
 
       <span
         v-else

@@ -7,6 +7,7 @@ import type { DelegateCounts } from '@shared/turnCutOff'
 import type { SubagentRunCounts } from '@shared/chatDb'
 import { useChatRoutingStore } from './chat/routing'
 import { serializeError } from '@shared/diagnostics'
+import { errorMessage } from '@shared/errorStrategy'
 import { diagEvent } from '@renderer/diagnostics/install'
 import { emitAppEvent } from '@renderer/utils/appEvents'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -130,6 +131,9 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
         delete entry.task.queuePosition
         delete entry.task.runningSiblings
       }
+
+      // A stopped subagent keeps its id when the agent sends it on again.
+      if (event.type === 'agent:task-started') delete entry.task.cancelled
 
       if (route && JSON.stringify(entry.task.route) !== JSON.stringify(route)) {
         entry.task.route = route
@@ -296,6 +300,8 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     drawerToggleSignalByConversation.set(convId, { taskId, nonce: (current?.nonce ?? 0) + 1 })
   }
 
+  /** Ids of the tasks with a stop request the agent has not answered yet. */
+  const stopping = reactive(new Set<string>())
   const hydratedConvIds = reactive(new Set<string>())
   const hydratingConvIds = reactive(new Set<string>())
 
@@ -444,6 +450,37 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     } catch (error) {
       notifyError({ title: "Couldn't stop this delegate", error })
     }
+  }
+
+  /** Asks the agent to stop one task. The row stays until the agent says that the task ended. */
+  async function stopTask(convId: string, task: BackgroundTask): Promise<void> {
+    if (task.taskType === 'delegate') return stopDelegate(convId, task.id)
+    if (stopping.has(task.id)) return
+    stopping.add(task.id)
+    try {
+      await window.api.claudeStreamStopTask(convId, task.id)
+    } catch (error) {
+      notifyError({
+        title: `Couldn't stop "${task.label}"`,
+        description: `${errorMessage(error)} It may still be running. Try again, or close the chat to end its session.`,
+        error
+      })
+    } finally {
+      stopping.delete(task.id)
+    }
+  }
+
+  function canStop(task: BackgroundTask): boolean {
+    return !!task.stoppable || task.taskType === 'delegate'
+  }
+
+  /** Stops the chat's background tasks and leaves the turn running. */
+  async function stopAllTasks(convId: string): Promise<void> {
+    const single = tasksFor(convId).filter((task) => task.stoppable)
+    await Promise.all([
+      ...single.map((task) => stopTask(convId, task)),
+      ...(hasDelegates(convId) ? [stopDelegates(convId)] : [])
+    ])
   }
 
   /** The newest run of a job: the job itself, or what it was run again as. */
@@ -616,6 +653,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     toggleSubagentDrawer,
     stopDelegates,
     stopDelegate,
+    stopping,
+    stopTask,
+    canStop,
+    stopAllTasks,
     latestRun,
     lostDelegates,
     rerunPlan,

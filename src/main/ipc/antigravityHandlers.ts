@@ -19,11 +19,6 @@ import { AGY_DISABLED_MESSAGE } from '../adapters/antigravity/agyChat'
 import { secretsReady } from '../services/secretsHost'
 import { handleIpc } from './typedIpc'
 
-export interface AntigravityModelInfo {
-  key: string
-  displayName: string
-}
-
 /**
  * The chat models `agy acp` offers on the configured sign-in, from a short
  * session (no prompt, so nothing is billed) or the cache a live chat keeps.

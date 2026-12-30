@@ -1,4 +1,4 @@
-// No cache here: the provider caches the probe (Ollama's `OllamaService.supportsTools`,
+// No cache here: the provider caches the probe (Ollama's `OllamaService.probeModel`,
 // invalidated on pull/delete), and a second cache on the effective caps would go stale on a
 // re-pull. The static brand descriptor is the floor; the flip is applied on every resolve.
 
@@ -83,17 +83,4 @@ export async function resolveModelCapabilities(
     ...(probe.thinkLevels !== undefined && { thinkLevels: probe.thinkLevels }),
     ...(probe.efforts?.length && { efforts: probe.efforts })
   }
-}
-
-/**
- * Resolve the EFFECTIVE capabilities for a brand's selected model. Thin wrapper
- * around resolveModelCapabilities for callers that do not need context length.
- */
-export async function resolveCapabilities(
-  provider: HttpProvider,
-  brand: AgentBrand,
-  model: string
-): Promise<AdapterCapabilities> {
-  const { capabilities } = await resolveModelCapabilities(provider, brand, model)
-  return capabilities
 }

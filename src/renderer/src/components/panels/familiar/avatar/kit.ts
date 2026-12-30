@@ -50,7 +50,6 @@ export type FamiliarBrowShape = 'raised' | 'worried' | 'annoyed'
 export interface FamiliarExpressionDef {
   label: string
   hint: string
-  chip: string
   eyes: FamiliarEyeShape
   mouth: FamiliarMouthShape
   blush?: number
@@ -315,7 +314,6 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
   idle: {
     label: 'Idle',
     hint: 'nothing queued',
-    chip: 'idle',
     eyes: 'open',
     mouth: 'omega',
     blush: 0.35,
@@ -324,7 +322,6 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
   asleep: {
     label: 'Asleep',
     hint: 'off / outside uptime',
-    chip: 'asleep',
     eyes: 'sleep',
     mouth: 'sleepy',
     zzz: true
@@ -332,7 +329,6 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
   working: {
     label: 'Working',
     hint: 'run in progress',
-    chip: 'running',
     eyes: 'focus',
     mouth: 'hum',
     blink: true,
@@ -342,7 +338,6 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
   needs: {
     label: 'Needs you',
     hint: 'approval queued / parked',
-    chip: 'needs you',
     eyes: 'wide',
     mouth: 'o',
     brows: 'raised',
@@ -351,7 +346,6 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
   done: {
     label: 'Done',
     hint: 'run finished / approved',
-    chip: 'done',
     eyes: 'happy',
     mouth: 'smile',
     blush: 0.62,
@@ -360,7 +354,6 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
   failed: {
     label: 'Failed',
     hint: 'run errored',
-    chip: 'failed',
     eyes: 'squeeze',
     mouth: 'wobble',
     brows: 'worried',
@@ -369,7 +362,6 @@ export const EXPR: Readonly<Record<FamiliarExpression, FamiliarExpressionDef>> =
   denied: {
     label: 'Denied',
     hint: 'policy blocked a call',
-    chip: 'blocked',
     eyes: 'flat',
     mouth: 'frown',
     brows: 'annoyed'
@@ -815,11 +807,3 @@ export const SPECIES: Readonly<Record<FamiliarSpeciesId, FamiliarSpecies>> = {
     crop: [56, 34]
   }
 }
-
-/** Reaction labels and the expression they flash. */
-export const REACTIONS = [
-  ['Approved', 'done'],
-  ['Denied', 'denied'],
-  ['Run failed', 'failed'],
-  ['New approval', 'needs']
-] as const satisfies readonly (readonly [string, FamiliarExpression])[]

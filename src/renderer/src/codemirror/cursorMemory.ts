@@ -53,11 +53,6 @@ export function recallCursor(filepath: string): CursorPosition | null {
   return position
 }
 
-/** Drop the entry for `filepath`. Safe for paths that were never recorded. */
-export function forgetCursor(filepath: string): void {
-  positions.delete(normalizePath(filepath))
-}
-
 /** Drop every entry. Test-only. */
 export function _resetCursorMemory(): void {
   positions.clear()

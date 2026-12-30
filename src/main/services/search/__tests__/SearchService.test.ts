@@ -189,6 +189,24 @@ describe('SearchService', () => {
     expect(results()).toEqual([])
   })
 
+  it('keeps a search with matches when one path could not be read', async () => {
+    service.start(baseOptions, sender)
+    children[0].stderr.write('rg: ./private: Permission denied (os error 13)\n')
+    children[0].stdout.write(`${matchLine('src/a.ts', 3)}\n`)
+    await afterMacrotask()
+    children[0].emit('close', 2)
+    await vi.waitFor(() => expect(dones()).toHaveLength(1))
+    expect(dones()[0]).not.toHaveProperty('error')
+    expect(dones()[0].stats.matches).toBe(1)
+
+    service.start(baseOptions, sender)
+    children[1].stderr.write('regex parse error\n')
+    await afterMacrotask()
+    children[1].emit('close', 2)
+    await vi.waitFor(() => expect(dones()).toHaveLength(2))
+    expect(dones()[1].error).toBe('regex parse error')
+  })
+
   it('cancel kills the child and reports cancelled once', async () => {
     const id = service.start(baseOptions, sender)
     const child = children[0]

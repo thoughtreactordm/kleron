@@ -8,7 +8,6 @@ import {
   releaseProject,
   releaseAllForThisProcess,
   isClaimedByOther,
-  listClaimedByOthers,
   claimHolder
 } from '../ProjectClaimRegistry'
 
@@ -40,7 +39,6 @@ describe('ProjectClaimRegistry', () => {
   it('claims a free project and reports it as owned (not claimed by others)', () => {
     expect(claimProject('/proj/a')).toBe(true)
     expect(isClaimedByOther('/proj/a')).toBe(false)
-    expect(listClaimedByOthers()).toEqual([])
   })
 
   it('re-claiming its own project succeeds (idempotent)', () => {
@@ -51,7 +49,6 @@ describe('ProjectClaimRegistry', () => {
   it('refuses a project held by a live OTHER instance', () => {
     writeRegistry({ '/proj/b': { pid: LIVE_OTHER_PID, claimedAt: 'x' } })
     expect(isClaimedByOther('/proj/b')).toBe(true)
-    expect(listClaimedByOthers()).toEqual(['/proj/b'])
     expect(claimProject('/proj/b')).toBe(false)
   })
 
@@ -75,7 +72,8 @@ describe('ProjectClaimRegistry', () => {
       '/proj/margin': { pid: LIVE_OTHER_PID, claimedAt: new Date(bootMs - 3_000).toISOString() },
       '/proj/before': { pid: LIVE_OTHER_PID, claimedAt: new Date(bootMs - 6_000).toISOString() }
     })
-    expect(listClaimedByOthers().sort()).toEqual(['/proj/after', '/proj/margin'])
+    expect(isClaimedByOther('/proj/after')).toBe(true)
+    expect(isClaimedByOther('/proj/margin')).toBe(true)
     expect(isClaimedByOther('/proj/before')).toBe(false)
   })
 
@@ -111,7 +109,7 @@ describe('ProjectClaimRegistry', () => {
   })
 
   it('records this build on its claims and names another instance’s (WS35-19)', () => {
-    initProjectClaimRegistry(dir, undefined, 'dev')
+    initProjectClaimRegistry(dir, 'dev')
     claimProject('/proj/a')
     const raw = JSON.parse(fs.readFileSync(path.join(dir, 'open-projects.json'), 'utf8'))
     expect(raw['/proj/a'].build).toBe('dev')
@@ -131,7 +129,7 @@ describe('ProjectClaimRegistry', () => {
 
   it('creates a registry directory that does not exist yet', () => {
     const nested = path.join(dir, 'packaged-userData')
-    initProjectClaimRegistry(nested, undefined, 'dev')
+    initProjectClaimRegistry(nested, 'dev')
     expect(claimProject('/proj/a')).toBe(true)
   })
 

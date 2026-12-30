@@ -194,6 +194,7 @@ import { useSettingsFields, settingModel } from '@renderer/composables/useSettin
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSecretsStatus } from '@renderer/composables/useSecretsStatus'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
+import { errorMessage } from '@shared/errorStrategy'
 import type { SecretSettingKey } from '@shared/settings/secrets'
 import {
   DECISION_TRANSPORT_IDS,
@@ -296,7 +297,7 @@ async function runTest(transport?: DecisionTransportId): Promise<void> {
       outcome: {
         failures: [],
         durationMs: 0,
-        error: err instanceof Error ? err.message : String(err)
+        error: errorMessage(err)
       }
     }
   } finally {

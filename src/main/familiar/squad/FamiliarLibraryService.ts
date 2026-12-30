@@ -162,13 +162,14 @@ export class FamiliarLibraryService {
     try {
       entries = fs.readdirSync(this.deps.personalBaseDir, { withFileTypes: true })
     } catch (err) {
+      // personal library folder doesn't exist until the first personal save
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return []
       recordDiagnostic({
         level: 'warn',
         tag: 'squad:library-stores',
         msg: 'could not list personal artifact stores',
         data: { error: serializeError(err) }
       })
-      // personal library folder doesn't exist until the first personal save
       return []
     }
     const stores: ArtifactStoreService[] = []

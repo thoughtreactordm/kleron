@@ -12,6 +12,7 @@ import {
   type JobState,
   type SquadSnapshot
 } from '../../../../shared/familiar/squad'
+import { setDiagnosticsSink } from '../../../diagnostics/record'
 import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
 import type { FamiliarsSkip, SpaceEntry } from '../../../../shared/spaces'
 import type {
@@ -46,7 +47,6 @@ import { ABOUT_YOU_MAX_CHARS, SquadAboutYou } from '../aboutYou'
 import { SquadRoster } from '../SquadRoster'
 import { jobPrompt } from '../jobBrief'
 import { SquadStore } from '../SquadStore'
-import type { LandResult } from '../landJob'
 
 const squadSql = import.meta.glob('../sql/*.sql', {
   query: '?raw',
@@ -127,9 +127,6 @@ interface Harness {
   dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
   /** card-1's workstream integration branch. */
   cardBase?: string
-  /** What landing a finished job answers; unset, the host has no `land`. */
-  landResult?: LandResult
-  landed: { branch: string; base: string; worktree: string }[]
   /** Every card git metadata write (branch / prUrl auto-capture). */
   cardUpdates: { spaceId: string; cardId: string; patch: { branch?: string; prUrl?: string } }[]
   /** When set, `updateCard` rejects with this error to verify non-blocking behavior. */
@@ -138,6 +135,8 @@ interface Harness {
   aboutYou?: SquadAboutYou
   /** Playbook editor bridge (`SquadRoster`); unset, the host has none. */
   playbooks?: SquadRoster
+  /** What Smart Routing picks; unset, the host has no router. */
+  routeModel?: SquadHostDeps['routeModel']
   /** Why automatic runs skip SPACE; unset, they run there. */
   skip?: FamiliarsSkip | null
   make(): SquadHost
@@ -171,7 +170,6 @@ function harness(db = openDb()): Harness {
     prs: new Map(),
     prReads: 0,
     transitions: [],
-    landed: [],
     cardUpdates: [],
     dispatchResult: (input) => {
       const wt = typeof input.worktree === 'object' ? input.worktree : null
@@ -207,11 +205,6 @@ function harness(db = openDb()): Harness {
         updateCard: async (spaceId, cardId, patch) => {
           self.cardUpdates.push({ spaceId, cardId, patch })
           if (self.cardUpdateError) throw self.cardUpdateError
-        },
-        land: async (j) => {
-          self.landed.push({ branch: j.branch, base: j.base, worktree: j.worktree })
-          if (!self.landResult) throw new Error('no landResult set')
-          return self.landResult
         },
         dispatch: async (input) => {
           self.dispatched.push(input)
@@ -252,6 +245,7 @@ function harness(db = openDb()): Harness {
         onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
         ...(self.aboutYou ? { aboutYou: self.aboutYou } : {}),
         ...(self.playbooks ? { playbooks: self.playbooks } : {}),
+        ...(self.routeModel ? { routeModel: self.routeModel } : {}),
         now: () => clock
       }
       return new SquadHost(deps)
@@ -399,6 +393,23 @@ describe('caps (§5): each one holds the job with a reason', () => {
     await queue('pip')
     const second = await queue('orin')
     expect(second.waitReason).toBe('1 jobs are already running (the cap)')
+  })
+
+  it('records a quota that cannot be read once per agent, and starts the work', async () => {
+    const sink = vi.fn()
+    setDiagnosticsSink(sink)
+    try {
+      h.squad.familiars[0] = familiar('pip', { agent: 'claude' })
+      h.usage.get = () => {
+        throw new Error('meter down')
+      }
+      for (let i = 0; i < 3; i++) await queue()
+      const failed = sink.mock.calls.filter(([r]) => /^quota reading failed/.test(r.msg))
+      expect(failed.map(([r]) => r.data.brand)).toEqual(['claude'])
+      expect(h.dispatched.length).toBeGreaterThan(0)
+    } finally {
+      setDiagnosticsSink(null)
+    }
   })
 
   it('the quota reserve on the agent’s subscription window', async () => {
@@ -724,6 +735,37 @@ describe('asks (WS37-4)', () => {
     const spendFor = h.host.asks().map((a) => (a.ask.kind === 'spend' ? a.ask.jobId : null))
     // One each, and no more: the test clock stands still, so their order is the ids'.
     expect(spendFor.sort()).toEqual([first.id, second.id].sort())
+  })
+
+  it('a spent allowance holds a job Smart Routing sends to a paid model, and asks once', async () => {
+    paidSquad()
+    await queue('orin')
+    h.chats.set('chat-1', running({ costUsd: 6 }))
+    await h.host.pump()
+
+    h.squad.familiars[0] = familiar('pip', { agent: 'claude' })
+    h.routeModel = vi.fn(async () => ({ agent: 'openrouter:some/model' }))
+    h.host.dispose('off')
+    h.host = h.make()
+    const before = h.dispatched.length
+    const j = await queue('pip')
+    await h.host.pump()
+    await h.host.pump()
+
+    expect(h.dispatched).toHaveLength(before)
+    expect(job(j.id)).toMatchObject({
+      state: 'parked',
+      waitReason: "This week's $5 allowance is spent ($6.00)"
+    })
+    const asks = h.host.asks().filter((a) => 'jobId' in a.ask && a.ask.jobId === j.id)
+    expect(asks).toHaveLength(1)
+    expect(asks[0].ask).toMatchObject({ why: expect.stringContaining('runs on openrouter') })
+    // The router is itself a model call, so a held job must not ask it again every pump.
+    expect(h.routeModel).toHaveBeenCalledOnce()
+
+    await h.host.actOnAsk(asks[0].id, 'do')
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'running', spendAllowed: true })
   })
 
   it('Send posts your edited draft in place of the job’s (WS37-11)', async () => {
@@ -1060,9 +1102,7 @@ describe('workstream integration branch & In Review entry (SH9)', () => {
 
   it('finished card job with integrationBranch enters in-review without auto-landing to done (SH9)', async () => {
     h.cardBase = 'ws9/integration'
-    h.landResult = { ok: true, moved: true }
     const finished = await finishCardJob()
-    expect(h.landed).toEqual([])
     expect(finished).toMatchObject({ state: 'in-review', base: 'ws9/integration', costUsd: 0.1 })
     expect(finished.landedOn).toBeUndefined()
     expect(finished.prUrl).toBeUndefined()
@@ -1624,6 +1664,22 @@ describe("Orin's cross-space brief: one Hub job (WS37-26)", () => {
       '- PR opened: Fix the flaky test (Kleron) · https://github.com/o/r/pull/7'
     )
     expect(job(j.id).brief).toContain('## What the squad saw')
+  })
+
+  it('lists a card job that ended without a PR as in review, not as a PR', async () => {
+    const card = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
+    await h.host.pump()
+    h.chats.set(
+      job(card.id).chatId!,
+      running({ report: { status: 'done', reply: 'Committed on my branch.' } })
+    )
+    await h.host.pump()
+    expect(job(card.id).state).toBe('in-review')
+    await brief()
+    await h.host.pump()
+    const { prompt } = h.hubDispatched[0]
+    expect(prompt).toContain(`- In Review, no PR: ${card.title} (Kleron · card card-1)`)
+    expect(prompt).not.toContain('PR opened: ')
   })
 
   it('keeps the whole reply as the brief, done, never read as a PR of its own', async () => {

@@ -7,6 +7,7 @@ const fs = require('fs')
 const path = require('path')
 const https = require('https')
 const crypto = require('crypto')
+const { pipeline } = require('stream')
 const { execFileSync } = require('child_process')
 
 const PIPER_VERSION = '2023.11.14-2'
@@ -68,8 +69,11 @@ function download(url, dest) {
             res.resume()
             return reject(new Error(`GET ${u} → ${res.statusCode}`))
           }
-          res.pipe(file)
-          file.on('finish', () => file.close(() => resolve()))
+          // Unlike pipe, this also fails when the connection drops mid-body.
+          pipeline(res, file, (err) => {
+            if (err) fs.rm(dest, { force: true }, () => reject(err))
+            else resolve()
+          })
         })
         .on('error', (err) => {
           fs.rm(dest, { force: true }, () => reject(err))
@@ -153,8 +157,11 @@ async function fetchVoice() {
     const dest = path.join(VOICES_DIR, name)
     if (fs.existsSync(dest) && !force) continue
     console.log(`Downloading voice ${name}…`)
-    await download(`${VOICE_BASE}/${name}`, dest)
-    verify(dest, name)
+    // Only a verified file gets the final name, which later runs take as good.
+    const part = `${dest}.part`
+    await download(`${VOICE_BASE}/${name}`, part)
+    verify(part, name)
+    fs.renameSync(part, dest)
   }
   console.log(`Voice → ${VOICES_DIR}/${VOICE_ID}.onnx`)
 }

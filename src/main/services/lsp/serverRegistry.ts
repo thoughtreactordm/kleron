@@ -375,15 +375,6 @@ export function filterDisabledServers(
   return registry.filter((config) => !off.has(config.id))
 }
 
-/** `builtins ++ catalog ++ user`, merged by id — the full registry for `options`. */
-export function composeLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
-  return mergeRegistries(
-    builtinLanguageServers(options),
-    catalogLanguageServers(options),
-    userLanguageServers()
-  )
-}
-
 /**
  * Kleron's own registry, composed on first use. Lazy because building it touches the filesystem,
  * and `__dirname` locates Kleron's `node_modules`; under Vitest there is no `__dirname`, so the

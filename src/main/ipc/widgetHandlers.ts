@@ -539,7 +539,6 @@ export function registerWidgetHandlers(): void {
     return link
   })
   handleIpc('widgets:unlinkDev', async (_e, id: unknown): Promise<boolean> => unlinkDevWidget(id))
-  handleIpc('widgets:listDevLinks', async (): Promise<WidgetDevLink[]> => listDevLinks())
 
   handleIpc('widgets:install', async (_e, req: unknown): Promise<WidgetInstallResult> => {
     const result = await installWidget(req, { targetRoot: widgetsRoot() })
@@ -910,22 +909,6 @@ export function unlinkDevWidget(id: unknown): boolean {
     })
   }
   return removed
-}
-
-export function listDevLinks(): WidgetDevLink[] {
-  requireDevMode()
-  return widgetRegistry.storedDevLinks().map((stored) => {
-    const active = widgetRegistry.devLinkOf(stored.id)
-    if (active) return active
-    const manifest = widgetRegistry.get(stored.id)
-    return {
-      id: stored.id,
-      name: manifest?.name ?? stored.id,
-      mode: stored.mode,
-      dir: stored.dir,
-      ...(stored.devServerUrl ? { devServerUrl: stored.devServerUrl } : {})
-    }
-  })
 }
 
 interface ResolvedDraft {

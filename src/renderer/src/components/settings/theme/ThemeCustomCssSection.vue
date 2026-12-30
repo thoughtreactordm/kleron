@@ -191,7 +191,13 @@ async function onResetCss(): Promise<void> {
   draftCss.value = ''
   cssError.value = null
   try {
-    await settingsStore.set('theme.customCss', '')
+    const cleared = await settingsStore.set('theme.customCss', '', {
+      errorTitle: "Couldn't clear Custom CSS"
+    })
+    if (!cleared) {
+      draftCss.value = previous
+      return
+    }
     toast.add({
       title: 'Custom CSS cleared',
       icon: 'i-tabler-rotate',

@@ -277,8 +277,6 @@ export interface DiagnosisRepoDetection {
 
   plannedForkClonePath: string
 
-  plannedBranch: string
-
   ghAuth: DiagnosisGhAuthStatus
 }
 
@@ -323,8 +321,6 @@ export interface DiagnosisDiffSummary {
   files: DiagnosisDiffFile[]
   totalAdditions: number
   totalDeletions: number
-  statText: string
-
   diffPreview: string
   truncated: boolean
 }

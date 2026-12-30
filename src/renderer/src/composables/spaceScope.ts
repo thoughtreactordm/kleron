@@ -77,7 +77,7 @@ export function spaceSlots<S extends object>(init: () => S): SpaceSlots<S> {
 /**
  * Wrap a change-event callback so it runs only for the shown space. For
  * components, which show only that space and reload when they remount on a
- * switch. Stores route the tag themselves (see `routeTag`).
+ * switch. Stores route the tag themselves.
  */
 export function onlyShown(cb: () => void): (tag?: Partial<SpaceTag>) => void {
   return (tag) => {
@@ -88,22 +88,6 @@ export function onlyShown(cb: () => void): (tag?: Partial<SpaceTag>) => void {
 /** Whether a change event's tag touches the shown space. An untagged event does. */
 export function isShown(tag: Partial<SpaceTag> | undefined): boolean {
   return isForSpace(tag, shownSpaceId.value)
-}
-
-/**
- * Route a tagged change event: `shown` runs when it touches the shown space,
- * and every other space it names joins `stale`, to refresh when it is shown
- * next. An untagged event counts as the shown space's.
- */
-export function routeTag(
-  tag: Partial<SpaceTag> | undefined,
-  stale: Set<SpaceId>,
-  shown: () => void
-): void {
-  const ids = tag?.spaceIds
-  if (!ids) return shown()
-  for (const id of ids) if (id !== shownSpaceId.value) stale.add(id)
-  if (isShown(tag)) shown()
 }
 
 /**

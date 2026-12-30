@@ -1,8 +1,9 @@
+import type { RewindPoint } from '@shared/streamEvents'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { ChatMessagePart, ChatMessageRole } from '@shared/chat'
+import type { AnswerVersions } from '@shared/chatDb'
 
 export type { ChatMessagePart, ChatMessageRole } from '@shared/chat'
-export type { DiffCardFile } from '@shared/diffCard'
 
 /**
  * One item from the agent's task-tracking tools (Claude `TaskCreate` / `TaskUpdate`, verified on
@@ -49,4 +50,6 @@ export interface ChatMessage {
   baselineSha?: string
   /** Files dirty before this turn — excluded from the agent diff. */
   untrackedBaseline?: string[]
+  rewindPoint?: RewindPoint
+  answers?: AnswerVersions
 }

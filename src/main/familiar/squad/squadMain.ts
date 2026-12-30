@@ -17,12 +17,10 @@ import {
   type SquadEventSwitches
 } from '../../../shared/familiar/squad'
 import type {
-  FamiliarLibraryClaimInput,
   FamiliarLibraryListFilter,
   FamiliarLibraryPinInput,
   FamiliarLibraryPromoteInput,
-  FamiliarLibraryRemoveInput,
-  FamiliarLibrarySaveInput
+  FamiliarLibraryRemoveInput
 } from '../../../shared/familiar/library'
 import { FAMILIAR_IPC } from '../../../shared/familiar/squad'
 import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
@@ -748,16 +746,6 @@ export function installSquad(): void {
     running ? running.library.list(filter) : []
   )
   handleIpc('squad:library-read', (_e, id: string) => (running ? running.library.read(id) : null))
-  handleIpc('squad:library-save', (_e, input: FamiliarLibrarySaveInput) => {
-    const library = running?.library
-    if (!library) throw new Error('The squad is off: turn on Familiar first.')
-    return library.save(input)
-  })
-  handleIpc('squad:library-claim', (_e, input: FamiliarLibraryClaimInput) => {
-    const library = running?.library
-    if (!library) throw new Error('The squad is off: turn on Familiar first.')
-    return library.claim(input)
-  })
   handleIpc('squad:library-pin', (_e, input: FamiliarLibraryPinInput) => {
     const library = running?.library
     if (!library) throw new Error('The squad is off: turn on Familiar first.')
@@ -822,6 +810,7 @@ function installChatAppIpc(): void {
   handleIpc(FAMILIAR_IPC.connectorPair, () => chatHub().pair())
   handleIpc(FAMILIAR_IPC.connectorUnpair, () => chatHub().unpair())
   handleIpc(FAMILIAR_IPC.connectorTest, () => chatHub().sendTest())
+  handleIpc(FAMILIAR_IPC.connectorRetry, () => chatHub().restart())
 }
 
 /**

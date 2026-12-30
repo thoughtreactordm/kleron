@@ -124,7 +124,7 @@ describe('createAgentContainment', () => {
 
     const wrapped = containment.wrap(
       { command: 'agy', args: ['acp', '--disable-telemetry'] },
-      { role: 'acp-agy', sessionKey: 'conv-1' }
+      { role: 'acp-agy' }
     )
 
     expect(probe).toHaveBeenCalledTimes(1)
@@ -162,7 +162,7 @@ describe('createAgentContainment', () => {
 
     const wrapped = containment.wrap(
       { command: 'codex', args: ['app-server', '--listen', 'stdio://'] },
-      { role: 'codex', sessionKey: 'conv-gated', gated: true }
+      { role: 'codex', gated: true }
     )
 
     expect(wrapped.command).toBe('systemd-run')
@@ -301,10 +301,8 @@ describe('cliRunner OOM reporting integration', () => {
     const scope = {
       unitName: 'kleron-agent-delegate-node-1-1.scope',
       memoryLimitBytes: 64 * MIB,
-      role: 'delegate-node',
       inspectExit: vi.fn(async () => ({
         oomKilled: true,
-        unitResult: 'oom-kill',
         memoryPeakBytes: 64 * MIB,
         memoryLimitBytes: 64 * MIB,
         unitName: 'kleron-agent-delegate-node-1-1.scope'
@@ -342,10 +340,8 @@ describe('cliRunner OOM reporting integration', () => {
     const scope = {
       unitName: 'kleron-agent-acp-agy-1-1.scope',
       memoryLimitBytes: 128 * MIB,
-      role: 'acp-agy',
       inspectExit: vi.fn(async () => ({
         oomKilled: true,
-        unitResult: 'oom-kill',
         memoryPeakBytes: 128 * MIB,
         memoryLimitBytes: 128 * MIB,
         unitName: 'kleron-agent-acp-agy-1-1.scope'
@@ -360,7 +356,7 @@ describe('cliRunner OOM reporting integration', () => {
       command: process.execPath,
       args: ['-e', 'process.exit(137)'],
       cwd: process.cwd(),
-      containment: { role: 'acp-agy', sessionKey: 'conv-1', gated: true },
+      containment: { role: 'acp-agy', gated: true },
       onStderrLine: () => {}
     })
 
@@ -368,7 +364,6 @@ describe('cliRunner OOM reporting integration', () => {
     expect(exit.code).toBe(137)
     expect(exit.oom).toEqual({
       oomKilled: true,
-      unitResult: 'oom-kill',
       memoryPeakBytes: 128 * MIB,
       memoryLimitBytes: 128 * MIB,
       unitName: 'kleron-agent-acp-agy-1-1.scope'

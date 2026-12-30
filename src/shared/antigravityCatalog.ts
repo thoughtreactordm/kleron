@@ -5,13 +5,6 @@
 /** Display vendor of an Antigravity model; Antigravity fronts several. */
 export type AntigravityModelVendor = 'Google' | 'Anthropic' | 'OpenAI' | 'Other'
 
-/** One entry of the chat picker's Antigravity model list. */
-export interface AntigravityCatalogModel {
-  key: string
-  displayName: string
-  vendor: AntigravityModelVendor
-}
-
 /** Why a catalog is degraded, as main reports it. */
 export interface AntigravityCatalogHealth {
   state: 'ok' | 'degraded'

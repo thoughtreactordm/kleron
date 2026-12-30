@@ -209,7 +209,7 @@ describe('KanbanBoard', () => {
     rail!.dispatchEvent(drop)
     await settle()
 
-    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', 1)
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', undefined)
     expect(kanban.cardByTaskId('a')?.status).toBe('doing')
 
     // Expand back
@@ -361,8 +361,38 @@ describe('KanbanBoard', () => {
     doingDropZone.dispatchEvent(drop)
     await settle()
 
-    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', expect.any(Number))
-    expect(api.kanbanMoveCard).toHaveBeenCalledWith('b', 'doing', expect.any(Number))
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', undefined)
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('b', 'doing', undefined)
+  })
+
+  it('drops a card between two others even when it is newer than both', async () => {
+    const { kanban } = await mountBoard({
+      cards: [
+        card('a', 'todo', 0),
+        card('b', 'todo', 1),
+        card('c', 'doing', 0, { created: '2027-01-01T00:00:00.000Z' })
+      ]
+    })
+    const place = (id: string, top: number): void => {
+      cardEl(id).getBoundingClientRect = () => ({ top, height: 20 }) as DOMRect
+    }
+    place('a', 0)
+    place('b', 20)
+
+    const dt = makeDataTransfer()
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dt })
+    cardEl('c').dispatchEvent(dragStart)
+    const drop = new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 15 })
+    Object.defineProperty(drop, 'dataTransfer', { value: dt })
+    cardEl('b').dispatchEvent(drop)
+    await settle()
+
+    expect(kanban.cardsByColumn.todo.map((c) => [c.taskId, c.order])).toEqual([
+      ['a', 0],
+      ['c', 1],
+      ['b', 2]
+    ])
   })
 
   it('assigns an unassigned card when dropped onto a workstream group, without stealing assigned cards', async () => {
@@ -420,7 +450,7 @@ describe('KanbanBoard', () => {
     ws2Group.dispatchEvent(drop2)
     await settle()
 
-    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', expect.any(Number))
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('a', 'doing', undefined)
     expect(api.kanbanUpdateCard).not.toHaveBeenCalledWith(
       'a',
       expect.objectContaining({ workstream: 'WS2' })

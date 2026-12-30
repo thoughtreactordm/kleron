@@ -100,14 +100,6 @@ export class DiagnosticsLog {
     this.headerProvider = provider
   }
 
-  get sinkDropped(): number {
-    return this.sinkDroppedCount
-  }
-
-  get sizeBytes(): number {
-    return this.bytes
-  }
-
   private bucketPass(level: string): boolean {
     if (level === 'warn' || level === 'error') return true
     const now = Date.now()

@@ -109,7 +109,6 @@ export class PreviewServerLifecycle {
 
     const runId = ++record.runId
     const run: DevServerRun<IPty> = new DevServerRun<IPty>({
-      runId,
       ptyId: `preview:${session.id}`,
       term,
       registry: ptyRegistry,
@@ -252,9 +251,12 @@ export class PreviewServerLifecycle {
     record.lastFailure = null
     this.events.emitChanged(session)
 
+    const runId = ++record.runId
     try {
       await this.view.mount(record, staticUrl)
     } catch (err) {
+      // A stop or restart during the mount rejects loadURL; that is not a crash of the current run.
+      if (record.runId !== runId || session.status !== 'starting') return session
       const message = (err as Error).message
       this.failSession(
         record,
@@ -273,7 +275,7 @@ export class PreviewServerLifecycle {
       return session
     }
 
-    if (session.status !== 'starting') return session
+    if (record.runId !== runId || session.status !== 'starting') return session
 
     session.url = staticUrl
     session.status = 'ready'

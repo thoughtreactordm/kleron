@@ -6,6 +6,7 @@ import os from 'os'
 import path from 'path'
 import { checkWithinWorkspace } from '../services/projectState'
 import {
+  assertMovable,
   describeFsError,
   EXPLORER,
   freeSiblingName,
@@ -102,10 +103,10 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
     const execFileAsync = promisify(execFile)
     const { stdout } = await execFileAsync(
       'git',
-      ['ls-files', '--cached', '--others', '--exclude-standard'],
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
       { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
     )
-    const files = stdout.split('\n').filter(Boolean)
+    const files = stdout.split('\0').filter(Boolean)
     if (files.length > 0) return files
   } catch (err) {
     recordIpcRefusal('fs', 'fs:listAllFiles', err, { rootDir }, 'debug')
@@ -239,11 +240,6 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     return writeTempFile('kleron-attachments', ext, match[2])
   })
 
-  handleIpc('fs:ensureDir', async (_event, dirPath: string) => {
-    const resolved = gate(dirPath, 'create')
-    await readable(resolved, () => fs.promises.mkdir(resolved, { recursive: true }))
-  })
-
   handleIpc('fs:exists', async (_event, filePath: string): Promise<FsExistsResult> => {
     const check = checkWithinWorkspace(filePath)
     if (!check.ok) {
@@ -268,7 +264,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
       const resolved = gate(path.join(dirPath, name), 'create')
       await readable(resolved, async () => {
         await fs.promises.mkdir(path.dirname(resolved), { recursive: true })
-        await fs.promises.writeFile(resolved, '', 'utf-8')
+        await fs.promises.writeFile(resolved, '', { flag: 'wx' })
       })
       return resolved
     }
@@ -288,6 +284,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     async (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
       const resolvedOld = gate(oldPath, 'rename')
       const resolvedNew = gate(newPath, 'rename')
+      await assertMovable(resolvedOld, resolvedNew, EXPLORER)
       try {
         await fs.promises.rename(resolvedOld, resolvedNew)
       } catch (err) {

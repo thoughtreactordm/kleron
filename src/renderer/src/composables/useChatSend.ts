@@ -2,7 +2,10 @@ import { computed, watch } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useUsageStore } from '@renderer/stores/usage'
-import { notifyError } from '@renderer/utils/notifyError'
+import { diagEvent } from '@renderer/diagnostics/install'
+import { claimPinnedCardForChat } from '@renderer/utils/claimPinnedCard'
+import { nameFiles } from '@renderer/utils/changedFiles'
+import { notifyError, type NotifyErrorAction } from '@renderer/utils/notifyError'
 import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
 import {
   countPriorTurns,
@@ -16,9 +19,10 @@ import type { AgentConfig, ChatMessage } from '@renderer/types'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { HandoffDividerPart } from '@shared/chat'
-import type { StreamEvent } from '@shared/streamEvents'
+import type { RewindTarget, StreamEvent } from '@shared/streamEvents'
 import type { SessionStopReason } from '@shared/sessionStop'
-import { continuePrompt } from '@shared/turnCutOff'
+import { errorMessage } from '@shared/errorStrategy'
+import { continuePrompt, cutOffByUser } from '@shared/turnCutOff'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { IsolationFailedError, placementChangeNote, samePlace } from '@shared/chatPlacement'
 import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
@@ -56,6 +60,16 @@ export function waitForParserEvent(
   })
 }
 
+/** False when the turn ends with nothing said. A slow answer counts as one. */
+async function waitForRewindAnswer(terminalId: string): Promise<boolean> {
+  const first = await waitForParserEvent(
+    terminalId,
+    [...REWIND_ANSWERS, ...REWIND_FAILURES],
+    REWIND_ANSWER_TIMEOUT_MS
+  ).catch(() => null)
+  return !first || REWIND_ANSWERS.includes(first.type)
+}
+
 /**
  * Stop a conversation's live session and wait for its closing event, so that
  * event cannot land on (and reap) the session started next.
@@ -71,7 +85,7 @@ export async function endStreamSession(convId: string, reason: SessionStopReason
 /**
  * Pending handoff state owed to a conversation's session until a non-slash turn
  * carrying it is accepted (`sent === true`). Survives Stop-during-setup,
- * rejected sends, `/review`, and `/compact` (spec-mid-chat-agent-handoff §5).
+ * rejected sends, slash commands, and `/compact` (spec-mid-chat-agent-handoff §5).
  */
 interface OwedHandoff {
   /** Watermark message id for `A -> B -> A` delta catch-up; omitted for full handoff. */
@@ -110,6 +124,49 @@ export function compactUnsupportedReason(agent: AgentConfig | null): string | nu
 interface CompactCommand {
   focus?: string
 }
+
+/** A retry of the chat's last turn, whose question is the `userMsgId` it is sent with. */
+export interface RetriedTurn {
+  /**
+   * The agent has the message. Until this runs, the chat and its saved session are as they were; a
+   * retry that fails throws, and one that is stopped returns without calling it.
+   */
+  onAccepted: () => Promise<void>
+  /**
+   * Ask in the agent's own session, cut off here, instead of sending it the history. Any failure
+   * throws `RewindFailedError`, and the retry can go on without it.
+   */
+  rewind?: RewindTarget
+  note?: string
+}
+
+/** A slash command must stay first in its message, so it goes without the note. */
+export function withNote(note: string | undefined, prompt: string): string {
+  return note && !prompt.trimStart().startsWith('/') ? `${note}\n\n${prompt}` : prompt
+}
+
+/** An agent whose answer is not the newest doesn't know what the later ones did to the files. */
+function otherAnswersNote(messages: readonly ChatMessage[], messageId?: string): string {
+  const at = messages.findIndex((m) => m.id === messageId)
+  const answers = messages.slice(0, Math.max(at, 0)).findLast((m) => m.role === 'user')?.answers
+  if (!answers?.otherFiles?.length || answers.shown === answers.total) return ''
+  return `After your last answer, another attempt at the same question changed ${nameFiles(answers.otherFiles)}. Look at them first.`
+}
+
+export class RewindFailedError extends Error {}
+
+/** The first of these after a rewound send says whether the cut session works. */
+const REWIND_ANSWERS = [
+  'agent:reasoning',
+  'agent:thinking',
+  'agent:tool-use',
+  'agent:file-edit',
+  'agent:shell-cmd',
+  'agent:permission-request',
+  'turn:waiting'
+]
+const REWIND_FAILURES = ['turn:end', 'agent:error', 'agent:complete']
+const REWIND_ANSWER_TIMEOUT_MS = 20_000
 
 export interface SendMessageOptions {
   /** Retry action for a failed agent start. Omitted, the error has no action. */
@@ -184,6 +241,9 @@ export function useChatSend() {
       return false
     })
     if (persisted === false) return
+    if (!queued.pinClaimHandled) {
+      await claimPinnedCardForChat(convId, queued.parts)
+    }
     // Name the chat from this message now, not after the first reply. Failures report nothing, so
     // the send never waits on it. A config without a brand is a Claude agent, as everywhere else
     // in the send path.
@@ -197,6 +257,7 @@ export function useChatSend() {
     const agent = chatStore.agentConfigFor(convId)
     if (!agent) return
     if (usesStreamSession(agent, settingsStore)) {
+      if (await sendIntoCutSession(agent, queued, convId, opts.onRetry)) return
       await streamSessionKickoff(
         agent,
         queued.agentPrompt,
@@ -211,7 +272,10 @@ export function useChatSend() {
     const sendEffort = chatStore.effectiveEffortFor(convId)
     await kickoff({
       agent,
-      prompt: queued.agentPrompt,
+      prompt: withNote(
+        otherAnswersNote(chatStore.getMessagesFor(convId), userMsg.id),
+        queued.agentPrompt
+      ),
       effort:
         agent.capability && sendEffort
           ? normalizeReasoningEffort(agent.capability, sendEffort)
@@ -219,6 +283,57 @@ export function useChatSend() {
       fafo: chatStore.fafoFor(convId),
       userMsgId: userMsg.id
     })
+  }
+
+  /**
+   * The first message after a rewind goes into Claude's own session, cut off where the chat now
+   * ends. False when there is no such session, or it doesn't answer: then the history goes as text.
+   */
+  async function sendIntoCutSession(
+    agent: AgentConfig,
+    queued: QueuedChatMessage,
+    convId: string,
+    onRetry?: () => void
+  ): Promise<boolean> {
+    const session = chatStore.getChatSessionFor(convId)
+    if ((agent.brand ?? 'claude') !== 'claude' || session.sessionIds?.claude) return false
+    const { rewind } = chatStore.sessionCutBefore(convId, queued.id)
+    if (!rewind || (await window.api.claudeStreamIsAlive(convId))) return false
+    const before = { agentId: session.agentId, brand: session.brand }
+    let accepted = false
+    let failed: string | undefined
+    chatStore.holdEvents(convId)
+    try {
+      await streamSessionKickoff(
+        agent,
+        queued.agentPrompt,
+        queued.imageBlocks,
+        convId,
+        onRetry,
+        undefined,
+        queued.id,
+        {
+          rewind,
+          onAccepted: async () => {
+            accepted = true
+            chatStore.noteRewound(convId, rewind)
+          }
+        }
+      )
+    } catch (error) {
+      failed = errorMessage(error)
+      if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId, 'superseded')
+      chatStore.clearPersistentStream(convId)
+      Object.assign(session, before)
+    } finally {
+      chatStore.releaseEvents(convId, accepted)
+    }
+    diagEvent('chat:rewind', failed ? 'sent with the history' : 'sent into the cut session', {
+      conversationId: convId,
+      route: failed ? 'history' : 'rewind',
+      why: failed
+    })
+    return !failed
   }
 
   /**
@@ -233,20 +348,22 @@ export function useChatSend() {
     convId: string,
     onRetry?: () => void,
     compact?: CompactCommand,
-    userMsgId?: string
+    userMsgId?: string,
+    retry?: RetriedTurn
   ): Promise<void> {
     const terminalId = `stream:${convId}`
-    let effectivePrompt = prompt
+    const elsewhere = otherAnswersNote(chatStore.getMessagesFor(convId), userMsgId)
+    let effectivePrompt = withNote(elsewhere, withNote(retry?.note, prompt))
     const effectiveBrand: AgentBrand = agent.brand ?? 'claude'
     const isHttp = isHttpAgenticBrand(agent.brand)
     const handoffEnabled = settingsStore.get('chat.handoff.enabled') !== false
-    const isReviewSlash = !compact && /^\/review(?:\s|$)/.test(prompt.trim())
+    const isSlashCommand = !compact && /^\/[^\s/]+(?:\s|$)/.test(prompt.trim())
 
     // A live session keeps the brand, model and isolation mode it started with. Main knows what it
     // runs, so ask it; a session on another agent or FAFO mode is ended, and the start below runs
     // the new one. Runs before the placeholder, so the old closing event has no bubble to close.
     const fafo = chatStore.fafoFor(convId)
-    const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
+    const live = retry ? null : await window.api.claudeStreamGetAgent(convId).catch(() => null)
     const fafoChanged = live?.fafo !== undefined && live.fafo !== fafo
     const agentChanged =
       !!live && (live.brand !== effectiveBrand || live.model !== (agent.model?.trim() || undefined))
@@ -271,9 +388,22 @@ export function useChatSend() {
     if (agent.brand) useUsageStore().recordActivity(agent.brand)
 
     const stopsBefore = chatStore.stopCountFor(convId)
+    const stopped = (): boolean =>
+      chatStore.stopCountFor(convId) !== stopsBefore && !chatStore.isStreamingFor(convId)
+    let recordRetryPlacement: (() => void) | undefined
+    const moveNoteBefore = owedMoveNote.get(convId)
+    let retryAccepted = false
 
     try {
-      const isAlive = await window.api.claudeStreamIsAlive(convId)
+      let isAlive = await window.api.claudeStreamIsAlive(convId)
+      if (retry) {
+        // The live session holds the turn being retried. Its delegates run on until the retry is
+        // accepted. Ended behind the open bubble, so Stop already works.
+        if (isAlive) await endStreamSession(convId, 'superseded')
+        if (stopped()) return
+        chatStore.holdEvents(convId)
+        isAlive = false
+      }
       let pendingHandoff: OwedHandoff | undefined = owedHandoff.get(convId)
       let unresumedFreshSession = false
 
@@ -305,12 +435,15 @@ export function useChatSend() {
         if (moved) owedMoveNote.set(convId, placementChangeNote(last, placement))
         // The user switching FAFO asks for a fresh session. Any other move keeps
         // the agent's own context, where resuming from a new folder is known to work.
-        const canResume = !fafoSwitched && (!moved || effectiveBrand === 'claude')
+        const rewind = retry?.rewind
+        // The fork's instructions are the other mode's.
+        if (rewind && fafoSwitched) throw new RewindFailedError('FAFO was switched')
+        const canResume = !retry && !fafoSwitched && (!moved || effectiveBrand === 'claude')
         const resumeInfo =
           canResume && agent.supportsResume ? resumeSessionFor(sessionBefore, agent) : undefined
-        const resumeSessionId = resumeInfo?.sessionId
+        const resumeSessionId = rewind?.sessionId ?? resumeInfo?.sessionId
         const nativeModelSwitch = resumeInfo?.nativeModelSwitch === true
-        const forkSession = !!resumeSessionId && forkSessionFor(sessionBefore, agent)
+        const forkSession = !!rewind || (!!resumeSessionId && forkSessionFor(sessionBefore, agent))
 
         // Genuine prior history only: the current turn's user message is already appended and must
         // not count, or a fresh thread would treat its own first message as a resumed session. A
@@ -362,9 +495,11 @@ export function useChatSend() {
           effort: startEffort ?? undefined,
           resumeSessionId,
           forkSession,
+          rewind,
           brand: agent.brand,
           agentLabel: agent.label,
-          fafo
+          fafo,
+          retryOfMessageId: retry && userMsgId
         }
         await window.api.claudeStreamStart(startOpts)
 
@@ -372,6 +507,7 @@ export function useChatSend() {
         // alive: start fresh, and the history is injected below instead.
         let resumed = confirmsResume && !!resumeSessionId
         if (resumed && !(await window.api.claudeStreamIsAlive(convId))) {
+          if (rewind) throw new RewindFailedError('the CLI did not open the session')
           resumed = false
           await window.api.claudeStreamStart({
             ...startOpts,
@@ -389,7 +525,8 @@ export function useChatSend() {
           resumed = !(await window.api.claudeStreamLostResume(convId))
         }
 
-        chatStore.recordPlacement(convId, placement)
+        if (retry) recordRetryPlacement = () => chatStore.recordPlacement(convId, placement)
+        else chatStore.recordPlacement(convId, placement)
 
         // Capture which brand and agent actually started this stream, on every path, not only
         // worktree creation. Then setClaudeSessionId files this turn's session id under the right
@@ -415,8 +552,9 @@ export function useChatSend() {
         }
 
         // Resolve the §5 handoff dispatch matrix for this freshly started session.
+        const owed = pendingHandoff
         pendingHandoff = undefined
-        if (hasHistory) {
+        if (hasHistory && !rewind) {
           if (!resumed) {
             unresumedFreshSession = true
             if (!switchedAgent || handoffEnabled) {
@@ -455,6 +593,9 @@ export function useChatSend() {
               fromBrand: fromAttr.fromBrand,
               recordDivider: true
             }
+          } else if (owed && owed.fromAgentLabel !== agent.label) {
+            // A command sent right after the switch deferred it, and that session has ended.
+            pendingHandoff = owed
           }
         }
 
@@ -463,7 +604,7 @@ export function useChatSend() {
         // A Stop landed during setup (worktree, spawn, resume wait). It closed this turn's bubble
         // and found nothing to interrupt, so sending now would run a turn the user stopped. A
         // bubble closed by anything else is not a Stop, and that turn is still sent.
-        if (chatStore.stopCountFor(convId) !== stopsBefore && !chatStore.isStreamingFor(convId)) {
+        if (stopped()) {
           if (pendingHandoff) owedHandoff.set(convId, pendingHandoff)
           return
         }
@@ -497,8 +638,8 @@ export function useChatSend() {
 
       let dividerToRecord: HandoffDividerPart | null = null
       if (pendingHandoff && !compact) {
-        if (isReviewSlash) {
-          // `/review` must stay first in its prompt; defer handoff until the next turn.
+        if (isSlashCommand) {
+          // A command must stay first in its prompt; defer handoff until the next turn.
           owedHandoff.set(convId, pendingHandoff)
         } else if (pendingHandoff.httpHydrate) {
           // HTTP brands hydrate natively from chat.db (AH6) — record divider only.
@@ -544,12 +685,11 @@ export function useChatSend() {
             agent,
             sinceMessageId: pendingHandoff.sinceMessageId,
             excludeFromMessageId: userMsgId,
-            onRetry
+            onRetry,
+            required: !!retry
           })
           // Stop landed while handoff synthesis was running.
-          if (chatStore.stopCountFor(convId) !== stopsBefore && !chatStore.isStreamingFor(convId)) {
-            return
-          }
+          if (stopped()) return
           if (handoffResult?.prefix) {
             effectivePrompt = `${handoffResult.prefix}\n\n${effectivePrompt}`
             if (pendingHandoff.recordDivider) {
@@ -621,9 +761,27 @@ export function useChatSend() {
       const moveNote = prompt.trimStart().startsWith('/') ? undefined : owedMoveNote.get(convId)
       if (moveNote) effectivePrompt = `${moveNote}\n\n${effectivePrompt}`
 
-      const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
+      const answered = retry?.rewind && waitForRewindAnswer(terminalId)
+      const sent = await window.api.claudeStreamSendUser(
+        convId,
+        effectivePrompt,
+        imageBlocks,
+        // Not again on a retry: a session drops a message whose id it already has.
+        retry ? undefined : userMsgId
+      )
+      if (retry) {
+        const works = !answered || !sent || (await answered)
+        if (stopped()) return
+        if (answered && !(sent && works)) {
+          throw new RewindFailedError(sent ? 'the turn ended without an answer' : 'not sent')
+        }
+        if (!sent) throw new Error("The agent didn't take the message.")
+        retryAccepted = true
+        await retry.onAccepted()
+        recordRetryPlacement?.()
+      }
       if (sent) {
-        if (!isReviewSlash) owedHandoff.delete(convId)
+        if (!isSlashCommand) owedHandoff.delete(convId)
         if (moveNote) owedMoveNote.delete(convId)
         chatStore.markTurnAccepted(convId, effectiveBrand, userMsgId)
         if (dividerToRecord) {
@@ -639,25 +797,48 @@ export function useChatSend() {
         })
       }
     } catch (err) {
+      if (retry) {
+        // Dropped unsaved, so the old answer is still the chat's last one.
+        chatStore.markCommandBubble(bubbleId)
+        chatStore.completeAgentMessage(terminalId, false)
+        throw err
+      }
       // Worktree-create or process-spawn failed: clear the placeholder so it
       // doesn't hang as a perpetual spinner, and surface the error.
       chatStore.completeAgentMessage(terminalId, false, 'error')
-      const actions = onRetry
-        ? [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: onRetry }]
-        : undefined
-      // Running in the user's own checkout is their choice to make, not a fallback.
-      if (actions && onRetry && err instanceof IsolationFailedError && chatStore.fafoAllowed) {
-        actions.push({
-          label: 'Run in my checkout',
-          icon: 'i-tabler-bomb',
-          onClick: () => {
-            chatStore.setFafoFor(convId, true)
-            onRetry()
-          }
-        })
+      notifyError({
+        title: 'Failed to start agent',
+        error: err,
+        actions: startFailureActions(convId, err, onRetry)
+      })
+    } finally {
+      // The chat still runs where it did, so the agent has no move to be told about.
+      if (retry && !retryAccepted) {
+        if (moveNoteBefore) owedMoveNote.set(convId, moveNoteBefore)
+        else owedMoveNote.delete(convId)
       }
-      notifyError({ title: 'Failed to start agent', error: err, actions })
     }
+  }
+
+  function startFailureActions(
+    convId: string,
+    err: unknown,
+    onRetry?: () => void
+  ): NotifyErrorAction[] | undefined {
+    if (!onRetry) return undefined
+    const actions = [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: onRetry }]
+    // Running in the user's own checkout is their choice to make, not a fallback.
+    if (err instanceof IsolationFailedError && chatStore.fafoAllowed) {
+      actions.push({
+        label: 'Run in my checkout',
+        icon: 'i-tabler-bomb',
+        onClick: () => {
+          chatStore.setFafoFor(convId, true)
+          onRetry()
+        }
+      })
+    }
+    return actions
   }
 
   /**
@@ -670,44 +851,77 @@ export function useChatSend() {
     if (!opts?.force) {
       if (!settingsStore.get('chat.queue.autoSend')) return
       if (chatStore.isQueuePaused(convId)) return
+      if (chatStore.queueBlockedFor(convId)) return
     }
     if (!chatStore.beginQueueDispatch(convId)) return
     try {
+      const cutOff = chatStore.cutOffFor(convId)
       const next = chatStore.dequeueMessage(convId)
       if (!next) return
-      await sendMessage(convId, next)
+      await sendMessage(convId, withCutOffNotice(next, cutOff?.reason, convId))
     } finally {
       chatStore.endQueueDispatch(convId)
     }
   }
 
+  /** A queued message goes in place of Kleron's own Continue, so it carries what that would say. */
+  function withCutOffNotice(
+    queued: QueuedChatMessage,
+    reason: SessionStopReason | undefined,
+    convId: string
+  ): QueuedChatMessage {
+    if (!reason || cutOffByUser(reason) || !chatStore.autoContinueFor(convId)) return queued
+    if (queued.agentPrompt.trimStart().startsWith('/')) return queued
+    const notice = continuePrompt(reason, useBackgroundTasksStore().delegateCounts(convId))
+    return { ...queued, agentPrompt: `${notice}\n\n${queued.agentPrompt}` }
+  }
+
   /**
-   * Send `queued` into `convId` as if typed there — focused or not. A chat
-   * that is mid-turn (or already draining its queue) gets it queued instead,
-   * so the owner can still interrupt.
+   * Send `queued` into `convId` as if typed there, focused or not. A chat that is mid-turn, or
+   * draining its queue, gets it queued instead, so the owner can still interrupt. With `onlyIf` it
+   * goes now or not at all. Returns whether it was sent.
    */
-  async function sendOrQueue(convId: string, queued: QueuedChatMessage): Promise<void> {
+  async function sendOrQueue(
+    convId: string,
+    queued: QueuedChatMessage,
+    onlyIf?: () => boolean
+  ): Promise<boolean> {
     await chatStore.hydrateConversation(convId)
-    if (chatStore.isStreamingFor(convId) || !chatStore.beginQueueDispatch(convId)) {
-      chatStore.enqueueMessage(convId, queued)
-      return
+    if (
+      chatStore.isStreamingFor(convId) ||
+      chatStore.awaitingReplyFor(convId) ||
+      !chatStore.beginQueueDispatch(convId)
+    ) {
+      if (!onlyIf) chatStore.enqueueMessage(convId, queued)
+      return false
     }
     try {
+      if (onlyIf && !onlyIf()) return false
       await sendMessage(convId, queued)
+      return true
     } finally {
       chatStore.endQueueDispatch(convId)
     }
   }
 
   /** Pick up a turn that was cut off, telling the agent why and what its delegates did since. */
-  async function continueTurn(convId: string, reason: SessionStopReason): Promise<void> {
-    await sendOrQueue(convId, {
-      id: crypto.randomUUID(),
-      agentPrompt: continuePrompt(reason, useBackgroundTasksStore().delegateCounts(convId)),
-      text: 'Continue',
-      displayContent: 'Continue',
-      queuedAt: new Date().toISOString()
-    })
+  async function continueTurn(
+    convId: string,
+    reason: SessionStopReason,
+    auto?: { attempt: number; onlyIf: () => boolean }
+  ): Promise<boolean> {
+    return sendOrQueue(
+      convId,
+      {
+        id: crypto.randomUUID(),
+        agentPrompt: continuePrompt(reason, useBackgroundTasksStore().delegateCounts(convId)),
+        text: 'Continue',
+        displayContent: 'Continue',
+        ...(auto && { parts: [{ type: 'auto-continue', attempt: auto.attempt }] }),
+        queuedAt: new Date().toISOString()
+      },
+      auto?.onlyIf
+    )
   }
 
   /**
@@ -738,7 +952,11 @@ export function useChatSend() {
       })
       return
     }
-    if (chatStore.isStreamingFor(convId) || !chatStore.beginQueueDispatch(convId)) {
+    if (
+      chatStore.isStreamingFor(convId) ||
+      chatStore.awaitingReplyFor(convId) ||
+      !chatStore.beginQueueDispatch(convId)
+    ) {
       notifyError({
         title: 'The agent is busy',
         description: 'Compact the context once this turn ends.'
@@ -759,6 +977,7 @@ export function useChatSend() {
     sendOrQueue,
     continueTurn,
     streamSessionKickoff,
+    startFailureActions,
     drainQueue,
     compactConversation
   }

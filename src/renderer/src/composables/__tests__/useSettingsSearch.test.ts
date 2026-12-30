@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { SETTINGS_METADATA, SETTINGS_SECTIONS } from '@shared/settings'
 import { SEARCH_REGISTRY, useSettingsSearch } from '../useSettingsSearch'
+import { FAMILIAR_PAGE_FIELDS } from '../useSquadRoster'
 
 const settingsDirectory = resolve(__dirname, '../../components/settings')
 
@@ -172,5 +173,10 @@ describe('settings search registry', () => {
     expect(matchedEntries.value?.has('squad.aboutYou')).toBe(true)
     expect(matchedSections.value?.has('squad')).toBe(true)
     expect(SEARCH_REGISTRY.some((e) => e.id === 'squad.memory')).toBe(false)
+  })
+
+  it('finds every field a Familiar row notes', () => {
+    const ids = SEARCH_REGISTRY.map((e) => e.id)
+    expect(FAMILIAR_PAGE_FIELDS.filter((id) => !ids.includes(id))).toEqual([])
   })
 })

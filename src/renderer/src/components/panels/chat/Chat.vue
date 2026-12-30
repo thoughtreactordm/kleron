@@ -349,16 +349,6 @@
                 :job="jobChat.job.value"
                 :familiar="jobChat.familiar.value"
               />
-              <div
-                v-if="chatStore.isReplayingHistory"
-                class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
-              >
-                <UIcon
-                  name="i-tabler-loader-2"
-                  class="size-4 animate-spin"
-                />
-                <span>Reconstructing conversation history...</span>
-              </div>
             </div>
           </div>
         </div>
@@ -575,6 +565,7 @@
               :requests="convPermissions"
               :conversation-id="effectiveConvId"
               @resume="resumeAfterInteraction"
+              @lost="addToDraft"
             />
 
             <SkillSuggestionBar
@@ -637,8 +628,8 @@
               aria-label="Message"
               variant="subtle"
               class="w-full"
-              :disabled="chatStore.isReplayingHistory || convReadOnly"
-              @submit="onSubmit"
+              :disabled="convReadOnly"
+              @submit="onSubmit()"
               @keydown="onPromptKeydown"
             >
               <template #footer>
@@ -668,7 +659,7 @@
                     <template #leading>
                       <AttachPicker
                         :conversation-id="effectiveConvId"
-                        :disabled="chatStore.isReplayingHistory || convReadOnly"
+                        :disabled="convReadOnly"
                         @browse="openFilePicker"
                       />
                     </template>
@@ -740,7 +731,7 @@
                           :variant="convIsStreaming ? 'soft' : 'solid'"
                           :aria-label="submitTooltip"
                           :disabled="!canSubmit"
-                          @click="onSubmit"
+                          @click="onSubmit()"
                         />
                       </UTooltip>
                     </template>
@@ -981,9 +972,10 @@ const backgroundTasksStore = useBackgroundTasksStore()
 const convRunningTasks = computed(() => backgroundTasksStore.tasksFor(effectiveConvId.value))
 const convQueue = computed(() => chatStore.getQueueFor(effectiveConvId.value))
 const convSkillSuggestions = computed(() => chatStore.getSkillSuggestionsFor(effectiveConvId.value))
-const convQueueHold = computed<'none' | 'stopped' | 'manual'>(() => {
+const convQueueHold = computed<'none' | 'stopped' | 'manual' | 'parked'>(() => {
   if (chatStore.isQueuePaused(effectiveConvId.value)) return 'stopped'
-  return settingsStore.get('chat.queue.autoSend') ? 'none' : 'manual'
+  if (!settingsStore.get('chat.queue.autoSend')) return 'manual'
+  return convWaitingTasks.value.length ? 'parked' : 'none'
 })
 const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
@@ -1034,13 +1026,7 @@ const input = computed({
   get: () => chatStore.draftFor(effectiveConvId.value),
   set: (v: string) => chatStore.setDraftFor(effectiveConvId.value, v)
 })
-const { retryPayload, retryLastMessage } = useChatRetry({
-  convId: effectiveConvId,
-  composerKey,
-  composerAgent,
-  input,
-  submit: () => onSubmit()
-})
+const { retryLastMessage } = useChatRetry({ convId: effectiveConvId, composerAgent })
 /**
  * Nuxt UI autoresize lays out the draft twice per keystroke, so a held key fell ~2 s behind on a
  * large paste. Past COMPOSER_AUTORESIZE_MAX_CHARS the box is already at `maxrows`, so autoresize
@@ -1182,16 +1168,12 @@ const convCardCount = computed(() => convPinnedCards.value.length)
 /** Empty composer is enough when pins carry the prompt. */
 const canSubmitWithoutText = computed(() => convCardCount.value > 0)
 const convReadOnly = computed(() => chatStore.isReadOnlyFor(effectiveConvId.value))
+const canSend = computed(() => !convReadOnly.value && !projectGit.isolationBlocked)
 const canSubmit = computed(
-  () =>
-    !chatStore.isReplayingHistory &&
-    !convReadOnly.value &&
-    !projectGit.isolationBlocked &&
-    (!!input.value.trim() || canSubmitWithoutText.value)
+  () => canSend.value && (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
   if (convReadOnly.value) return 'This chat is read-only (project closed)...'
-  if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
   if (threadFamiliar.value && !convIsStreaming.value) {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
     return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
@@ -1571,8 +1553,7 @@ async function submitChoice(
 ): Promise<void> {
   if (convIsStreaming.value) return
   part.selectedKey = key
-  input.value = key
-  await onSubmit()
+  await onSubmit(key)
 }
 
 async function submitBinaryChoice(
@@ -1581,8 +1562,7 @@ async function submitBinaryChoice(
 ): Promise<void> {
   if (convIsStreaming.value) return
   part.selectedKey = key
-  input.value = key
-  await onSubmit()
+  await onSubmit(key)
 }
 
 /**
@@ -1591,8 +1571,7 @@ async function submitBinaryChoice(
  * reaped session, re-injects context, and queues if a turn is still running.
  */
 async function resumeAfterInteraction(text: string): Promise<void> {
-  input.value = text
-  await onSubmit()
+  await onSubmit(text)
 }
 
 async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
@@ -1603,8 +1582,7 @@ async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pr
   // execute), then send the proceed message. The store toggle keeps the permission-mode indicator
   // in sync; the control request reaches stdin before the user message onSubmit sends.
   chatStore.setPermissionModeFor(effectiveConvId.value, 'auto')
-  input.value = 'Approved — proceed with the plan.'
-  await onSubmit()
+  await onSubmit('Approved — proceed with the plan.')
 }
 
 async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
@@ -1614,8 +1592,7 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
   // Keep the session in plan mode so the agent revises and re-presents a plan
   // rather than executing.
   chatStore.setPermissionModeFor(effectiveConvId.value, 'plan')
-  input.value = 'Rejected — please revise the plan. Do not execute yet.'
-  await onSubmit()
+  await onSubmit('Rejected — please revise the plan. Do not execute yet.')
 }
 
 async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
@@ -1778,22 +1755,19 @@ async function detachToFreshChat(): Promise<void> {
 
 function onSkillSuggestionRun(command: string): void {
   chatStore.setPreserveSkillSuggestions(true)
-  input.value = command
-  onSubmit()
+  onSubmit(command)
 }
 
 function onContextCardAction(action: string, card: ContextCard): void {
   const cardContent =
     card.preview ?? (typeof card.content === 'string' ? card.content : JSON.stringify(card.content))
-  const prompt = `${action} the following:\n${cardContent}`
-  input.value = prompt
-  onSubmit()
+  onSubmit(`${action} the following:\n${cardContent}`)
 }
 
 /**
  * Resolve the composer's state into a sendable message. Pinned cards and a retry payload are baked
  * in here, at Enter, so a queued message carries what was on screen when typed, not what the tray
- * holds when the queue drains. Consumes the composer (input, cards).
+ * holds when the queue drains. Consumes the cards; the caller clears the input.
  */
 /** User-bubble / title label when sending with pins and no typed text. */
 function pinOnlyLabel(): string {
@@ -1812,8 +1786,6 @@ function pinOnlyLabel(): string {
 }
 
 async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
-  const retry = retryPayload.value
-  retryPayload.value = null
   // Capture before auto-dismiss clears the tray (pin-only send).
   const uiText = typedText || (convCardCount.value > 0 ? pinOnlyLabel() : '')
   if (typedText) promptHistory.addEntry(typedText)
@@ -1869,19 +1841,15 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const convKey = effectiveConvId.value
   const contextPrefix = contextCardsStore.serialize(serializeOpts, convKey)
   const customHintPrefix = contextCardsStore.customHintPrefix(convKey)
-  const basePrompt = retry ? retry.content : typedText
   // Nothing typed and no custom hint: the pins' intents become the request, so
   // the turn ends on an ask rather than on pinned context. Ending on context has
   // had Opus 5.5 continue the turn in the user's voice and act on what it wrote.
   const pinOnlyRequest =
-    contextPrefix && !customHintPrefix && !basePrompt
-      ? contextCardsStore.intentRequest(convKey)
-      : ''
-  const agentPrompt = [contextPrefix, customHintPrefix, basePrompt, pinOnlyRequest]
+    contextPrefix && !customHintPrefix && !typedText ? contextCardsStore.intentRequest(convKey) : ''
+  const agentPrompt = [contextPrefix, customHintPrefix, typedText, pinOnlyRequest]
     .filter(Boolean)
     .join('\n\n')
 
-  input.value = ''
   if (settingsStore.get('contextCards.autoDismissOnSend')) {
     contextCardsStore.clearAll(convKey)
   }
@@ -1890,28 +1858,43 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     id: crypto.randomUUID(),
     agentPrompt,
     text: uiText,
-    displayContent:
-      retry?.displayContent ??
-      resolveDisplayContent(typedText) ??
-      (pinsSpeakForThemselves ? '' : uiText),
+    displayContent: resolveDisplayContent(typedText) ?? (pinsSpeakForThemselves ? '' : uiText),
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,
     queuedAt: new Date().toISOString()
   }
 }
 
+/** A card's or button's reply. The pins stay with the draft they were added to. */
+function replyMessage(text: string): QueuedChatMessage {
+  promptHistory.addEntry(text)
+  return {
+    id: crypto.randomUUID(),
+    agentPrompt: text,
+    text,
+    displayContent: resolveDisplayContent(text) ?? text,
+    queuedAt: new Date().toISOString()
+  }
+}
+
 /** Retry the last turn from a message's Retry or the error toast's, reporting a failed retry. */
-function retryReported(): void {
-  retryLastMessage().catch((retryErr) => notifyError({ title: 'Retry failed', error: retryErr }))
+function retryReported(confirmed = false): void {
+  retryLastMessage({ confirmed }).catch((retryErr) =>
+    notifyError({ title: 'Retry failed', error: retryErr })
+  )
 }
 
 /**
- * Send a message typed in this composer right now, into this panel's current
- * conversation. A queued message never comes through here — it belongs to the
- * thread it was typed in (see `useChatSend().drainQueue`).
+ * Send a message typed in this composer right now, into the conversation it was
+ * typed in. A queued message never comes through here (see
+ * `useChatSend().drainQueue`).
  */
-async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
-  await sendMessage(effectiveConvId.value, queued, { onRetry: retryReported })
+async function dispatchNow(convId: string | null, queued: QueuedChatMessage): Promise<void> {
+  await sendMessage(convId, queued, { onRetry: retryReported })
+}
+
+function addToDraft(text: string): void {
+  input.value = input.value.trim() ? `${input.value}\n\n${text}` : text
 }
 
 // Submit fires `onSubmit` twice: UChatPromptSubmit forces type="submit" whatever it is passed, so
@@ -1919,14 +1902,18 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
 // prompt, and a pin-only send has one. The second call must not re-queue the message being sent.
 let composing = false
 
-async function onSubmit(): Promise<void> {
-  if (composing || chatStore.isReplayingHistory || !canSubmit.value) return
+/** `reply` is sent in place of the composer's text, for a card or button: the draft stays. */
+async function onSubmit(reply?: string): Promise<void> {
+  if (composing || !(reply ? canSend.value : canSubmit.value)) {
+    if (reply) addToDraft(reply)
+    return
+  }
 
-  const text = input.value.trim()
+  const text = (reply ?? input.value).trim()
 
   if (text === '/clear') {
     void clearChatThread()
-    input.value = ''
+    if (!reply) input.value = ''
     return
   }
 
@@ -1934,7 +1921,7 @@ async function onSubmit(): Promise<void> {
   // has no session to compact.
   const compact = /^\/compact(?:\s+([\s\S]*))?$/.exec(text)
   if (compact && effectiveConvId.value) {
-    input.value = ''
+    if (!reply) input.value = ''
     compactConversation(effectiveConvId.value, compact[1]).catch((err) =>
       notifyError({ title: "Couldn't compact context", error: err })
     )
@@ -1943,7 +1930,7 @@ async function onSubmit(): Promise<void> {
 
   // `/model` opens Kleron's model picker so the composer and CLI never disagree.
   if (/^\/model(?:\s+[\s\S]*)?$/.test(text)) {
-    input.value = ''
+    if (!reply) input.value = ''
     chatStore.requestAgentPicker(composerKey.value)
     return
   }
@@ -1951,7 +1938,7 @@ async function onSubmit(): Promise<void> {
   // `/effort [level]` sets or cycles the composer's reasoning effort.
   const effortMatch = /^\/effort(?:\s+([\s\S]*))?$/.exec(text)
   if (effortMatch) {
-    input.value = ''
+    if (!reply) input.value = ''
     const options = composerEffortOptions.value
     if (options.length === 0) {
       notifyError({
@@ -2004,7 +1991,7 @@ async function onSubmit(): Promise<void> {
       })
       return
     }
-    input.value = ''
+    if (!reply) input.value = ''
     void chatStore.renameConversation(effectiveConvId.value, title)
     return
   }
@@ -2013,8 +2000,10 @@ async function onSubmit(): Promise<void> {
   composing = true
   let queued: QueuedChatMessage
   try {
-    queued = await composeQueued(text)
+    queued = reply ? replyMessage(text) : await composeQueued(text)
+    if (!reply) input.value = ''
   } catch (err) {
+    if (reply) addToDraft(reply)
     notifyError({
       title: "Couldn't prepare your message",
       error: err,
@@ -2032,6 +2021,7 @@ async function onSubmit(): Promise<void> {
   try {
     if (await squadThreads.intercept(convKey, queued)) return
   } catch (err) {
+    addToDraft(text)
     notifyError({ title: "Couldn't send it to the squad", error: err })
     return
   }
@@ -2040,15 +2030,19 @@ async function onSubmit(): Promise<void> {
   // stops an immediate send racing the drain. The welcome draft never claims: it has no queue, and
   // its state, claim included, moves into the conversation `ensureConversation` creates.
   if (!convKey) {
-    await dispatchNow(queued)
+    await dispatchNow(convKey, queued)
     return
   }
-  if (convIsStreaming.value || !chatStore.beginQueueDispatch(convKey)) {
+  if (
+    chatStore.isStreamingFor(convKey) ||
+    chatStore.awaitingReplyFor(convKey) ||
+    !chatStore.beginQueueDispatch(convKey)
+  ) {
     chatStore.enqueueMessage(convKey, queued)
     return
   }
   try {
-    await dispatchNow(queued)
+    await dispatchNow(convKey, queued)
   } finally {
     chatStore.endQueueDispatch(convKey)
   }
@@ -2060,13 +2054,15 @@ async function onSubmit(): Promise<void> {
  * keeps the session; other brands abort and resume on the next prompt.
  */
 async function pushQueued(id: string): Promise<void> {
-  if (!chatStore.beginQueueDispatch(effectiveConvId.value)) return
+  // Read once: the Hub can show another chat before the send returns.
+  const convId = effectiveConvId.value
+  if (!chatStore.beginQueueDispatch(convId)) return
   try {
-    const target = chatStore.takeQueued(effectiveConvId.value, id)
+    const target = chatStore.takeQueued(convId, id)
     if (!target) return
 
     if (convIsStreaming.value) {
-      chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, {
+      chatStore.stopCurrentTurn(convId ?? undefined, {
         pauseQueue: false,
         endCommands: false,
         reason: 'push'
@@ -2076,9 +2072,9 @@ async function pushQueued(id: string): Promise<void> {
       await nextTick()
     }
 
-    await sendMessage(effectiveConvId.value, target, { onRetry: retryReported })
+    await sendMessage(convId, target, { onRetry: retryReported })
   } finally {
-    chatStore.endQueueDispatch(effectiveConvId.value)
+    chatStore.endQueueDispatch(convId)
   }
 }
 

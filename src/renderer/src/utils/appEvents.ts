@@ -4,6 +4,7 @@
 // stores.
 
 import { getActivePinia, type Pinia } from 'pinia'
+import type { CutOff } from '@shared/autoContinue'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
 export interface AppEventMap {
@@ -15,6 +16,8 @@ export interface AppEventMap {
   'chat:conversation-deleting': { convId: string; wasFocused: boolean }
   /** A conversation was deleted: its views must close and the chat zone must not empty. */
   'chat:conversation-deleted': { convId: string }
+  /** A turn ended before it finished, and its marker is in the thread. */
+  'chat:turn-cut-off': { convId: string; markerId: string; cutOff: CutOff }
   /** A subagent run reached a transition worth persisting. */
   'chat:subagent-run-changed': {
     convId: string

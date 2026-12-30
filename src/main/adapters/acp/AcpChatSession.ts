@@ -42,6 +42,7 @@ import {
 } from './events'
 import { acpAllowedRoots } from './executionPolicy'
 import { recordAgentOom } from '../../platform/agentContainment'
+import { diedUnexpectedly } from '../../platform/agentExit'
 import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import type {
@@ -1011,16 +1012,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       link.replayDropped++
       return
     }
-    if (
-      link.loading &&
-      (TRANSCRIPT_UPDATES.has(update.sessionUpdate) ||
-        update.sessionUpdate === 'available_commands_update')
-    ) {
-      // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
-      // load.
+    if (link.loading && TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
       link.replayDropped++
       return
     }
+    // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
+    // load. Not counted as replay: a session with no history gets one too.
+    if (link.loading && update.sessionUpdate === 'available_commands_update') return
     bump(link.updateKinds, update.sessionUpdate)
     if (update.sessionUpdate === 'config_option_update') {
       const hadModels = entry.config.choices.has('model')
@@ -1074,7 +1072,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const knownCall = lateCallId ? entry.events.tools.get(lateCallId) : undefined
     const lateBackground = !!knownCall && isLiveBackgroundCall(knownCall)
     if (entry.turn || lateBackground || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
-      const resolveMcpResult = this.deps.resolveMcpResult
+      const { resolveMcpResult, matchOwnToolRun } = this.deps
       const mcpServers = this.attachedMcpServerNames(entry.link?.mcp ?? null)
       const ctx = {
         cwd: entry.cwd,
@@ -1086,6 +1084,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
             toolName: string,
             input: Record<string, unknown>
           ) => resolveMcpResult(entry.conversationId, serverName, toolName, input)
+        }),
+        ...(matchOwnToolRun && {
+          matchOwnToolRun: (content: string) => matchOwnToolRun(entry.conversationId, content),
+          onUnclearCall: (shape: string, matchedTool?: string) =>
+            this.log('tool-name-parse-failed', entry.conversationId, { shape, matchedTool })
         })
       }
       const emitted = normalizeAcpUpdate(update, entry.events, ctx)
@@ -1224,9 +1227,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     this.finishTurn(entry, turn)
     entry.dead = true
+    const stderr = link.proc.stderrTail()
+    const died =
+      !!exit && diedUnexpectedly({ oomRuledOut: false, ...exit, stderr: stderr.length > 0 })
     this.emit(entry, {
       type: 'agent:error',
-      message: this.profile.describeExit(exit, link.proc.stderrTail(), link.proc)
+      message: this.profile.describeExit(exit, stderr, link.proc),
+      ...(died && { errorCode: 'process-died' })
     })
   }
 
@@ -1407,7 +1414,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const tickMs = this.deps.watchdogTickMs ?? Math.min(5000, Math.max(50, timeoutMs / 4))
     turn.watchdog = setInterval(() => {
       if (turn.settled || turn.cancelRequested) return
-      const suspendOnTools = this.deps.suspendTimeoutDuringTools?.() === true
+      const suspendOnTools = this.deps.suspendTimeoutDuringTools?.() !== false
       const activeTools = suspendOnTools ? this.activeToolCount(entry) : 0
       const externalActive =
         suspendOnTools &&
@@ -1570,9 +1577,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       message: 'usage snapshot',
       usageSource: this.profile.dialect.usageSource,
       turnInputTokens: usage.inputTokens,
-      turnOutputTokens: usage.outputTokens,
-      ...(usage.cachedReadTokens != null && { turnCacheReadTokens: usage.cachedReadTokens }),
-      ...(usage.cachedWriteTokens != null && { turnCacheCreateTokens: usage.cachedWriteTokens })
+      turnOutputTokens: usage.outputTokens
     })
   }
 

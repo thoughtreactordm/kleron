@@ -8,7 +8,6 @@ import { createGit } from '../../git/gitService'
 import { ensureGitignore, isGitWorkTree } from '../../git/WorktreeService'
 import { worktreeDirFor } from '../../../shared/familiar/squad'
 import type { PreparedWorktree } from '../../../shared/spaces'
-import { branchExists } from '../worktree'
 import { familiarOfBranch, installSquadHooks } from './squadHooks'
 
 const WORKTREES_DIR = path.join('.claude', 'worktrees')
@@ -34,6 +33,15 @@ export class NotARepoError extends Error {
     )
     this.name = 'NotARepoError'
   }
+}
+
+async function branchExists(cwd: string, branch: string): Promise<boolean> {
+  // simple-git only rejects a failed command that wrote to stderr, and
+  // `--quiet` writes nothing: a missing branch resolves with empty output.
+  const out = await createGit(cwd)
+    .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
+    .catch(() => '')
+  return out.trim() !== ''
 }
 
 /**

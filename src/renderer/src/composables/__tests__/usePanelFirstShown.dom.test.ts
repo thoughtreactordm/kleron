@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 import {
@@ -157,12 +157,10 @@ describe('usePanelFirstShown', () => {
     const fake = createFakePanelApi({ initialVisible: true })
     const { wrapper, shown } = mountProbe(fake.api)
 
-    const spy = vi.fn()
     wrapper.unmount()
     expect(fake.listenerCounts()).toEqual({ visibility: 0, collapse: 0, group: 0 })
 
     await flushMicrotasks()
-    spy(shown.value)
     expect(shown.value).toBe(false)
   })
 })

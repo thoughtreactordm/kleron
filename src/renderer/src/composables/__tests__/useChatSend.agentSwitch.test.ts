@@ -94,7 +94,7 @@ describe('useChatSend: sending after the composer model changed', () => {
 
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(h.api.claudeStreamStart).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'hello', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'hello', undefined, 'u1')
   })
 
   // The store has no record of the live session here (as after a reload), so the composer's switch
@@ -162,7 +162,7 @@ describe('useChatSend: sending after the composer model changed', () => {
     await useChatSend().sendMessage(CONV, queued('u1', 'hello'))
 
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'hello', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'hello', undefined, 'u1')
   })
 
   it('restarts on the live branch when FAFO is toggled on mid-conversation', async () => {

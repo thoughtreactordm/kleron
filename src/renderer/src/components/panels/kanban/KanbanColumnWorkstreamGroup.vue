@@ -117,8 +117,6 @@
               :card-properties="cardProperties"
               hide-workstream
               @edit="emit('edit', $event)"
-              @pin-to-chat="emit('pin-to-chat', $event)"
-              @delete="emit('delete', $event)"
             />
           </div>
         </div>
@@ -153,8 +151,6 @@ const emit = defineEmits<{
   'toggle-collapse': []
   'assign-over': [active: boolean]
   edit: [card: KanbanCardType]
-  'pin-to-chat': [card: KanbanCardType]
-  delete: [card: KanbanCardType]
 }>()
 
 const kanban = useKanbanStore()
@@ -246,7 +242,6 @@ function onGroupDrop(e: DragEvent): void {
   setAssignDropOver(false)
   void onDropToWorkstream(ws.tag, {
     targetStatus: props.columnId,
-    index: props.startIndex + props.group.cards.length,
     payload
   })
 }

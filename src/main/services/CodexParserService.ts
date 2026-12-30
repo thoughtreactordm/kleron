@@ -7,6 +7,7 @@ import type {
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
 import { extractChecklistSnapshot } from '../../shared/chat/checklist'
+import { formatShellSummary } from '../../shared/chat/shellCommand'
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { createRepeatCollapser } from '../../shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
@@ -143,6 +144,7 @@ export class CodexParser {
   // A process may fail before sending even its first JSONL record.
   beginTurn(): void {
     this.turnSerial++
+    this.turnCount++
     this.turnEndEmitted = false
     this.interrupted = false
     this.failed = false
@@ -216,7 +218,10 @@ export class CodexParser {
 
   private emit(event: StreamEvent): void {
     this.ringBuffer.push(event)
-    if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+    if (this.ringBuffer.length > MAX_RING_BUFFER) {
+      this.ringBuffer.shift()
+      this.turnStartIndex = Math.max(0, this.turnStartIndex - 1)
+    }
     this.emitFn(event)
   }
 
@@ -267,7 +272,7 @@ export class CodexParser {
         return this.processItem(event.type, event.item)
 
       case 'turn.completed': {
-        this.turnCount++
+        if (!this.turnSerial) this.turnCount++
         const results: StreamEvent[] = []
         if (event.usage) {
           this.accumulateUsage(event.usage)
@@ -382,16 +387,12 @@ export class CodexParser {
         }
         const cmd = item.command ?? ''
         return [
-          this.makeEvent(
-            'agent:shell-cmd',
-            `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`,
-            {
-              callId,
-              toolName: 'command_execution',
-              toolInput: { command: item.command },
-              content: item.aggregated_output?.slice(0, 500)
-            }
-          )
+          this.makeEvent('agent:shell-cmd', formatShellSummary(cmd, undefined, 80), {
+            callId,
+            toolName: 'command_execution',
+            toolInput: { command: item.command },
+            content: item.aggregated_output?.slice(0, 500)
+          })
         ]
       }
 
@@ -613,8 +614,6 @@ export class CodexParser {
 
   private extractHandoff(): HandoffData {
     const filesChanged = new Map<string, 'created' | 'modified' | 'deleted'>()
-    const decisions: string[] = []
-    const warnings: string[] = []
 
     const events =
       this.transportMode === 'stream-session'
@@ -629,32 +628,6 @@ export class CodexParser {
           filesChanged.set(filePath, 'modified')
         }
       }
-
-      if (event.type === 'agent:reasoning' && event.message) {
-        const msg = event.message.toLowerCase()
-        if (
-          msg.includes('decided to') ||
-          msg.includes('choosing') ||
-          msg.includes('will use') ||
-          msg.includes('going with') ||
-          msg.includes('approach:')
-        ) {
-          decisions.push(event.message.slice(0, 200))
-        }
-        if (
-          msg.includes('warning') ||
-          msg.includes('caution') ||
-          msg.includes('careful') ||
-          msg.includes('risk') ||
-          msg.includes('note:')
-        ) {
-          warnings.push(event.message.slice(0, 200))
-        }
-      }
-
-      if (event.type === 'agent:tool-result' && event.isError && event.content) {
-        warnings.push(event.content.slice(0, 200))
-      }
     }
 
     return {
@@ -662,8 +635,6 @@ export class CodexParser {
       agentLabel: this.agentLabel,
       completedAt: Date.now(),
       filesChanged: [...filesChanged.entries()].map(([path, action]) => ({ path, action })),
-      decisions: decisions.slice(0, 20),
-      warnings: warnings.slice(0, 20),
       cost: { ...this.cost }
     }
   }

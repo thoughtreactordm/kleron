@@ -8,7 +8,7 @@ import type {
 } from '@shared/chatDb'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { atHub } from '../../composables/hubState'
-import { computed, toRef } from 'vue'
+import { toRef } from 'vue'
 import { shownSpaceId } from '../../composables/spaceScope'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { SpaceId } from '@shared/spaces'
@@ -26,6 +26,7 @@ export function createConversations(c: ConversationsContext) {
     _spaceConvId,
     agentActivity,
     agentCommands,
+    clearPermissions,
     closedSpaceConvIds,
     convSpace,
     convStates,
@@ -83,7 +84,11 @@ export function createConversations(c: ConversationsContext) {
         id,
         title,
         agentIcon,
-        composerSelection: { agentId: draft.agentId, effort: draft.effort },
+        composerSelection: {
+          agentId: draft.agentId,
+          effort: draft.effort,
+          ...(draft.autoContinue !== null && { autoContinue: draft.autoContinue })
+        },
         cwd: pinnedCwd
       },
       scope
@@ -348,6 +353,7 @@ export function createConversations(c: ConversationsContext) {
     agentActivity.delete(conversationId)
     agentCommands.delete(conversationId)
     conversationTasks.delete(conversationId)
+    clearPermissions(conversationId)
     // Otherwise the deleted session's `sessionStartedAt` lingers in the usage
     // store and the HUD timer keeps ticking from it under a fresh chat.
     useUsageStore().clearForConversation(conversationId)
@@ -380,18 +386,6 @@ export function createConversations(c: ConversationsContext) {
     await emitAppEvent('chat:conversation-deleted', { convId: conversationId })
   }
 
-  const streamingConversationIds = computed(() => {
-    const ids = new Set<string>()
-    for (const [key, state] of convStates) {
-      if (key === DRAFT_KEY) continue
-      if (state.activeTerminalId !== null || state.streamingTurnTerminalId !== null) ids.add(key)
-    }
-    for (const convId of persistentStreamConvIds) {
-      ids.add(convId)
-    }
-    return ids
-  })
-
   async function switchConversation(conversationId: string): Promise<void> {
     if (conversationId === _currentConvId.value) return
 
@@ -421,13 +415,10 @@ export function createConversations(c: ConversationsContext) {
     toggleSidebar,
     setSidebarOpen,
     carriedOverIds,
-    withCarriedOver,
-    fetchSummaries,
     loadConversations,
     renameConversation,
     togglePin,
     deleteConversation,
-    streamingConversationIds,
     switchConversation,
     startNewChat
   }

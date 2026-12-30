@@ -98,6 +98,20 @@ describe('useMessageSegments — structural sharing across recomputes', () => {
     expect(next.type === 'tool-use' && next.summary).toBe('c.ts')
   })
 
+  it('marks a live diff slice rejected when its denial arrives', async () => {
+    const msg = msgRef([edit('1')])
+    const { segments } = useMessageSegments(msg)
+    expect(segments.value[0]).not.toHaveProperty('rejected')
+
+    const denial = 'The user declined this action.'
+    msg.value.parts!.push(p({ type: 'tool-result', callId: '1', content: denial, isError: true }))
+    await nextTick()
+
+    expect(segments.value).toMatchObject([
+      { kind: 'diff-slice', rejected: true, rejectionReason: denial }
+    ])
+  })
+
   it('returns the previous array when a recompute changes nothing', async () => {
     const parts = [p({ type: 'text', text: 'hi' }), edit('1')]
     const msg = msgRef(parts)
@@ -112,9 +126,9 @@ describe('useMessageSegments — structural sharing across recomputes', () => {
 
   it('reuses the diff slice and the markdown across the turn-end freeze', async () => {
     const msg = msgRef([p({ type: 'text', text: 'done' }), edit('1')])
-    const { segments, renderedTextHtml } = useMessageSegments(msg)
+    const { segments, renderedTextChunks } = useMessageSegments(msg)
     const slice = segments.value[1] as { files: unknown }
-    expect(renderedTextHtml.value.size).toBe(1)
+    expect(renderedTextChunks.value.size).toBe(1)
     vi.mocked(renderMarkdown).mockClear()
 
     // What freezeCompletedMessage does: swap in the raw, non-reactive message.
@@ -122,7 +136,9 @@ describe('useMessageSegments — structural sharing across recomputes', () => {
     await nextTick()
 
     expect((segments.value[1] as { files: unknown }).files).toBe(slice.files)
-    expect([...renderedTextHtml.value.values()]).toEqual(['<p>done</p>'])
+    expect([...renderedTextChunks.value.values()].flat().map((c) => c.html)).toEqual([
+      '<p>done</p>'
+    ])
     expect(renderMarkdown).not.toHaveBeenCalled()
   })
 

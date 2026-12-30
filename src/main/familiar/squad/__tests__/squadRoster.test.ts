@@ -2,6 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setDiagnosticsSink } from '../../../diagnostics/record'
 import { SquadRoster } from '../SquadRoster'
 
 let dir: string
@@ -93,6 +94,22 @@ describe('SquadRoster', () => {
       { timeout: 3000, interval: 50 }
     )
     expect(changed).toHaveBeenCalled()
+  })
+
+  it('records a listener that keeps failing once, not on every reload', async () => {
+    const sink = vi.fn()
+    setDiagnosticsSink(sink)
+    try {
+      roster.onChanged(() => {
+        throw new Error('listener broke')
+      })
+      await roster.start()
+      await roster.reload()
+      await roster.reload()
+      expect(sink.mock.calls.filter(([r]) => r.msg === 'a change listener failed')).toHaveLength(1)
+    } finally {
+      setDiagnosticsSink(null)
+    }
   })
 
   it('treats an unreadable seed record as empty rather than failing', async () => {

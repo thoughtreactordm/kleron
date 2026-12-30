@@ -13,7 +13,7 @@
         color="neutral"
         size="xs"
         icon="i-tabler-chevron-up"
-        :label="`Show all ${groups.length} tool calls (${hiddenCount} earlier)`"
+        :label="`Show all ${callCount} tool calls (${hiddenCount} earlier)`"
         class="text-xs text-muted hover:text-default"
         @click="showAll = true"
       />
@@ -23,6 +23,7 @@
       :key="groupKey(g)"
       :group="g"
       :streaming="streaming"
+      :thought-running="g.kind === 'thinking' && g.parts.at(-1) === runningThought"
       :keep-expanded="keepExpanded"
     />
     <div
@@ -52,7 +53,8 @@ import {
   shareRoundGroups,
   type DelegateAwaitResult,
   type RoundGroup,
-  type RoundInnerPart
+  type RoundInnerPart,
+  type ThinkingPart
 } from '@renderer/composables/useMessageSegments'
 import RoundGroupView from './RoundGroupView.vue'
 
@@ -60,6 +62,7 @@ const props = defineProps<{
   parts: RoundInnerPart[]
   awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
   streaming: boolean
+  runningThought?: ThinkingPart | null
   keepExpanded?: boolean
 }>()
 
@@ -86,6 +89,7 @@ const capped = computed(() => capRoundGroups(groups.value, maxVisible.value))
 const visibleGroups = computed<RoundGroup[]>(() =>
   showAll.value ? groups.value : capped.value.visible
 )
+const callCount = computed(() => groups.value.filter((g) => g.kind !== 'thinking').length)
 const hiddenCount = computed<number>(() => (showAll.value ? 0 : capped.value.hiddenCount))
 
 function groupKey(g: RoundGroup): string {
@@ -95,7 +99,8 @@ function groupKey(g: RoundGroup): string {
   if (g.kind === 'tool-result' && g.part.callId) {
     return g.part.callId
   }
-  const sourcePart = g.kind === 'tool-card' ? g.toolUse : g.part
+  const sourcePart =
+    g.kind === 'tool-card' ? g.toolUse : g.kind === 'thinking' ? g.parts[0] : g.part
   const sourceIdx = props.parts.indexOf(sourcePart as RoundInnerPart)
   if (sourceIdx !== -1) {
     return `part-${sourceIdx}`

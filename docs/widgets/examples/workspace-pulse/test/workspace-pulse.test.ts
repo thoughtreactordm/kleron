@@ -87,6 +87,28 @@ describe('workspace-pulse reference widget (apiVersion 3)', () => {
     }
   })
 
+  it('counts the cards of every page', async () => {
+    const cards = Array.from({ length: 450 }, (_, i) => ({
+      taskId: `c${i}`,
+      title: `Card ${i}`,
+      status: i < 250 ? 'todo' : 'done'
+    }))
+    const host = createMockHost({
+      widgetId: 'workspace-pulse',
+      apiVersion: 3,
+      permissions: { 'model.read': ['kleron.card'], 'usage.read': true, 'backend.process': true },
+      model: {
+        types: [{ id: 'kleron.card', label: 'Kanban cards', idField: 'taskId' }],
+        records: { 'kleron.card': cards }
+      },
+      backend: { handlers: { 'pulse.snapshot': () => ({ notes: [] }) } }
+    })
+    cleanupFns.push(host.install())
+    const snapshot = await loadPulseSnapshot()
+    expect(snapshot.cardTotal).toBe(450)
+    expect(snapshot.byStatus).toEqual({ todo: 250, done: 200 })
+  })
+
   it('loads cards, usage, and companion notes, runs a bounded delegate, and drafts into chat', async () => {
     const savedNotes: Array<{ id: string; text: string }> = [
       { id: 'n1', text: 'Verify WS55-8 release checklist' }

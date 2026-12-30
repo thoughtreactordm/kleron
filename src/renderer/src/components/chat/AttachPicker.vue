@@ -222,11 +222,13 @@ async function load(): Promise<void> {
   allFiles.value = files.status === 'fulfilled' ? files.value : []
   recentFiles.value = recent.status === 'fulfilled' ? recent.value.map((f) => f.path) : []
   artifacts.value = arts.status === 'fulfilled' ? arts.value : []
-  failed.value = files.status === 'rejected' || arts.status === 'rejected'
+  // kanbanStore.load() never rejects: it keeps its failure in `error`.
+  const kanbanError =
+    sources.value.includes('kanban') && !kanbanStore.snapshot ? kanbanStore.error : null
+  const rejected = [files, recent, arts].find((r) => r.status === 'rejected')
+  failed.value = !!rejected || !!kanbanError
   if (failed.value) {
-    const reason =
-      files.status === 'rejected' ? files.reason : (arts as PromiseRejectedResult).reason
-    console.warn('[attach-picker] could not list attach sources', reason)
+    console.warn('[attach-picker] could not list attach sources', rejected?.reason ?? kanbanError)
   }
   loading.value = false
 }

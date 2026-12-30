@@ -4,16 +4,19 @@ import { foldKeymap } from '@codemirror/language'
 import { searchKeymap } from '@codemirror/search'
 import { EditorSelection, EditorState, type SelectionRange } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
+import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import {
   EDITOR_COMMANDS,
   bindingToCmKey,
-  cmKeyToBinding,
   editorKeyBindings,
   editorShortcutOverridesKey,
   filterUnmanagedStockKeymap,
-  getEditorCommand,
-  runEditorCommandOn
+  runEditorCommandOn,
+  type EditorCommand
 } from './commandRegistry'
+
+const findCommand = (id: string): EditorCommand | undefined =>
+  EDITOR_COMMANDS.find((command) => command.id === id)
 
 /**
  * A view stand-in: the commands under test read `state` and push transactions
@@ -55,47 +58,38 @@ describe('registry integrity', () => {
   })
 
   it('binds each key to exactly one command', () => {
-    const keys = EDITOR_COMMANDS.filter((c) => c.keybinding).map((c) => c.keybinding)
+    const keys = editorKeyBindings().map((b) => b.key)
     expect(new Set(keys).size).toBe(keys.length)
   })
 
-  it('resolves commands by id and reports unknown ones', () => {
-    expect(getEditorCommand('editor.toggleComment')?.label).toBe('Toggle Line Comment')
-    expect(getEditorCommand('editor.nope')).toBeUndefined()
+  it('reports unknown ids', () => {
     expect(runEditorCommandOn(fakeView('x').view, 'editor.nope')).toBe(false)
   })
 })
 
 describe('editorKeyBindings', () => {
-  it('emits one binding per bound, available command from SHORTCUT_DEFAULTS', () => {
+  it('emits one binding per bound command from SHORTCUT_DEFAULTS', () => {
     const bindings = editorKeyBindings()
-    const expected = EDITOR_COMMANDS.filter((c) => c.keybinding && !c.unavailable)
+    const expected = EDITOR_COMMANDS.filter(
+      (c) => c.id !== 'editor.goToDefinition' && SHORTCUT_DEFAULTS[c.id as ShortcutAction]?.default
+    )
     expect(bindings).toHaveLength(expected.length)
   })
 
-  it('leaves unimplemented commands out of the keymap', () => {
-    const keys = editorKeyBindings().map((b) => b.key)
-    for (const command of EDITOR_COMMANDS.filter((c) => c.unavailable)) {
-      expect(keys).not.toContain(command.keybinding)
-    }
-  })
-
   it('carries macOS overrides through from SHORTCUT_DEFAULTS', () => {
-    const fold = editorKeyBindings().find((b) => b.run === getEditorCommand('editor.fold')?.run)
+    const fold = editorKeyBindings().find((b) => b.run === findCommand('editor.fold')?.run)
     expect(fold?.key).toBe('Mod-Shift-[')
     expect(fold?.mac).toBe('Mod-Alt-[')
 
-    const foldAll = editorKeyBindings().find(
-      (b) => b.run === getEditorCommand('editor.foldAll')?.run
-    )
+    const foldAll = editorKeyBindings().find((b) => b.run === findCommand('editor.foldAll')?.run)
     expect(foldAll?.key).toBe('Mod-Alt-[')
     expect(foldAll?.mac).toBe('Ctrl-Alt-[')
   })
 
   it('applies user overrides, unbinds empty overrides, and binds previously unbound commands', () => {
-    const toggleCommentRun = getEditorCommand('editor.toggleComment')!.run
-    const uppercaseRun = getEditorCommand('editor.transformUppercase')!.run
-    const findRun = getEditorCommand('editor.find')!.run
+    const toggleCommentRun = findCommand('editor.toggleComment')!.run
+    const uppercaseRun = findCommand('editor.transformUppercase')!.run
+    const findRun = findCommand('editor.find')!.run
 
     const bindings = editorKeyBindings({
       'editor.toggleComment': 'ctrl_shift_/',
@@ -133,10 +127,8 @@ describe('filterUnmanagedStockKeymap & editorShortcutOverridesKey', () => {
     const filtered = filterUnmanagedStockKeymap(stock)
     expect(filtered.length).toBeLessThan(stock.length)
     // Managed: toggleComment (Mod-/) and foldCode are owned by EDITOR_COMMANDS
-    expect(filtered.some((b) => b.run === getEditorCommand('editor.toggleComment')!.run)).toBe(
-      false
-    )
-    expect(filtered.some((b) => b.run === getEditorCommand('editor.fold')!.run)).toBe(false)
+    expect(filtered.some((b) => b.run === findCommand('editor.toggleComment')!.run)).toBe(false)
+    expect(filtered.some((b) => b.run === findCommand('editor.fold')!.run)).toBe(false)
     // Unmanaged: history undo/redo stay intact
     expect(filtered.some((b) => b.key === 'Mod-z')).toBe(true)
   })
@@ -147,23 +139,6 @@ describe('filterUnmanagedStockKeymap & editorShortcutOverridesKey', () => {
     const c = editorShortcutOverridesKey({ 'git.pull': 'ctrl_alt_z', 'editor.find': 'ctrl_j' })
     expect(a).toBe(b)
     expect(b).not.toBe(c)
-  })
-})
-
-describe('cmKeyToBinding', () => {
-  it('maps Mod to meta so the platform renders it', () => {
-    expect(cmKeyToBinding('Mod-Alt-g')).toBe('meta_alt_g')
-    expect(cmKeyToBinding('Cmd-Alt-[')).toBe('meta_alt_[')
-  })
-
-  it('lowercases plain modifiers and keys', () => {
-    expect(cmKeyToBinding('Shift-Alt-f')).toBe('shift_alt_f')
-    expect(cmKeyToBinding('Ctrl-Alt-]')).toBe('ctrl_alt_]')
-  })
-
-  it('symbolises arrow keys', () => {
-    expect(cmKeyToBinding('Alt-ArrowUp')).toBe('alt_↑')
-    expect(cmKeyToBinding('Mod-Alt-ArrowDown')).toBe('meta_alt_↓')
   })
 })
 

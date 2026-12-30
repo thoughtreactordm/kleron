@@ -11,11 +11,7 @@ import type {
 } from '../../../shared/executors'
 import { EXECUTOR_IDS, EXECUTOR_SESSION_PREFIX } from '../../../shared/executors'
 import { DelegateIdError, parseDelegateId } from '../delegate/delegateId'
-import type {
-  DelegateEmit,
-  DelegateJobService,
-  DelegateJobSnapshot
-} from '../delegate/DelegateJobService'
+import type { DelegateEmit } from '../delegate/DelegateJobService'
 import type { DelegateRunResult } from '../delegate/runnerCore'
 import type { DelegateEscalation } from '../delegate/router/resolveDelegate'
 import type { RouteDecision } from '../../../shared/delegate/route'
@@ -41,7 +37,6 @@ export interface DelegateJobQueue {
     jobId: string,
     timeoutSeconds?: number
   ): Promise<DelegateRunResult | null>
-  status(conversationId: string, jobId?: string): DelegateJobSnapshot | DelegateJobSnapshot[] | null
   cancel(conversationId: string, jobId: string): boolean
 }
 
@@ -64,14 +59,14 @@ export type DelegateModelResolver = (
 ) => DelegateModelResolution | Promise<DelegateModelResolution>
 
 export interface DelegateExecutorDeps {
-  jobs?: DelegateJobQueue
+  jobs: DelegateJobQueue
   /**
    * Resolve the brand-qualified delegate id (`ollama:qwen3:8b`). An omitted
    * model goes through the same path as `kleron_delegate`: router when on,
    * else the default delegate.
    */
-  resolveModel?: DelegateModelResolver
-  resolveCwd?: () => string
+  resolveModel: DelegateModelResolver
+  resolveCwd: () => string
   mintId?: () => string
   /** No-op emit by default — executor runs do not need chat task chrome. */
   emit?: DelegateEmit
@@ -95,12 +90,6 @@ function isCancelledResult(result: DelegateRunResult): boolean {
   return err.includes('cancel')
 }
 
-/** Lazy so vitest can import this module without loading electron. */
-function defaultJobs(): DelegateJobQueue {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('../delegate').delegateJobService as DelegateJobService
-}
-
 /** The delegate-model resolver over `resolveDelegateModel`'s option shape. */
 export function createDelegateModelResolver(
   resolve: (opts: {
@@ -115,28 +104,6 @@ export function createDelegateModelResolver(
   return (explicit, req) => resolve({ explicit: explicit?.trim() || undefined, ...req })
 }
 
-/** Lazy so vitest can import this module without loading electron. */
-const defaultResolveModel: DelegateModelResolver = (explicit, req) => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { resolveDelegateModel } = require('../delegate') as {
-    resolveDelegateModel: Parameters<typeof createDelegateModelResolver>[0]
-  }
-  return createDelegateModelResolver(resolveDelegateModel)(explicit, req)
-}
-
-function defaultResolveCwd(): string {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getCurrentProjectPath } = require('../projectState') as {
-      getCurrentProjectPath: () => string | null
-    }
-    return getCurrentProjectPath() ?? ''
-  } catch {
-    // project state module unavailable: no cwd, callers fall back
-    return ''
-  }
-}
-
 export class DelegateExecutor implements Executor {
   readonly id = EXECUTOR_IDS.DELEGATE
 
@@ -148,10 +115,10 @@ export class DelegateExecutor implements Executor {
 
   private readonly states = new Map<string, JobState>()
 
-  constructor(deps: DelegateExecutorDeps = {}) {
-    this.jobs = deps.jobs ?? defaultJobs()
-    this.resolveModel = deps.resolveModel ?? defaultResolveModel
-    this.resolveCwd = deps.resolveCwd ?? defaultResolveCwd
+  constructor(deps: DelegateExecutorDeps) {
+    this.jobs = deps.jobs
+    this.resolveModel = deps.resolveModel
+    this.resolveCwd = deps.resolveCwd
     this.mintId = deps.mintId ?? (() => ulid())
     this.emit = deps.emit ?? (() => {})
   }
@@ -323,16 +290,7 @@ export class DelegateExecutor implements Executor {
       return { handleId: handle.id, status: 'failed', error: `Unknown handle: ${handle.id}` }
     }
 
-    if (state.status.status === 'running' && state.jobId) {
-      const snap = this.jobs.status(state.conversationId, state.jobId)
-      if (snap && !Array.isArray(snap)) {
-        if (snap.status === 'queued' || snap.status === 'running') {
-          return { ...state.status }
-        }
-      }
-    }
-
-    return { ...state.status, filesChanged: state.status.filesChanged?.slice() }
+    return { ...state.status }
   }
 
   async cancel(handle: ExecHandle): Promise<void> {

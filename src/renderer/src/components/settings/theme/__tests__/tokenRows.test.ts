@@ -56,7 +56,6 @@ describe('buildTokenRows', () => {
     for (const [index, row] of built.rows.entries()) {
       if (row.kind !== 'group') continue
       expect(built.rows[index + 1]?.kind).not.toBe('group')
-      expect(row.total).toBeGreaterThan(0)
     }
   })
 

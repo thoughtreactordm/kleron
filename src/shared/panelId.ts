@@ -1,8 +1,8 @@
 /**
  * Parses Dockview panel ids: `chat:<conversationId>`, `widget:<widgetId>`,
- * `widget:<widgetId>:<n>`, `kanbanCard:<taskId>`, `<kind>-<n>` and bare `<kind>`. Widget ids never
- * contain a colon. Don't strip a numeric suffix with a regex: a conversation id may itself end in
- * -digits.
+ * `widget:<widgetId>:<n>`, `kanbanCard:<taskId>`, `timer-<timerId>`, `<kind>-<n>` and bare
+ * `<kind>`. Widget ids never contain a colon. Don't strip a numeric suffix with a regex: a
+ * conversation id may itself end in -digits.
  */
 
 /** A panel-kind metadata key (a key of `PANEL_METADATA`). */
@@ -28,6 +28,8 @@ export interface ParsedPanelId {
    * every non-card panel.
    */
   taskId?: string
+  /** The wellbeing timer id, for `timer-<timerId>` ids only. */
+  timerId?: string
 }
 
 export function parsePanelId(id: string): ParsedPanelId {
@@ -44,6 +46,9 @@ export function parsePanelId(id: string): ParsedPanelId {
       return { kind: 'kanbanCard', instanceId: id, taskId: id.slice(colon + 1) }
     }
   }
+  if (id.startsWith('timer-')) {
+    return { kind: 'dynamicTimer', instanceId: id, timerId: id.slice('timer-'.length) }
+  }
   return { kind: id.replace(/-\d+$/, ''), instanceId: id }
 }
 
@@ -54,11 +59,6 @@ export function panelKind(id: string): PanelKind {
 
 export function chatPanelId(conversationId: string): string {
   return `chat:${conversationId}`
-}
-
-/** True when `id` names a chat panel (canonical `chat:<id>` or legacy bare `chat`). */
-export function isChatPanelId(id: string): boolean {
-  return panelKind(id) === 'chat'
 }
 
 export function widgetPanelId(widgetId: string): string {
@@ -75,16 +75,8 @@ export function isWidgetInstancePanelId(id: string): boolean {
   return /^widget:[^:]+:\d+$/.test(id)
 }
 
-export function isWidgetPanelId(id: string): boolean {
-  return parsePanelId(id).kind === 'widget'
-}
-
 export function kanbanCardPanelId(taskId: string): string {
   return `kanbanCard:${taskId}`
-}
-
-export function isKanbanCardPanelId(id: string): boolean {
-  return parsePanelId(id).kind === 'kanbanCard'
 }
 
 /**

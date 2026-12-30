@@ -120,6 +120,29 @@ describe('worktree:merge', { timeout: 20_000 }, () => {
     expect(fs.readFileSync(path.join(wt.path, 'a.txt'), 'utf8')).toBe('agent\n')
   })
 
+  it.each(['worktree:merge', 'worktree:applyToIndex'])(
+    '%s leaves the card linked while the worktree is mid-rebase',
+    async (channel) => {
+      write(wt.path, 'a.txt', 'agent\n')
+      git(wt.path, 'commit', '-qam', 'agent commit')
+      write(repo, 'a.txt', 'user\n')
+      git(repo, 'commit', '-qam', 'user edit')
+      expect(() =>
+        execFileSync('git', ['rebase', 'main'], { cwd: wt.path, stdio: 'pipe' })
+      ).toThrow()
+
+      const result = await h.handlers.get(channel)!(
+        {},
+        { branchName: wt.branch, worktreePath: wt.path, worktreeId: wt.id, folderPath: repo }
+      )
+
+      expect(result).toMatchObject({ error: expect.stringContaining('git rebase --continue') })
+      expect(h.onMerged).not.toHaveBeenCalled()
+      expect(h.onDiscarded).not.toHaveBeenCalled()
+      expect(fs.existsSync(wt.path)).toBe(true)
+    }
+  )
+
   describe('with another worktree inside', () => {
     const innerName = path.join('.claude', 'worktrees', 'inner')
     let inner: string

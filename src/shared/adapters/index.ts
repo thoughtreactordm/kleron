@@ -13,18 +13,6 @@ import { MUSE_ADAPTER } from './muse'
 export * from './types'
 export * from './markerGrammar'
 export { buildEmulatedPlanPrompt } from './planPrompt'
-export {
-  CLAUDE_ADAPTER,
-  CODEX_ADAPTER,
-  CURSOR_ADAPTER,
-  OLLAMA_ADAPTER,
-  OPENROUTER_ADAPTER,
-  VERCEL_GATEWAY_ADAPTER,
-  KIMI_ADAPTER,
-  ANTIGRAVITY_ADAPTER,
-  KIRO_ADAPTER,
-  MUSE_ADAPTER
-}
 
 export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
   claude: CLAUDE_ADAPTER,
@@ -43,20 +31,8 @@ export function getAdapter(brand: AgentBrand): KleronAgentAdapter {
   return ADAPTERS[brand]
 }
 
-export function canForkSession(brand: AgentBrand | undefined): boolean {
-  return !!brand && ADAPTERS[brand]?.capabilities.sessionFork === true
-}
-
-export function canResumeSession(brand: AgentBrand | undefined): boolean {
-  return !!brand && ADAPTERS[brand]?.capabilities.sessionResume === true
-}
-
 export function canSteerLive(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.liveSteer === true
-}
-
-export function canSteerBetweenTools(brand: AgentBrand | undefined): boolean {
-  return !!brand && ADAPTERS[brand]?.capabilities.steerBetweenTools === true
 }
 
 /** How a live session of this brand compacts on request, or undefined when it can't (see `manualCompact`). */

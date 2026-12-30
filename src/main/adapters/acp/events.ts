@@ -6,7 +6,6 @@
 import { isAbsolute, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type {
-  AvailableCommand,
   SessionConfigOption,
   SessionNotification,
   ToolCallContent,
@@ -20,6 +19,7 @@ import {
   type StreamEvent,
   type UsageSource
 } from '../../../shared/streamEvents'
+import { formatShellSummary } from '../../../shared/chat/shellCommand'
 import { formatToolMessage } from '../../services/streamParser/toolMessages'
 
 export type AcpUpdate = SessionNotification['update']
@@ -40,6 +40,11 @@ export interface AcpEventDialect {
   toolInput?(input: Record<string, unknown>, call: AcpToolCall): Record<string, unknown>
   /** Tool result text without the agent's own boilerplate. */
   resultText?(text: string, call: AcpToolCall): string
+  /**
+   * Other open calls that are over now that `call` has finished, for an agent that shows one piece
+   * of work as two calls and only finishes one of them. `calls` holds the whole turn.
+   */
+  alsoFinished?(call: AcpToolCall, calls: readonly AcpToolCall[]): AcpToolCall[]
   /** Events for a `session_info_update` beyond its title (vendor usage). */
   info?(update: InfoUpdate, state: AcpEventState): AcpEvent[]
   /** The vendor kind of a `session_info_update`, for the ignored-kinds log. */
@@ -58,6 +63,8 @@ export interface AcpToolCall {
   /** Set on MCP calls by the dialect: the server, and the tool when the title doesn't name it. */
   serverName?: string
   mcpTool?: string
+  /** `serverName` was read from display text: it may label the row, never approve the call. */
+  serverGuessed?: boolean
   /** Raw tool name reported by the agent (e.g. `grep_search`, `mcp_kleron_kleron_wiki_read`). */
   rawName?: string
   /** Canonical tool name mapped by the dialect (e.g. `Grep`, `Glob`, `LS`, `Agent`). */
@@ -94,11 +101,6 @@ export interface AcpEventState {
   tools: Map<string, AcpToolCall>
   /** Ignored update kinds this turn, for the turn-end debug log. */
   ignored: Map<string, number>
-  /**
-   * Latest `available_commands_update` list, also emitted to the renderer as
-   * `agent:commands`. Latest update wins.
-   */
-  availableCommands: AvailableCommand[]
   /** `turn_completion` updates seen this session. */
   turnsCompleted: number
   /** Credits billed this session, summed from `turn_completion`. */
@@ -109,6 +111,15 @@ export interface AcpEventState {
    * outlive them).
    */
   backgroundTasks: Map<string, { id: string; label: string; startedAt: number }>
+  /** Shapes of calls the agent didn't clearly name, each reported once per session. */
+  unclearShapes: Set<string>
+}
+
+/** One of Kleron's own tools, as its MCP server ran it. */
+export interface AcpOwnToolRun {
+  serverName: string
+  toolName: string
+  args: Record<string, unknown>
 }
 
 /** Fallback MCP tool result when an ACP agent omits output on a completed MCP call. */
@@ -133,16 +144,20 @@ export interface AcpEventContext {
     toolName: string,
     input: Record<string, unknown>
   ) => AcpMcpFallbackResult | null
+  /** The Kleron tool run that returned exactly `content`, for a call the agent didn't clearly name. */
+  matchOwnToolRun?: (content: string) => AcpOwnToolRun | null
+  /** A finished call the agent didn't clearly name: its message format may have changed. */
+  onUnclearCall?: (shape: string, matchedTool?: string) => void
 }
 
 export function createAcpEventState(): AcpEventState {
   return {
     tools: new Map(),
     ignored: new Map(),
-    availableCommands: [],
     turnsCompleted: 0,
     creditsUsed: 0,
-    backgroundTasks: new Map()
+    backgroundTasks: new Map(),
+    unclearShapes: new Set()
   }
 }
 
@@ -174,10 +189,8 @@ export function normalizeAcpUpdate(
     case 'usage_update':
       return usageEvents(update, ctx)
     case 'available_commands_update':
-      // Recorded on state (latest wins) and surfaced to the composer as an
-      // `agent:commands` event; an empty update clears the menu. Name,
-      // description, and `input.hint` cross verbatim.
-      state.availableCommands = update.availableCommands
+      // Surfaced to the composer as an `agent:commands` event; an empty
+      // update clears the menu. Name, description, and `input.hint` cross verbatim.
       return [
         {
           type: 'agent:commands',
@@ -281,11 +294,42 @@ function toolEvents(update: ToolUpdate, state: AcpEventState, ctx: AcpEventConte
     call.announced = true
   }
   if (call.announced && !call.settled && terminal) {
+    if (nameFromOwnRun(call, state, ctx)) {
+      out.push({ ...toolUseEvent(call, ctx), replacesCall: true })
+    }
     out.push(toolResultEvent(call, ctx, state.backgroundTasks.get(call.callId)))
     call.settled = true
+    for (const other of ctx.dialect.alsoFinished?.(call, [...state.tools.values()]) ?? []) {
+      other.status = 'completed'
+      out.push(toolResultEvent(other, ctx))
+      other.settled = true
+    }
   }
   out.push(...backgroundTaskEvents(state, call, terminal))
   return out
+}
+
+/**
+ * Kleron's own server knows which tool ran, whatever the agent's message looks like. A call that
+ * carries a command or a known built-in name keeps it, so a shell call can't pass for a Kleron one.
+ */
+function nameFromOwnRun(call: AcpToolCall, state: AcpEventState, ctx: AcpEventContext): boolean {
+  if (!ctx.matchOwnToolRun || call.canonicalName) return false
+  if (call.serverName && !call.serverGuessed) return false
+  const input = record(call.rawInput)
+  const run =
+    'CommandLine' in input || 'command' in input ? null : ctx.matchOwnToolRun(finalText(call, ctx))
+  const shape = `${call.rawName ?? 'unnamed'}/${call.kind ?? 'no kind'}(${Object.keys(input).sort().join(',')})`
+  if (!state.unclearShapes.has(shape)) {
+    state.unclearShapes.add(shape)
+    ctx.onUnclearCall?.(shape, run?.toolName)
+  }
+  if (!run) return false
+  call.serverName = run.serverName
+  call.mcpTool = run.toolName
+  call.serverGuessed = false
+  call.rawInput = run.args
+  return true
 }
 
 function backgroundTaskPayload(
@@ -420,43 +464,47 @@ function toolUseEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
   const file = (): string =>
     displayPath(str(input.path) ?? str(input.targetFile) ?? call.locations[0]?.path, ctx)
 
-  switch (call.kind) {
-    case 'execute': {
-      const command = str(input.command) ?? call.title ?? ''
-      const cwd = str(input.cwd)
-      return {
-        ...base,
-        type: 'agent:shell-cmd',
-        toolName: 'Bash',
-        message: `Shell: ${clip(command, 80)}`,
-        toolInput: {
-          command,
-          ...(str(input.description) ? { description: str(input.description) } : {}),
-          ...(cwd ? { cwd: displayPath(cwd, ctx) } : {})
+  const mcp = mcpToolName(call)
+  // MCP calls take precedence over ACP `kind` (agy tags MCP tools with `kind: 'execute'`).
+  if (!mcp) {
+    switch (call.kind) {
+      case 'execute': {
+        const command = str(input.command) ?? call.title ?? ''
+        const description = str(input.description) ?? call.summary
+        const cwd = str(input.cwd)
+        return {
+          ...base,
+          type: 'agent:shell-cmd',
+          toolName: 'Bash',
+          message: formatShellSummary(command, description, 80),
+          toolInput: {
+            command,
+            ...(description ? { description } : {}),
+            ...(cwd ? { cwd: displayPath(cwd, ctx) } : {})
+          }
         }
       }
-    }
-    case 'edit':
-      return { ...base, ...editEvent(call, input, ctx) }
-    case 'read':
-    case 'delete': {
-      const toolName = call.kind === 'read' ? 'Read' : 'Delete'
-      const path = file()
-      return {
-        ...base,
-        type: 'agent:tool-use',
-        toolName,
-        message: path ? `${toolName}: ${path}` : (call.summary ?? call.title ?? toolName),
-        toolInput: {
-          ...(path ? { file_path: path } : {}),
-          ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
-          ...(typeof input.limit === 'number' ? { limit: input.limit } : {})
+      case 'edit':
+        return { ...base, ...editEvent(call, input, ctx) }
+      case 'read':
+      case 'delete': {
+        const toolName = call.kind === 'read' ? 'Read' : 'Delete'
+        const path = file()
+        return {
+          ...base,
+          type: 'agent:tool-use',
+          toolName,
+          message: path ? `${toolName}: ${path}` : (call.summary ?? call.title ?? toolName),
+          toolInput: {
+            ...(path ? { file_path: path } : {}),
+            ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+            ...(typeof input.limit === 'number' ? { limit: input.limit } : {})
+          }
         }
       }
     }
   }
 
-  const mcp = mcpToolName(call)
   const toolName =
     mcp ??
     call.canonicalName ??
@@ -533,8 +581,7 @@ function toolResultEvent(
 ): AcpEvent {
   const output = record(call.rawOutput)
   const code = output.exitCode ?? output.exit_code
-  const raw = resultText(call, output)
-  const cleaned = raw ? (ctx.dialect.resultText?.(raw, call) ?? raw) : raw
+  const cleaned = finalText(call, ctx)
   let exitCode: number | undefined = typeof code === 'number' ? code : undefined
   if (exitCode === undefined && cleaned) {
     const m =
@@ -580,9 +627,16 @@ function toolResultEvent(
   }
 }
 
+function finalText(call: AcpToolCall, ctx: AcpEventContext): string {
+  const raw = resultText(call, record(call.rawOutput))
+  return raw ? (ctx.dialect.resultText?.(raw, call) ?? raw) : raw
+}
+
 /** Shell output first (its content is only a terminal reference), then text content, then rawOutput. */
 function resultText(call: AcpToolCall, output: Record<string, unknown>): string {
-  if (call.kind === 'execute' && typeof output.output === 'string') return output.output
+  if (call.kind === 'execute' && !call.serverName && typeof output.output === 'string') {
+    return output.output
+  }
   const texts = call.content.flatMap((c) =>
     c.type === 'content' && c.content.type === 'text' ? [c.content.text] : []
   )

@@ -28,7 +28,6 @@ const props = defineProps<{
   params?: {
     api?: { id: string; title: string; setTitle?: (title: string) => void }
     params?: { conversationId?: string }
-    containerApi?: unknown
   }
 }>()
 

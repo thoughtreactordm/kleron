@@ -112,6 +112,7 @@ describe('AgentParser - session totals and frame deduplication', () => {
     const fixture = loadFixtureLines()
     const { costUpdates, events, parser } = createParser()
 
+    parser.beginTurn()
     parser.feed(fixture.join('\n') + '\n')
 
     const turnEnds = events.filter((e) => e.type === 'turn:end')
@@ -120,16 +121,12 @@ describe('AgentParser - session totals and frame deduplication', () => {
     expect(turnEnds[0]).toMatchObject({
       turnInputTokens: 18,
       turnOutputTokens: 259,
-      turnCacheCreateTokens: 27024,
-      turnCacheReadTokens: 25654,
       turnCostUsd: 0.0799044
     })
 
     expect(turnEnds[1]).toMatchObject({
       turnInputTokens: 10,
-      turnOutputTokens: 52,
-      turnCacheCreateTokens: 521,
-      turnCacheReadTokens: 27024
+      turnOutputTokens: 52
     })
     expect(turnEnds[1].turnCostUsd).toBeCloseTo(0.0839188 - 0.0799044, 6)
 
@@ -140,10 +137,12 @@ describe('AgentParser - session totals and frame deduplication', () => {
     expect(finalCost.cacheReadTokens).toBe(52678)
     expect(finalCost.costUsd).toBeCloseTo(0.0839188, 6)
 
-    // A persistent session sends `init` before every turn, so the init count is the turn count.
-    // `result.num_turns` is per prompt, not this.
+    // The CLI started the second turn itself, after a background task: one message was sent.
     const usage = events.filter((e) => e.type === 'agent:usage')
-    expect(usage[usage.length - 1].turnCount).toBe(2)
+    expect(usage[usage.length - 1].turnCount).toBe(1)
+    parser.beginTurn()
+    parser.feed(fixture[0] + '\n' + fixture[5] + '\n')
+    expect(events.filter((e) => e.type === 'agent:usage').at(-1)!.turnCount).toBe(2)
   })
 
   it('resets session totals and emits explicit zero counters on new CLI process start (F5)', () => {

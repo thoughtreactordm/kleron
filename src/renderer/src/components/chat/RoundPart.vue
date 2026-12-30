@@ -1,27 +1,19 @@
 <template>
-  <!-- Quiet density: suppress thinking + tool results (messages & rich UI only). -->
-  <UChatReasoning
-    v-if="part.type === 'thinking' && !quiet"
-    class="chat-entrance"
-    :text="part.text"
-    :streaming="streaming"
-    icon="i-tabler-brain"
-    :ui="{
-      trigger: 'group flex w-full items-center gap-1.5 text-muted text-sm min-w-0',
-      leading: 'inline-flex size-4 shrink-0 items-center justify-center',
-      leadingIcon: 'block size-3.5',
-      label: 'truncate leading-none'
-    }"
+  <ThoughtRow
+    v-if="part.type === 'thinking'"
+    :parts="[part]"
+    :running="thoughtRunning"
   />
 
   <div
-    v-else-if="part.type === 'tool-use' && !quiet"
+    v-if="part.type === 'tool-use'"
     class="chat-entrance chat-density-tool flex items-center gap-2 text-sm text-muted"
     :class="{ 'cursor-pointer hover:text-default transition-colors': !!part.filePath }"
     :role="part.filePath ? 'button' : undefined"
     :tabindex="part.filePath ? 0 : undefined"
     @click="part.filePath && openFile(part.filePath)"
     @keydown.enter="part.filePath && openFile(part.filePath)"
+    @keydown.space.self.prevent="part.filePath && openFile(part.filePath)"
   >
     <UIcon
       :name="toolIcon(part.toolName)"
@@ -68,7 +60,7 @@
   </div>
 
   <UChatTool
-    v-else-if="part.type === 'tool-result' && part.content && !quiet"
+    v-else-if="part.type === 'tool-result' && part.content"
     class="chat-entrance"
     :text="formatToolResultHeader(part)"
     :icon="part.isError ? 'i-tabler-circle-x' : 'i-tabler-circle-check'"
@@ -84,7 +76,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'
@@ -92,11 +83,10 @@ import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useSettingsStore } from '@renderer/stores/settings'
-import type { ChatVerbosityMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import { extractExitCode, formatToolResultHeader } from '@renderer/utils/toolResultAttribution'
+import ThoughtRow from './ThoughtRow.vue'
 import ToolResultBody from './ToolResultBody.vue'
 import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
@@ -107,13 +97,8 @@ type RoundInnerPart = Extract<
 
 defineProps<{
   part: RoundInnerPart
-  streaming: boolean
+  thoughtRunning?: boolean
 }>()
-
-const settingsStore = useSettingsStore()
-const quiet = computed(
-  () => (settingsStore.get('chat.verbosityMode') as ChatVerbosityMode) === 'quiet'
-)
 
 const { openChatFile } = useFileOpen()
 const wikiPanel = useWikiPanel()

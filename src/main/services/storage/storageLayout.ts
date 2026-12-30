@@ -212,7 +212,6 @@ export async function measureUserData(root: string, deps: MeasureDeps): Promise<
 
   // Rows whose action frees only part of them.
   reclaimable.cache = bytes.cache
-  reclaimable.speech = bytes.speech
   const logsDir = path.join(root, LOGS_DIR)
   for (const file of await listDir(logsDir)) {
     if (isOldLog(file)) reclaimable.logs += await pathSize(path.join(logsDir, file))
@@ -231,6 +230,7 @@ export async function measureUserData(root: string, deps: MeasureDeps): Promise<
     if (isPartialDownload(file)) continue
     speechModels.push({ file, bytes: await pathSize(path.join(modelsDir, file)) })
   }
+  reclaimable.speech = speechModels.reduce((a, m) => a + m.bytes, 0)
 
   const categories: StorageCategoryUsage[] = STORAGE_CATEGORIES.map((id) => ({
     id,

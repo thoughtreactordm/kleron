@@ -9,7 +9,6 @@ const h = vi.hoisted(() => {
     respondToPermission: vi.fn(() => true),
     stop: vi.fn(),
     isAlive: vi.fn(() => true),
-    getSessionId: vi.fn(() => 'sess-1'),
     stopAll: vi.fn()
   })
   return {
@@ -84,7 +83,6 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
     const svc = new AgentSessionService()
     expect(svc.isAlive('never-started')).toBe(false)
     expect(svc.sendUser('never-started', 'hi')).toBe(false)
-    expect(svc.getSessionId('never-started')).toBeUndefined()
     expect(svc.setPermissionMode('never-started', 'default')).toBe(false)
     svc.interrupt('never-started')
     svc.stop('never-started', 'model-switch')

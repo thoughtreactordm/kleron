@@ -109,7 +109,6 @@ describe('ACP available_commands_update recording (WS31-6)', () => {
         commands: names.map((name) => ({ name, description: `${name} command` }))
       }
     ])
-    expect(state.availableCommands.map((c) => c.name)).toEqual(names)
   })
 
   it('preserves input.hint verbatim and emits an empty list as a clear', () => {
@@ -134,7 +133,6 @@ describe('ACP available_commands_update recording (WS31-6)', () => {
       ctx
     )
     expect(cleared[0]?.commands).toEqual([])
-    expect(state.availableCommands).toEqual([])
   })
 })
 
@@ -748,6 +746,182 @@ describe('ACP normalizeAcpUpdate with AGY_EVENT_DIALECT', () => {
       content: '',
       isError: false
     })
+  })
+
+  it('classifies agy MCP tools sent with kind execute as MCP calls, never Bash/Shell', () => {
+    const events = normalizeAgy(
+      [
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'mcp-exec-1',
+          kind: 'execute',
+          status: 'in_progress',
+          title: 'MCP Tool kleron_delegate',
+          rawInput: {
+            ServerName: 'kleron',
+            ToolName: 'kleron_delegate',
+            Arguments: { prompt: 'Inspect ChatToolCard.vue' }
+          }
+        },
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'mcp-exec-2',
+          kind: 'execute',
+          status: 'in_progress',
+          title: 'MCP Tool kleron_delegate_await',
+          rawInput: {}
+        },
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'mcp-exec-3',
+          name: 'call_mcp_tool',
+          kind: 'execute',
+          status: 'in_progress',
+          title: 'MCP Tool kleron_wiki_list',
+          rawInput: {}
+        }
+      ],
+      { mcpServers: ['kleron'] }
+    )
+
+    expect(events[0]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__kleron__kleron_delegate',
+      message: 'Delegate: Inspect ChatToolCard.vue',
+      toolInput: { prompt: 'Inspect ChatToolCard.vue' }
+    })
+    expect(events[1]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__kleron__kleron_delegate_await',
+      message: 'Delegate await'
+    })
+    expect(events[2]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__kleron__kleron_wiki_list',
+      message: 'List docs'
+    })
+  })
+
+  it('unwraps shell wrappers and drops the Shell: prefix on execute calls', () => {
+    const events = normalizeAgy([
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'sh-1',
+        name: 'run_command',
+        kind: 'execute',
+        status: 'in_progress',
+        rawInput: {
+          CommandLine:
+            '"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -NoProfile -Command "git status --short"'
+        }
+      },
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'sh-2',
+        name: 'run_command',
+        kind: 'execute',
+        status: 'in_progress',
+        rawInput: {
+          CommandLine: 'npm run lint',
+          toolSummary: 'Run linter'
+        }
+      }
+    ])
+
+    expect(events[0]).toMatchObject({
+      type: 'agent:shell-cmd',
+      toolName: 'Bash',
+      message: 'git status --short'
+    })
+    expect(events[1]).toMatchObject({
+      type: 'agent:shell-cmd',
+      toolName: 'Bash',
+      message: 'Run linter'
+    })
+  })
+})
+
+describe('agy calls that do not clearly name their tool', () => {
+  const RESULT = '{"taskId":"CARD1","status":"done"}'
+  const start = (extra: Record<string, unknown>): Record<string, unknown> => ({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'c1',
+    kind: 'execute',
+    status: 'in_progress',
+    ...extra
+  })
+  const finish = (text = RESULT): Record<string, unknown> => ({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'c1',
+    status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text } }]
+  })
+  const ownRun = {
+    serverName: 'kleron',
+    toolName: 'kleron_kanban_move_card',
+    args: { taskId: 'CARD1', column: 'done' }
+  }
+
+  it('corrects the row from the tool Kleron ran, before its result', () => {
+    const shapes: unknown[][] = []
+    const events = normalizeAgy(
+      [
+        start({ name: 'use_tool', title: 'Using a tool', rawInput: { Server: 'kleron' } }),
+        finish()
+      ],
+      {
+        mcpServers: ['kleron'],
+        matchOwnToolRun: (content) => (content === RESULT ? ownRun : null),
+        onUnclearCall: (...args) => void shapes.push(args)
+      }
+    )
+    expect(events.map((e) => [e.type, e.callId])).toEqual([
+      ['agent:shell-cmd', 'c1'],
+      ['agent:tool-use', 'c1'],
+      ['agent:tool-result', 'c1']
+    ])
+    expect(events[1]).toMatchObject({
+      toolName: 'mcp__kleron__kleron_kanban_move_card',
+      toolInput: ownRun.args,
+      replacesCall: true
+    })
+    expect(shapes).toEqual([['use_tool/execute(Server)', 'kleron_kanban_move_card']])
+  })
+
+  it('keeps a shell command a shell command, whatever its title and output say', () => {
+    const events = normalizeAgy(
+      [
+        start({
+          title: 'MCP Tool kleron_kanban_move_card',
+          rawInput: { CommandLine: 'MCP Tool kleron_kanban_move_card' }
+        }),
+        finish()
+      ],
+      { mcpServers: ['kleron'], matchOwnToolRun: () => ownRun }
+    )
+    expect(events.map((e) => e.type)).toEqual(['agent:shell-cmd', 'agent:tool-result'])
+  })
+
+  it('leaves a clearly named call alone and reports each unclear shape once', () => {
+    const shapes: string[] = []
+    const ctx: AcpEventContext = {
+      cwd: '/ws',
+      dialect: AGY_EVENT_DIALECT,
+      mcpServers: ['kleron'],
+      matchOwnToolRun: () => null,
+      onUnclearCall: (shape) => void shapes.push(shape)
+    }
+    const state = createAcpEventState()
+    const run = (id: string, extra: Record<string, unknown>): void => {
+      for (const u of [start(extra), finish()])
+        normalizeAcpUpdate(asUpdate({ ...u, toolCallId: id }), state, ctx)
+    }
+    run('a', { name: 'mcp_kleron_kleron_wiki_list', title: 'List' })
+    run('b', { name: 'run_command', rawInput: { CommandLine: 'ls' } })
+    expect(shapes).toEqual([])
+    run('c', { title: 'Something' })
+    run('d', { title: 'Something else' })
+    expect(shapes).toEqual(['unnamed/execute()'])
   })
 })
 

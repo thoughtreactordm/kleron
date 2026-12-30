@@ -5,7 +5,8 @@ import type { CompactionTrigger } from '@shared/streamEvents'
 
 /** `142k`, `1.2M`, `900`: token counts as the divider and HUD print them. */
 export function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
+  // From 999,500 the k form would round to 1000k.
+  if (tokens >= 999_500) return `${(tokens / 1_000_000).toFixed(1)}M`
   if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`
   return String(tokens)
 }

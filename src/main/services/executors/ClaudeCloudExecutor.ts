@@ -7,8 +7,9 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { promisify } from 'util'
 import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
-import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
-import { stageAll } from '../../git/WorktreeService'
+import { EXECUTOR_IDS } from '../../../shared/executors'
+import { errorMessage } from '../../../shared/errorStrategy'
+import { commitLeftovers, unfinishedWork } from '../../git/WorktreeService'
 import {
   CloudCliExecutor,
   createCloudCliRunner,
@@ -19,7 +20,15 @@ import {
 
 const execFileAsync = promisify(execFile)
 
-const CLAUDE_BG = remoteExecContract('claude', 'claude-local-bg')!
+const STATUS_MAP: Record<string, ExecStatusKind> = {
+  working: 'running',
+  busy: 'running',
+  blocked: 'running', // awaiting human — runtime should pause / checkpoint
+  done: 'done',
+  failed: 'failed',
+  stopped: 'cancelled',
+  idle: 'done'
+}
 
 /** Short id printed by `claude --bg` (`backgrounded · ebd0a8b9`). */
 const BG_ID_RE = /backgrounded\s*[·•.-]\s*([a-f0-9]{6,})\b/i
@@ -45,6 +54,7 @@ export interface ClaudeBgApplyResult {
 export type ClaudeBgApply = (opts: ClaudeBgApplyOpts) => Promise<ClaudeBgApplyResult>
 
 export interface ClaudeCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
+  resolveCwd: () => string
   apply?: ClaudeBgApply
   now?: () => Date
   /**
@@ -88,11 +98,10 @@ export function isClaudeQuotaExhaustion(message: string): boolean {
 
 export function mapClaudeAgentStatus(row: AgentRow | null | undefined): ExecStatusKind {
   if (!row) return 'pending'
-  const map = CLAUDE_BG.statusMap
   const state = row.state?.trim().toLowerCase()
-  if (state && map[state]) return map[state]
+  if (state && STATUS_MAP[state]) return STATUS_MAP[state]
   const status = row.status?.trim().toLowerCase()
-  if (status && map[status]) return map[status]
+  if (status && STATUS_MAP[status]) return STATUS_MAP[status]
   // Unknown but present → still in flight.
   return 'running'
 }
@@ -151,8 +160,10 @@ async function findSessionWorktrees(opts: ClaudeBgApplyOpts): Promise<SessionWor
     let st
     try {
       st = await fs.stat(full)
+      // In a folder that is no worktree, git would act on the checkout around it.
+      await fs.stat(path.join(full, '.git'))
     } catch {
-      // entry vanished between readdir and stat; skip it
+      // not a worktree, or gone since readdir; skip it
       continue
     }
     if (!st.isDirectory()) continue
@@ -167,14 +178,18 @@ async function findSessionWorktrees(opts: ClaudeBgApplyOpts): Promise<SessionWor
   return { matched: matched.map((m) => m.path), unclaimed }
 }
 
+async function gitOutput(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    windowsHide: true
+  })
+  return String(stdout).trim()
+}
+
 async function gitLines(cwd: string, args: string[]): Promise<string[]> {
   try {
-    const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], {
-      encoding: 'utf8',
-      timeout: 30_000,
-      windowsHide: true
-    })
-    return String(stdout)
+    return (await gitOutput(cwd, args))
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean)
@@ -182,6 +197,13 @@ async function gitLines(cwd: string, args: string[]): Promise<string[]> {
     // git failed (not a repo or worktree gone): treat as no changed files
     return []
   }
+}
+
+/** The worktree's short commit id if it has commits the checkout lacks. Throws if git can't tell. */
+async function newCommitId(worktreePath: string, checkout: string): Promise<string | undefined> {
+  const tip = await gitOutput(worktreePath, ['rev-parse', 'HEAD'])
+  const newest = await gitOutput(checkout, ['rev-list', '-n', '1', tip, '--not', 'HEAD'])
+  return newest ? gitOutput(worktreePath, ['rev-parse', '--short', tip]) : undefined
 }
 
 async function detectChangedFiles(worktreePath: string): Promise<string[]> {
@@ -223,6 +245,25 @@ export async function applyClaudeBackgroundSession(
 
   const worktreePath = matched[0]!
   const filesChanged = await detectChangedFiles(worktreePath)
+  const notMerged = (error: string, nextStep: string): ClaudeBgApplyResult => ({
+    applied: false,
+    filesChanged,
+    worktreePath,
+    summary: "The session's work was not merged",
+    error,
+    unmergedWork: `Nothing merged: the session's work is still in ${worktreePath}. ${nextStep}`
+  })
+
+  // Before the branch lookup: a rebase detaches HEAD, which would read as nothing to merge.
+  try {
+    const unfinished = await unfinishedWork(worktreePath)
+    if (unfinished) {
+      return notMerged(unfinished.error, `${unfinished.error} Then merge it yourself.`)
+    }
+  } catch (err) {
+    const error = `Git could not read the worktree: ${errorMessage(err).trim()}`
+    return notMerged(error, `Merge it yourself. ${error}`)
+  }
 
   let branch: string | undefined
   try {
@@ -246,10 +287,34 @@ export async function applyClaudeBackgroundSession(
       }
     }
   } catch {
-    // fall through — may still report filesChanged without merge
+    // fall through: without a branch, the check below still reports new commits
   }
 
-  if (filesChanged.length === 0 && !branch) {
+  // Even with no `filesChanged`: that list is also empty when git could not read the worktree.
+  try {
+    await commitLeftovers(
+      worktreePath,
+      `chore(kleron): claude --bg ${opts.remoteId} session changes`
+    )
+  } catch (err) {
+    const error = `Git could not commit the session's changes: ${errorMessage(err).trim()}`
+    return notMerged(error, `Commit and merge it yourself. ${error}`)
+  }
+
+  if (!branch) {
+    let commit: string | undefined
+    try {
+      commit = await newCommitId(worktreePath, opts.cwd)
+    } catch (err) {
+      const error = `Git could not tell whether it has new commits: ${errorMessage(err).trim()}`
+      return notMerged(error, `Check it yourself. ${error}`)
+    }
+    if (commit) {
+      return notMerged(
+        'missing worktree branch',
+        `It ends at commit ${commit}, with no branch checked out. To keep it, run "git branch <name> ${commit}", then merge that branch.`
+      )
+    }
     return {
       applied: false,
       filesChanged: [],
@@ -258,43 +323,26 @@ export async function applyClaudeBackgroundSession(
     }
   }
 
-  if (filesChanged.length > 0) {
-    // Auto-commit dirty worktree so merge can proceed.
-    await stageAll(worktreePath).catch(() => undefined) // staging failure resurfaces in the merge below
-    await execFileAsync(
-      'git',
-      [
-        '-C',
-        worktreePath,
-        'commit',
-        '-m',
-        `chore(kleron): claude --bg ${opts.remoteId} session changes`
-      ],
-      { encoding: 'utf8', timeout: 30_000, windowsHide: true }
-    ).catch(() => undefined) // nothing to commit is normal; merge reports real failures
-  }
-
-  if (!branch) {
-    return {
-      applied: false,
-      filesChanged,
-      worktreePath,
-      summary: 'Found changed files but could not resolve worktree branch for merge',
-      error: 'missing worktree branch',
-      unmergedWork: `Nothing merged: this session's worktree has no branch. Its work is still in ${worktreePath}`
-    }
-  }
-
   try {
+    const [before] = await gitLines(opts.cwd, ['rev-parse', 'HEAD'])
     await execFileAsync('git', ['-C', opts.cwd, 'merge', '--no-edit', branch], {
       encoding: 'utf8',
       timeout: 60_000,
       windowsHide: true
     })
+    const [after] = await gitLines(opts.cwd, ['rev-parse', 'HEAD'])
+    if (before === after) {
+      return {
+        applied: false,
+        filesChanged: [],
+        worktreePath,
+        summary: 'Session worktree had no changes to merge'
+      }
+    }
     const mergedFiles =
       filesChanged.length > 0
         ? filesChanged
-        : await gitLines(opts.cwd, ['diff', '--name-only', 'HEAD~1..HEAD'])
+        : await gitLines(opts.cwd, ['diff', '--name-only', `${before}..${after}`])
     return {
       applied: true,
       filesChanged: mergedFiles,
@@ -328,7 +376,7 @@ export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
   private readonly now: () => Date
   private readonly permissionMode: string
 
-  constructor(deps: ClaudeCloudExecutorDeps = {}) {
+  constructor(deps: ClaudeCloudExecutorDeps) {
     super({ ...deps, cli: deps.cli ?? createCloudCliRunner('claude') })
     this.applyFn = deps.apply ?? applyClaudeBackgroundSession
     this.now = deps.now ?? (() => new Date())

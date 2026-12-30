@@ -44,7 +44,7 @@ export function buildSettingsJsonSchema(): SettingsJsonSchema {
         break
       case 'record':
         prop.type = meta.nullable ? ['object', 'null'] : 'object'
-        prop.additionalProperties = { type: 'string' }
+        prop.additionalProperties = true
         break
     }
 

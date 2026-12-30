@@ -49,8 +49,7 @@ describe('SquadFeedbackBar reactions and inline Teach flow (WS54-6)', () => {
       parts: []
     })
     stubWindowApi({
-      chatSaveMessage: persistSpy,
-      chatListConversations: async () => []
+      chatSaveMessage: persistSpy
     })
   })
 

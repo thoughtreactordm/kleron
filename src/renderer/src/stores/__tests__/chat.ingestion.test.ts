@@ -61,7 +61,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     chat.currentConversationId = convId
     // Chat.vue kicks off a turn by creating the streaming agent message.
     const msgId = chat.startAgentMessage(term, 'Claude', 'simple-icons:claude')
-    expect(chat.streamingTurnTerminalId).toBe(term)
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBe(term)
     expect(chat.isStreaming).toBe(true)
 
     // turn:start carries the CLI session id.
@@ -87,13 +87,44 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     // agent:complete finalizes the message and ends the session.
     h.emitParserEvent(streamEvent('agent:complete', term))
     expect(msg.streaming).toBe(false)
-    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
     expect(chat.isStreaming).toBe(false)
     expect(chat.getSessionStatus(convId)).toBe('closed')
 
     // The completed message is persisted to the owning conversation.
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
     expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
+  })
+
+  it('corrects the row a tool call already has instead of adding a second one', async () => {
+    const term = streamTerminal('conv-A')
+    chat.currentConversationId = 'conv-A'
+    const id = chat.startAgentMessage(term, 'Gemini', 'simple-icons:googlegemini')
+    h.emitParserEvent(streamEvent('turn:start', term))
+    h.emitParserEvent(
+      streamEvent('agent:shell-cmd', term, { toolName: 'Bash', callId: 'c1', message: 'Shell' })
+    )
+    await flushFrame()
+    h.emitParserEvent(
+      streamEvent('agent:tool-use', term, {
+        toolName: 'mcp__kleron__kleron_task_create',
+        callId: 'c1',
+        message: 'Create task',
+        toolInput: { subject: 'One' },
+        replacesCall: true
+      })
+    )
+    h.emitParserEvent(streamEvent('agent:tool-result', term, { callId: 'c1', content: 'ok' }))
+    await flushFrame()
+    expect(chat.messages.find((m) => m.id === id)?.parts).toMatchObject([
+      {
+        type: 'tool-use',
+        toolName: 'mcp__kleron__kleron_task_create',
+        summary: 'Create task',
+        toolInput: { subject: 'One' }
+      },
+      { type: 'tool-result', callId: 'c1' }
+    ])
   })
 
   it('restores scoped progress onto the original card and persists one result', async () => {
@@ -136,7 +167,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     const msg = chat.messages.find((m) => m.id === msgId)!
     expect(msg.streaming).toBe(false)
-    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
     // turn:end does NOT record a session-end reason — the process stays alive.
     expect(chat.hasPersistentStream(convId)).toBe(true)
     expect(chat.getSessionStatus(convId)).toBe('idle')
@@ -535,10 +566,10 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
       needsResume: true
     })
 
-    const needsResume = await chat.answerQuestions(convId, 'kleron-mcp:1-abc', {
+    const delivery = await chat.answerQuestions(convId, 'kleron-mcp:1-abc', {
       'Stack?': 'Vue 3'
     })
-    expect(needsResume).toBe(true)
+    expect(delivery).toBe('resume')
     expect(chat.focusedPermissions).toEqual([])
   })
 
@@ -558,10 +589,10 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
       })
     )
 
-    const needsResume = await chat.answerQuestions(convId, 'kleron-mcp:2-abc', {
+    const delivery = await chat.answerQuestions(convId, 'kleron-mcp:2-abc', {
       'Stack?': 'Vue 3'
     })
-    expect(needsResume).toBe(false)
+    expect(delivery).toBe('delivered')
   })
 
   it('appends a late tool result into the completed launching message (WS31-13)', async () => {

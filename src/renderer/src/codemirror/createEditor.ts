@@ -279,8 +279,6 @@ export interface CreateEditorOptions {
 
 export interface EditorHandle {
   readonly view: EditorView
-  /** Normalised registry path, or null for a scratch buffer. */
-  readonly path: string | null
   /** Language currently loaded into the language compartment. */
   readonly languageId: LanguageId
   setLanguage(id: LanguageId): Promise<void>
@@ -360,7 +358,6 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
 
   return {
     view,
-    path: entry?.path ?? null,
     get languageId() {
       return foundation.languageId
     },

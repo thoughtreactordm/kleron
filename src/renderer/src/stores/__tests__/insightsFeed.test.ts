@@ -27,10 +27,10 @@ describe('insightsFeed — applyBatch', () => {
   })
 
   it('trims a batch past the cap down to the newest events', () => {
-    store.setRetentionCap(3)
-    store.applyBatch([1, 2, 3, 4, 5].map((n) => eventItem(request(`r${n}`, n))))
-    expect(store.events.map((e) => e.id)).toEqual(['r3', 'r4', 'r5'])
-    expect(store.networkEventCount).toBe(3)
+    store.applyBatch(Array.from({ length: 1002 }, (_, n) => eventItem(request(`r${n}`, n))))
+    expect(store.events[0].id).toBe('r2')
+    expect(store.events.at(-1)?.id).toBe('r1001')
+    expect(store.networkEventCount).toBe(1000)
   })
 
   it('applies an update to an event earlier in the same batch', () => {
@@ -47,6 +47,25 @@ describe('insightsFeed — applyBatch', () => {
   it('keeps timestamp order when an event arrives late', () => {
     store.applyBatch([eventItem(request('r2', 2)), eventItem(request('r1', 1))])
     expect(store.events.map((e) => e.id)).toEqual(['r1', 'r2'])
+  })
+})
+
+describe('insightsFeed — clearActiveTab', () => {
+  it.each([
+    ['console', ['net']],
+    ['network', ['log', 'err']],
+    ['storage', ['log', 'err', 'net']]
+  ] as const)('on %s keeps what the other tabs show', (tab, kept) => {
+    setActivePinia(createPinia())
+    const store = useInsightsFeedStore()
+    store.applyBatch([
+      eventItem({ ...request('log', 1), category: 'console' }),
+      eventItem({ ...request('err', 2), category: 'error' }),
+      eventItem(request('net', 3))
+    ])
+    store.setActiveTab(tab)
+    store.clearActiveTab()
+    expect(store.events.map((e) => e.id)).toEqual(kept)
   })
 })
 
@@ -150,7 +169,6 @@ describe('insightsFeed — accessibility audit tab (BR5)', () => {
     sessionId: 's1',
     tabId,
     url,
-    auditedAt: 1000,
     durationMs: 42,
     engine: 'axe+cdp',
     passedRulesCount: 10,
@@ -253,7 +271,7 @@ describe('insightsFeed — accessibility audit tab (BR5)', () => {
     expect(store.a11yFilteredFindings).toHaveLength(0)
 
     store.setActiveTab('a11y')
-    store.clearAll()
+    store.clearActiveTab()
     expect(store.a11yFindingCount).toBe(0)
   })
 })

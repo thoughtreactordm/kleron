@@ -8,7 +8,6 @@ import {
   type Ref
 } from 'vue'
 import { join } from 'path-browserify'
-import { pathBasename, sameLocalPath } from '@shared/platform'
 import type { ToastProps } from '@nuxt/ui'
 import type { PopoutDispatch } from '@shared/popout'
 import { useAppStore } from '@renderer/stores/app'
@@ -41,7 +40,6 @@ import { useWidgetStore } from '@renderer/stores/widgets'
 import { registerBuiltinWidgets } from '@renderer/widgets/builtins'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { notifyError, registerBugReportHandler } from '@renderer/utils/notifyError'
-import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { useSignInAlerts } from './useProviderAccounts'
 import { useCatalogSync } from './useCatalogModels'
 import { useWikiPanel } from './useWikiPanel'
@@ -54,9 +52,11 @@ import { useFileOpen } from './useFileOpen'
 import { useKickoff, initWikiKickoffResolver } from './useKickoff'
 import { useAgentConfig } from './useAgentConfig'
 import { useThemeSync } from './useThemeSync'
+import { useDialogTrace } from './useDialogTrace'
 import { useQueueDrain } from './useChatSend'
 import { useHubDispatch } from './useHubDispatch'
 import { useVerifyChat } from './useVerifyChat'
+import { useAutoContinue } from './useAutoContinue'
 import { useSquadThreads } from './useSquadThreads'
 import { useSpacesStrip } from './useSpacesStrip'
 import { confirmLeaveAllChats } from './useLeaveChatGate'
@@ -223,13 +223,6 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
   /** Main-process listeners that live as long as the app. */
   function subscribeMain(): void {
     unsubscribers.push(
-      window.api.onProjectReopen((path: string) => {
-        if (store.currentProject && sameLocalPath(store.currentProject.path, path)) return
-        const name = pathBasename(path)
-        void store.openProject({ path, name }).then((opened) => {
-          if (!opened.ok) notifyClaimRefused(name, opened.holder)
-        })
-      }),
       // No fs:changed subscription here: the main-process watcher already follows every
       // working-tree change with a root-tagged git:changed. A hidden space's git changes are
       // dropped; showing it reloads.
@@ -371,6 +364,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       initSettingsListener()
       initPreviewConfigListener()
       useThemeSync()
+      useDialogTrace()
       void useCustomThemesStore().hydrate()
       useCatalogSync()
       useQueueDrain()
@@ -378,6 +372,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       useHubDispatch()
       // Verify's failed checks go back into the card's chat.
       useVerifyChat()
+      unsubscribers.push(useAutoContinue())
       // Familiar threads: job lines, routed messages, compaction.
       squadThreads.install()
       useAgentRunsStore().init()

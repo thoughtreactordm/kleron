@@ -65,6 +65,19 @@ function outcomeOf(record: DelegateJobRecord): RouteOutcome {
   return TIMEOUT_ERROR.test(record.result.error ?? '') ? 'timeout' : 'failed'
 }
 
+/** The model asked for beside the ones that ran, for the diagnostics log. No prompt or error text. */
+export function finishedJobData(record: DelegateJobRecord): Record<string, unknown> {
+  return {
+    jobId: record.jobId,
+    conversationId: record.conversationId,
+    source: record.params.route?.source ?? record.params.source ?? 'explicit',
+    requested: record.params.model,
+    ran: record.runs.map((run) => run.model),
+    outcome: outcomeOf(record),
+    ms: record.result.durationMs
+  }
+}
+
 export interface RouteRowEnv {
   id: string
   projectId: string | null
@@ -269,8 +282,6 @@ export interface BudgetSettings {
 }
 
 export interface BudgetState {
-  sessionSpentUsd: number
-  dailySpentUsd: number
   /** Why auto-routing is clamped; absent = within budget. */
   overBudget?: string
 }
@@ -285,7 +296,7 @@ export function localMidnight(now: number): number {
 const usd = (n: number): string => `$${n.toFixed(2)}`
 
 /**
- * Spend so far and whether a budget is exhausted. Post-hoc: a budget counts as
+ * Whether a budget is exhausted. Post-hoc: a budget counts as
  * exhausted once spend reaches it, so the job that crosses it still runs.
  */
 export function getBudgetState(
@@ -306,9 +317,5 @@ export function getBudgetState(
       ? `daily budget ${usd(daily)} reached (${usd(dailySpentUsd)} spent today)`
       : null
   ].filter((r): r is string => r !== null)
-  return {
-    sessionSpentUsd,
-    dailySpentUsd,
-    ...(over.length && { overBudget: over.join('; ') })
-  }
+  return { ...(over.length && { overBudget: over.join('; ') }) }
 }

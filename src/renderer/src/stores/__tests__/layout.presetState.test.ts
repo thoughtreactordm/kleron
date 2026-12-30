@@ -207,6 +207,20 @@ describe('layout — presets keep their own state', () => {
     expect(layout.chatZoneConvId).toBe('c2')
   })
 
+  it('logs each switch with where it started', async () => {
+    const report = vi.fn()
+    h.api.diagReport = report
+    dock.place('wiki')
+    const panels = dock.ids().length
+    await layout.applyPreset('Minimal')
+    await layout.applyPreset('Agentic')
+    const lines = report.mock.calls.map(([r]) => r).filter((r) => r.msg === 'switching preset')
+    expect(lines.map((r) => r.data)).toEqual([
+      expect.objectContaining({ from: 'Agentic', to: 'Minimal', resuming: false, panels }),
+      expect.objectContaining({ from: 'Minimal', to: 'Agentic', resuming: true, reset: false })
+    ])
+  })
+
   it('reports which presets hold state, and never the active one', async () => {
     expect(layout.keptPresets).toEqual([])
     await layout.applyPreset('Minimal')
@@ -404,6 +418,17 @@ describe('layout — presets keep their own state', () => {
     expect(layout.poppedOutPanels.size).toBe(0)
   })
 
+  it.each(['media-2', 'artifact-2', 'timer-3f2b'])(
+    'keeps %s docked: a pop-out cannot show it',
+    async (id) => {
+      await layout.setWorkspaceMode('editor')
+      dock.place(id)
+      await layout.popOutPanel(id)
+      expect(dock.ids()).toContain(id)
+      expect(h.api.popoutCreate).not.toHaveBeenCalled()
+    }
+  )
+
   it('keeps Chat and Editor Mode state apart', async () => {
     dock.place('wiki')
     await layout.applyPreset('Orchestration')
@@ -465,6 +490,13 @@ describe('layout — presets keep their own state', () => {
     expect(layout.activePreset).toBe('Minimal')
     await layout.applyPreset('Agentic')
     expect(dock.ids()).toEqual(agentic)
+  })
+
+  it('restores a layout that holds a wellbeing timer', async () => {
+    const saved = snapshotOf(['wiki', 'timer-3f2b-77'])
+    writeSnapshot('chat', saved, A)
+    await layout.hydrate()
+    expect(Object.keys(layout.savedState?.panels ?? {})).toEqual(['wiki', 'timer-3f2b-77'])
   })
 
   it('never stops or starts a session', async () => {

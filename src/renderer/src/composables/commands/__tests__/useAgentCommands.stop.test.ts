@@ -23,6 +23,8 @@ vi.mock('@renderer/stores/layout', async (importOriginal) => {
   }
 })
 vi.mock('@renderer/stores/backgroundTasks', () => ({ useBackgroundTasksStore: () => ({}) }))
+const retryLastMessage = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../../useChatRetry', () => ({ useFocusedChatRetry: () => ({ retryLastMessage }) }))
 vi.mock('../../useSpeech', () => ({ useSpeech: () => ({}), speakableText: (t: string) => t }))
 vi.mock('../../useSpeechToText', () => ({ useSpeechToText: () => ({}) }))
 vi.mock('../../useClearRunHistory', () => ({ useClearRunHistory: () => ({}) }))
@@ -47,7 +49,7 @@ describe('command palette: chat:stop-turn', () => {
       content: 'palette prompt',
       timestamp: '2026-11-12T00:00:00Z'
     })
-    chat.lastSubmittedPrompt = 'palette prompt'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'palette prompt')
     chat.startAgentMessage(streamTerminal('conv-palette'), 'Claude')
 
     useAgentCommands()
@@ -55,5 +57,30 @@ describe('command palette: chat:stop-turn', () => {
 
     expect(chat.draftFor('conv-palette')).toBe('palette prompt')
     expect(chat.messages.map((m) => m.role)).toEqual(['user', 'system'])
+  })
+})
+
+describe('command palette: chat:retry-turn', () => {
+  const toast = vi.fn()
+
+  beforeEach(() => {
+    actions.clear()
+    vi.clearAllMocks()
+    vi.stubGlobal('useToast', () => ({ add: toast }))
+    setupHarness()
+    useChatStore().currentConversationId = 'conv-palette'
+    useAgentCommands()
+  })
+
+  it('retries the chat that has focus', () => {
+    actions.get('chat:retry-turn')!()
+    expect(retryLastMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('says to stop first while the agent answers', () => {
+    useChatStore().startAgentMessage(streamTerminal('conv-palette'), 'Claude')
+    actions.get('chat:retry-turn')!()
+    expect(retryLastMessage).not.toHaveBeenCalled()
+    expect(toast.mock.lastCall![0].description).toContain('Stop it first')
   })
 })

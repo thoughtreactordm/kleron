@@ -1,10 +1,9 @@
 /**
  * Editor command registry: each entry feeds the keymap (`editorCommandKeymap`), the command
- * palette (`useEditorCommands`) and `codeStore.runEditorCommand`. Bindings restated from
- * CodeMirror defaults are deliberate, so the palette can show them.
+ * palette (`useEditorCommands`) and `codeStore.runEditorCommand`. Keys live in
+ * `SHORTCUT_DEFAULTS`.
  */
 
-import { isMac } from '@shared/platform'
 import { SHORTCUT_DEFAULTS, parseShortcutSegment, type ShortcutAction } from '@shared/shortcuts'
 import { foldAll, foldCode, unfoldAll, unfoldCode } from '@codemirror/language'
 import {
@@ -31,28 +30,11 @@ import { diffActions, type DiffActions } from './diffActions'
 import { goToDefinition, goToReferences, goToSymbol } from './lsp/navigation'
 import { openFindOverlay, openGotoLineOverlay, readSearchQuery } from './search'
 
-/**
- * Grouping for the settings keybinding reference. Every command lands in the
- * palette's single `Editor` category regardless — this is presentation only.
- */
-export type EditorCommandCategory =
-  'Navigation' | 'Selection' | 'Editing' | 'Folding' | 'Formatting' | 'Diff' | 'View'
-
 export interface EditorCommand {
   /** Stable dispatch id, e.g. `editor.toggleComment`. */
   id: string
   label: string
-  category: EditorCommandCategory
-  /** CodeMirror key notation (`Mod-Alt-g`). Omit for palette-only commands. */
-  keybinding?: string
-  /** macOS override, when the platform convention differs. */
-  mac?: string
   icon?: string
-  /**
-   * Declared but not yet implemented — kept so menu/palette ids resolve. These
-   * are excluded from the keymap and rendered as disabled in the palette.
-   */
-  unavailable?: boolean
   /** Returns true when the command consumed the keystroke. */
   run: (view: EditorView) => boolean
 }
@@ -199,43 +181,30 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.gotoLine',
     label: 'Go to Line…',
-    category: 'Navigation',
-    // Not CodeMirror's `Mod-Alt-g`, which collides with the `editor.goToDefinition` shortcut:
-    // App.vue's capture-phase handler swallows that key before the view sees it. `Mod-g` matches
-    // VS Code and the Go menu; `findNext` keeps F3.
-    keybinding: 'Mod-g',
     icon: 'i-tabler-corner-down-right',
     run: openGotoLineOverlay
   },
   {
     id: 'editor.find',
     label: 'Find…',
-    category: 'Navigation',
-    keybinding: 'Mod-f',
     icon: 'i-tabler-search',
     run: openFindOverlay(false)
   },
   {
     id: 'editor.replace',
     label: 'Replace…',
-    category: 'Navigation',
-    keybinding: 'Mod-h',
     icon: 'i-tabler-replace',
     run: openFindOverlay(true)
   },
   {
     id: 'editor.findNext',
     label: 'Find Next',
-    category: 'Navigation',
-    keybinding: 'F3',
     icon: 'i-tabler-chevron-down',
     run: findRelative(1)
   },
   {
     id: 'editor.findPrevious',
     label: 'Find Previous',
-    category: 'Navigation',
-    keybinding: 'Shift-F3',
     icon: 'i-tabler-chevron-up',
     run: findRelative(-1)
   },
@@ -245,22 +214,18 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.goToDefinition',
     label: 'Go to Definition',
-    category: 'Navigation',
     icon: 'i-tabler-external-link',
     run: goToDefinition
   },
   {
     id: 'editor.goToReferences',
     label: 'Find All References',
-    category: 'Navigation',
     icon: 'i-tabler-list-tree',
     run: goToReferences
   },
   {
     id: 'editor.goToSymbol',
     label: 'Go to Symbol in File…',
-    category: 'Navigation',
-    keybinding: 'Mod-Shift-o',
     icon: 'i-tabler-braces',
     run: goToSymbol
   },
@@ -268,32 +233,24 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.selectNextOccurrence',
     label: 'Add Selection to Next Occurrence',
-    category: 'Selection',
-    keybinding: 'Mod-d',
     icon: 'i-tabler-cursor-text',
     run: selectNextOccurrence
   },
   {
     id: 'editor.selectAllOccurrences',
     label: 'Select All Occurrences',
-    category: 'Selection',
-    keybinding: 'Mod-Shift-l',
     icon: 'i-tabler-select',
     run: selectSelectionMatches
   },
   {
     id: 'editor.addCursorAbove',
     label: 'Add Cursor Above',
-    category: 'Selection',
-    keybinding: 'Mod-Alt-ArrowUp',
     icon: 'i-tabler-chevrons-up',
     run: (view) => addCursorVertically(view, -1)
   },
   {
     id: 'editor.addCursorBelow',
     label: 'Add Cursor Below',
-    category: 'Selection',
-    keybinding: 'Mod-Alt-ArrowDown',
     icon: 'i-tabler-chevrons-down',
     run: (view) => addCursorVertically(view, 1)
   },
@@ -301,77 +258,60 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.moveLineUp',
     label: 'Move Line Up',
-    category: 'Editing',
-    keybinding: 'Alt-ArrowUp',
     icon: 'i-tabler-arrow-up',
     run: moveLineUp
   },
   {
     id: 'editor.moveLineDown',
     label: 'Move Line Down',
-    category: 'Editing',
-    keybinding: 'Alt-ArrowDown',
     icon: 'i-tabler-arrow-down',
     run: moveLineDown
   },
   {
     id: 'editor.copyLineUp',
     label: 'Copy Line Up',
-    category: 'Editing',
-    keybinding: 'Shift-Alt-ArrowUp',
     icon: 'i-tabler-copy-plus',
     run: copyLineUp
   },
   {
     id: 'editor.copyLineDown',
     label: 'Copy Line Down',
-    category: 'Editing',
-    keybinding: 'Shift-Alt-ArrowDown',
     icon: 'i-tabler-copy-plus',
     run: copyLineDown
   },
   {
     id: 'editor.toggleComment',
     label: 'Toggle Line Comment',
-    category: 'Editing',
-    keybinding: 'Mod-/',
     icon: 'i-tabler-message-2-code',
     run: toggleComment
   },
   {
     id: 'editor.indentMore',
     label: 'Indent Line',
-    category: 'Editing',
-    keybinding: 'Mod-]',
     icon: 'i-tabler-indent-increase',
     run: indentMore
   },
   {
     id: 'editor.indentLess',
     label: 'Outdent Line',
-    category: 'Editing',
-    keybinding: 'Mod-[',
     icon: 'i-tabler-indent-decrease',
     run: indentLess
   },
   {
     id: 'editor.transformUppercase',
     label: 'Transform to Uppercase',
-    category: 'Editing',
     icon: 'i-tabler-letter-case-upper',
     run: (view) => transformCase(view, (text) => text.toUpperCase())
   },
   {
     id: 'editor.transformLowercase',
     label: 'Transform to Lowercase',
-    category: 'Editing',
     icon: 'i-tabler-letter-case-lower',
     run: (view) => transformCase(view, (text) => text.toLowerCase())
   },
   {
     id: 'editor.transformTitleCase',
     label: 'Transform to Title Case',
-    category: 'Editing',
     icon: 'i-tabler-letter-case',
     run: (view) =>
       transformCase(view, (text) =>
@@ -382,34 +322,24 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.fold',
     label: 'Fold',
-    category: 'Folding',
-    keybinding: 'Ctrl-Shift-[',
-    mac: 'Cmd-Alt-[',
     icon: 'i-tabler-chevron-right',
     run: foldCode
   },
   {
     id: 'editor.unfold',
     label: 'Unfold',
-    category: 'Folding',
-    keybinding: 'Ctrl-Shift-]',
-    mac: 'Cmd-Alt-]',
     icon: 'i-tabler-chevron-down',
     run: unfoldCode
   },
   {
     id: 'editor.foldAll',
     label: 'Fold All',
-    category: 'Folding',
-    keybinding: 'Ctrl-Alt-[',
     icon: 'i-tabler-fold',
     run: foldAll
   },
   {
     id: 'editor.unfoldAll',
     label: 'Unfold All',
-    category: 'Folding',
-    keybinding: 'Ctrl-Alt-]',
     icon: 'i-tabler-arrows-vertical',
     run: unfoldAll
   },
@@ -417,8 +347,6 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.formatDocument',
     label: 'Format Document',
-    category: 'Formatting',
-    keybinding: 'Shift-Alt-f',
     icon: 'i-tabler-wand',
     run: runFormatDocument
   },
@@ -429,51 +357,42 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.nextChange',
     label: 'Next Change',
-    category: 'Diff',
-    keybinding: 'F7',
     icon: 'i-tabler-chevron-down',
     run: runDiffAction('goToNext')
   },
   {
     id: 'editor.previousChange',
     label: 'Previous Change',
-    category: 'Diff',
-    keybinding: 'Shift-F7',
     icon: 'i-tabler-chevron-up',
     run: runDiffAction('goToPrev')
   },
   {
     id: 'editor.acceptChange',
     label: 'Accept Change',
-    category: 'Diff',
     icon: 'i-tabler-check',
     run: runDiffAction('accept')
   },
   {
     id: 'editor.revertChange',
     label: 'Revert Change',
-    category: 'Diff',
     icon: 'i-tabler-arrow-back-up',
     run: runDiffAction('revert')
   },
   {
     id: 'editor.acceptAllChanges',
     label: 'Accept All Changes',
-    category: 'Diff',
     icon: 'i-tabler-checks',
     run: runDiffAction('acceptAll')
   },
   {
     id: 'editor.revertAllChanges',
     label: 'Revert All Changes',
-    category: 'Diff',
     icon: 'i-tabler-rotate',
     run: runDiffAction('revertAll')
   },
   {
     id: 'editor.toggleDiffLayout',
     label: 'Toggle Diff Layout (Inline / Side-by-Side)',
-    category: 'Diff',
     icon: 'i-tabler-columns-2',
     run: runDiffAction('toggleLayout')
   },
@@ -481,8 +400,6 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   {
     id: 'editor.toggleWordWrap',
     label: 'Toggle Word Wrap',
-    category: 'View',
-    keybinding: 'Alt-z',
     icon: 'i-tabler-text-wrap',
     run: toggleWordWrap
   },
@@ -491,17 +408,12 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     // rather than a daily verb, and it deserves the deliberation of the palette.
     id: 'editor.toggleLanguageServer',
     label: 'Toggle Language Servers',
-    category: 'View',
     icon: 'i-tabler-server-cog',
     run: toggleLanguageServers
   }
 ]
 
 const COMMANDS_BY_ID = new Map(EDITOR_COMMANDS.map((command) => [command.id, command]))
-
-export function getEditorCommand(id: string): EditorCommand | undefined {
-  return COMMANDS_BY_ID.get(id)
-}
 
 /** Run a registered command against `view`. False when unknown or not handled. */
 export function runEditorCommandOn(view: EditorView, id: string): boolean {
@@ -606,7 +518,7 @@ export function editorCommandKeymap(overrides?: Record<string, string>): Extensi
 
 export function editorKeyBindings(overrides?: Record<string, string>): KeyBinding[] {
   return EDITOR_COMMANDS.flatMap((command): KeyBinding[] => {
-    if (command.unavailable || APP_DISPATCHED_EDITOR_COMMANDS.has(command.id)) return []
+    if (APP_DISPATCHED_EDITOR_COMMANDS.has(command.id)) return []
     const action = command.id as ShortcutAction
     const hasOverride = overrides != null && Object.prototype.hasOwnProperty.call(overrides, action)
     if (hasOverride) {
@@ -614,45 +526,10 @@ export function editorKeyBindings(overrides?: Record<string, string>): KeyBindin
       return cmKey ? [{ key: cmKey, run: command.run }] : []
     }
     const def = SHORTCUT_DEFAULTS[action]
-    if (!def) {
-      return command.keybinding
-        ? [{ key: command.keybinding, mac: command.mac, run: command.run }]
-        : []
-    }
+    if (!def) return []
     const cmDefault = bindingToCmKey(def.default)
     const cmMac = def.mac ? bindingToCmKey(def.mac) : undefined
     if (!cmDefault && !cmMac) return []
     return [{ key: cmDefault ?? cmMac, ...(cmMac ? { mac: cmMac } : {}), run: command.run }]
   })
-}
-
-/**
- * CodeMirror key notation → the app's underscore binding format, so editor
- * keybindings render through the same `UKbd` path as user-configurable ones.
- * `Mod` becomes `meta`, which Nuxt UI already draws as ⌘ on macOS and Ctrl
- * elsewhere.
- */
-const KEY_TOKENS: Record<string, string> = {
-  mod: 'meta',
-  cmd: 'meta',
-  ctrl: 'ctrl',
-  alt: 'alt',
-  shift: 'shift',
-  arrowup: '↑',
-  arrowdown: '↓',
-  arrowleft: '←',
-  arrowright: '→',
-  escape: 'esc'
-}
-
-export function cmKeyToBinding(key: string): string {
-  return key
-    .split('-')
-    .map((part) => KEY_TOKENS[part.toLowerCase()] ?? part.toLowerCase())
-    .join('_')
-}
-
-export function editorCommandBinding(command: EditorCommand): string | undefined {
-  const key = (isMac() && command.mac) || command.keybinding
-  return key ? cmKeyToBinding(key) : undefined
 }

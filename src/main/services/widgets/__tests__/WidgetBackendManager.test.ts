@@ -129,6 +129,12 @@ rl.on('line', (line) => {
 });
 `
 
+/** Answers like the echo companion, but takes a moment to exit when told to stop. */
+const SLOW_EXIT_COMPANION_JS = `${ECHO_COMPANION_JS}
+setInterval(() => {}, 1000);
+process.on('SIGTERM', () => setTimeout(() => process.exit(0), 100));
+`
+
 const CRASH_COMPANION_JS = `
 console.error('fatal crash');
 process.exit(1);
@@ -271,7 +277,7 @@ describe('WidgetBackendManager', () => {
     return manifest
   }
 
-  it('spawns companion, performs JSON-RPC call round-trip, pushes onEvent, and propagates errors & timeouts', async () => {
+  it('spawns companion, performs JSON-RPC call round-trip, pushes events, and propagates errors & timeouts', async () => {
     const m = writeGlobalWidget('echo-rpc', ECHO_COMPANION_JS, { env: ['ALLOWED_CUSTOM_VAR'] })
     widgetRegistry.setManifests([m])
 
@@ -284,8 +290,6 @@ describe('WidgetBackendManager', () => {
     expect(statuses.map((s) => s.status.state)).toContain('starting')
     expect(statuses.map((s) => s.status.state)).toContain('running')
 
-    const listenerEvents: WidgetBackendEvent[] = []
-    const off = manager.onEvent((ev) => listenerEvents.push(ev))
     await manager.call('echo-rpc', 'emitNotification', {
       event: 'metrics:tick',
       payload: { cpu: 12 }
@@ -296,8 +300,6 @@ describe('WidgetBackendManager', () => {
       event: 'metrics:tick',
       payload: { cpu: 12 }
     })
-    expect(listenerEvents).toEqual(events)
-    off()
 
     const childEnv = await manager.call<Record<string, string | undefined>>('echo-rpc', 'env')
     expect(childEnv.ANTHROPIC_API_KEY).toBeUndefined()
@@ -406,36 +408,45 @@ describe('WidgetBackendManager', () => {
   })
 
   it('caps crash loops with bounded exponential backoff and recovers on restart()', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     diag.records.length = 0
-    try {
-      const m = writeGlobalWidget('crasher', CRASH_COMPANION_JS, { restartPolicy: 'on-failure' })
-      widgetRegistry.setManifests([m])
+    const m = writeGlobalWidget('crasher', CRASH_COMPANION_JS, { restartPolicy: 'on-failure' })
+    widgetRegistry.setManifests([m])
 
-      await manager.start('crasher')
-      await waitFor(() => manager.status('crasher').state === 'crashed', 4000)
+    await manager.start('crasher')
+    await waitFor(() => manager.status('crasher').state === 'crashed', 4000)
 
-      const crashed = manager.status('crasher')
-      expect(crashed.state).toBe('crashed')
-      expect(crashed.error).toMatch(/crashed 3 times/i)
-      expect(diag.records).toContainEqual(
-        expect.objectContaining({
-          level: 'warn',
-          tag: 'widget-backend',
-          data: expect.objectContaining({ widgetId: 'crasher' })
-        })
-      )
+    const crashed = manager.status('crasher')
+    expect(crashed.state).toBe('crashed')
+    expect(crashed.error).toMatch(/crashed 3 times/i)
+    expect(diag.records).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        tag: 'widget-backend',
+        data: expect.objectContaining({ widgetId: 'crasher' })
+      })
+    )
 
-      await expect(manager.call('crasher', 'ping')).rejects.toThrow(/crashed/i)
+    await expect(manager.call('crasher', 'ping')).rejects.toThrow(/crashed/i)
 
-      fs.writeFileSync(path.join(rootDir, 'crasher', 'backend.js'), ECHO_COMPANION_JS, 'utf8')
-      const restarted = await manager.restart('crasher')
-      expect(restarted).toEqual({ state: 'running' })
-      const ping = await manager.call<{ pong: string }>('crasher', 'ping', { value: 'recovered' })
-      expect(ping.pong).toBe('recovered')
-    } finally {
-      warnSpy.mockRestore()
-    }
+    fs.writeFileSync(path.join(rootDir, 'crasher', 'backend.js'), ECHO_COMPANION_JS, 'utf8')
+    const restarted = await manager.restart('crasher')
+    expect(restarted).toEqual({ state: 'running' })
+    const ping = await manager.call<{ pong: string }>('crasher', 'ping', { value: 'recovered' })
+    expect(ping.pong).toBe('recovered')
+  })
+
+  it('runs one companion when a call arrives during restart()', async () => {
+    widgetRegistry.setManifests([writeGlobalWidget('slow-exit', SLOW_EXIT_COMPANION_JS)])
+    const ping = (): Promise<{ pid: number }> => manager.call('slow-exit', 'ping')
+    const first = await ping()
+    diag.records.length = 0
+
+    const [, during] = await Promise.all([manager.restart('slow-exit'), ping()])
+
+    expect(during.pid).not.toBe(first.pid)
+    expect((await ping()).pid).toBe(during.pid)
+    expect(manager.status('slow-exit').state).toBe('running')
+    expect(diag.records.filter((r) => r.msg === 'spawning companion')).toHaveLength(1)
   })
 
   it('honors widgets.allowBackends global kill switch immediately', async () => {
@@ -453,10 +464,23 @@ describe('WidgetBackendManager', () => {
     await expect(manager.call('kill-me', 'ping')).rejects.toThrow(/disabled/i)
   })
 
+  it('starts a companion again when backends are switched back on while it is stopping', async () => {
+    manager.install()
+    widgetRegistry.setManifests([writeGlobalWidget('slow-exit', SLOW_EXIT_COMPANION_JS)])
+    const first = await manager.call<{ pid: number }>('slow-exit', 'ping')
+    diag.records.length = 0
+
+    setSetting('widgets.allowBackends', false)
+    setSetting('widgets.allowBackends', true)
+
+    await waitFor(() => diag.records.some((r) => r.msg === 'spawning companion'))
+    await waitFor(() => manager.status('slow-exit').state === 'running')
+    expect((await manager.call<{ pid: number }>('slow-exit', 'ping')).pid).not.toBe(first.pid)
+  })
+
   it('supports hash-pinned project-local widgets and kills immediately on trust revocation or space close', async () => {
     manager.install()
     const projDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-proj-backend-')))
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       fs.writeFileSync(path.join(projDir, 'index.html'), '<h1>ok</h1>')
       fs.writeFileSync(path.join(projDir, 'backend.js'), ECHO_COMPANION_JS)
@@ -518,7 +542,6 @@ describe('WidgetBackendManager', () => {
       expect(manager.status(projId).state).toBe('stopped')
       expect(manager.status('global-keep').state).toBe('running')
     } finally {
-      warnSpy.mockRestore()
       fs.rmSync(projDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
   })

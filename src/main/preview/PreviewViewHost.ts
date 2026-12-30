@@ -9,8 +9,10 @@ import { BrowserWindow, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { currentWindowChrome } from '../window/windowTheme'
 import { clampPreviewZoom, isFixedViewport, stepPreviewZoom } from '@shared/preview/preview'
+import { STOP_ANNOTATING_SCRIPT } from './annotationController'
 import { captureRetentionScreenshot } from './previewRetention'
 import {
+  CACHE_DOMAIN_OWNER,
   PREVIEW_NAV_TIMEOUT_MS,
   buildDeviceMetricsOverrideParams,
   fallbackTabTitle,
@@ -172,7 +174,7 @@ export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
   return (
     ((key === 'i' || code === 'KeyI') && primary && !input.alt && !input.shift) ||
     ((key === 'k' || code === 'KeyK') && primary && !input.alt && !input.shift) ||
-    ((key === 'r' || code === 'KeyR') && primary && input.alt && !input.shift) ||
+    ((key === 'r' || code === 'KeyR') && primary && input.alt) ||
     // Mod+Alt+T — new browser tab
     ((key === 't' || code === 'KeyT') && primary && input.alt && !input.shift) ||
     // Mod+Alt+W — close browser tab
@@ -271,6 +273,11 @@ export class PreviewViewHost {
       view.setVisible(false)
     } catch (err) {
       previewDrop('PreviewViewHost.ts:setVisible', err)
+    }
+    if (typeof view.webContents.executeJavaScript === 'function') {
+      view.webContents.executeJavaScript(STOP_ANNOTATING_SCRIPT).catch(() => {
+        // The page may be closing, and its annotate state goes with it.
+      })
     }
   }
 
@@ -425,7 +432,8 @@ export class PreviewViewHost {
         canGoForward: false,
         view: null,
         cdpMessageListener: null,
-        cdpDetachListener: null
+        cdpDetachListener: null,
+        loadedWithoutCdp: false
       }
       record.tabs = [tab]
       record.activeTabId = tab.id
@@ -703,6 +711,7 @@ export class PreviewViewHost {
       throw new Error('webContents was destroyed before debugger.attach')
     }
     // Load about:blank first so CDP domain enables have a target document.
+    tab.loadedWithoutCdp = false
     await view.webContents.loadURL('about:blank').catch((err) => {
       previewDrop('PreviewViewHost.ts:Error', err)
       return undefined
@@ -774,6 +783,7 @@ export class PreviewViewHost {
     view: WebContentsView,
     url: string
   ): Promise<void> {
+    tab.loadedWithoutCdp = url !== 'about:blank'
     try {
       await view.webContents.loadURL(url)
     } catch (err) {
@@ -1031,6 +1041,11 @@ export class PreviewViewHost {
       }
       record.session.debuggerAttached = true
       record.debuggerEpoch += 1
+      if (this.events.isCacheDisabled?.()) {
+        record.domainRefs.acquire('Network', CACHE_DOMAIN_OWNER)
+      } else {
+        record.domainRefs.release('Network', CACHE_DOMAIN_OWNER)
+      }
       for (const domain of record.domainRefs.domains()) {
         if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab) || !dbg.isAttached()) {
           if (freshView) throw new Error('webContents was destroyed while enabling CDP domains')
@@ -1052,6 +1067,20 @@ export class PreviewViewHost {
       if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab) || !dbg.isAttached()) {
         if (freshView) throw new Error('webContents was destroyed during debugger arm')
         return
+      }
+      // Network.setCacheDisabled silently no-ops unless the Network domain is enabled first.
+      if (this.events.isCacheDisabled?.()) {
+        try {
+          await boundedWait(
+            dbg.sendCommand('Network.setCacheDisabled', { cacheDisabled: true }),
+            ARM_ENABLE_TIMEOUT_MS,
+            'Network.setCacheDisabled'
+          )
+        } catch (err) {
+          previewDrop('PreviewViewHost.ts:set-cache-disabled', err, {
+            sessionId: record.session.id
+          })
+        }
       }
       if (freshView && !preserveViewportOverride) {
         tab.viewportOverride = null
@@ -1098,6 +1127,32 @@ export class PreviewViewHost {
           (err) =>
             previewDrop('PreviewViewHost.ts:domain-enables', err, { sessionId: record.session.id })
         )
+      }
+      const needsUncachedReload = !freshView && tab.loadedWithoutCdp
+      tab.loadedWithoutCdp = false
+      if (
+        needsUncachedReload &&
+        this.events.isCacheDisabled?.() &&
+        this.isTabViewLive(tab, view) &&
+        this.isActiveTab(record, tab) &&
+        dbg.isAttached()
+      ) {
+        const liveUrl = view.webContents.getURL()
+        const hasLiveDoc = !!liveUrl && liveUrl !== 'about:blank'
+        const cmd = hasLiveDoc
+          ? dbg.sendCommand('Page.reload', { ignoreCache: true })
+          : tab.url && tab.url !== 'about:blank'
+            ? dbg.sendCommand('Page.navigate', { url: tab.url })
+            : null
+        if (cmd) {
+          try {
+            await boundedWait(cmd, ARM_ENABLE_TIMEOUT_MS, 'Page.reload')
+          } catch (err) {
+            previewDrop('PreviewViewHost.ts:reload-background-tab', err, {
+              sessionId: record.session.id
+            })
+          }
+        }
       }
     } finally {
       this.armingViews.delete(view)
@@ -1210,10 +1265,5 @@ export class PreviewViewHost {
       record.session.debuggerAttached = false
       this.events.emit('session:view-disposed', { sessionId: record.session.id })
     }
-  }
-
-  /** Compatibility alias: dispose all views owned by the session record. */
-  dispose(record: InternalPreviewSessionRecord): void {
-    this.disposeAll(record)
   }
 }

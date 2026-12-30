@@ -16,6 +16,7 @@ import { worktreeDirFor } from '../../shared/familiar/squad'
 import {
   SqliteBindingStore,
   bindWorktree,
+  claimPinnedTask,
   unbindWorktree,
   listBindings,
   findByWorktreeId,
@@ -27,6 +28,7 @@ import {
   TASK_BINDINGS_CHANGED_CHANNEL,
   isChatOnlyBinding,
   type TaskBindingsChangedPayload,
+  type TaskClaimPinnedInput,
   type TaskWorktreeBinding,
   type TaskWorktreeBindInput
 } from '../../shared/kanban'
@@ -166,6 +168,41 @@ export function releaseChatAssignment(
   bindingInvalidator?.(taskId, binding.conversationId)
   emitChanged(projectPath)
   return true
+}
+
+/**
+ * Claim the first eligible pinned card on `projectPath`'s board for `input.conversationId`
+ * without moving the card between columns.
+ */
+export async function claimPinnedCardForConversation(
+  projectPath: string,
+  input: TaskClaimPinnedInput
+): Promise<TaskWorktreeBinding | null> {
+  if (input.taskIds.length === 0) return null
+  const initialStore = storeFor(projectPath)
+  if (findByConversationId(initialStore, input.conversationId)) return null
+  const initialBound = new Set(listBindings(initialStore).map((b) => b.taskId))
+  const candidates = input.taskIds.filter((id) => id && !initialBound.has(id))
+  if (candidates.length === 0) return null
+
+  const kanban = kanbanServiceFor(projectPath)
+  for (const taskId of candidates) {
+    const card = await kanban.getCard(taskId)
+    if (!card) continue
+    // Re-check synchronously after awaiting getCard so concurrent submits cannot double-bind.
+    const binding = claimPinnedTask(storeFor(projectPath), {
+      conversationId: input.conversationId,
+      taskIds: [taskId],
+      createdAt: new Date().toISOString()
+    })
+    if (binding) {
+      bindingInvalidator?.(binding.taskId, binding.conversationId)
+      emitChanged(projectPath)
+      return binding
+    }
+    if (findByConversationId(storeFor(projectPath), input.conversationId)) return null
+  }
+  return null
 }
 
 export function releaseChatAssignmentOnReview(projectPath: string, taskId: string): void {

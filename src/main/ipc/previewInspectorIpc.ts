@@ -22,11 +22,11 @@ import {
   type ResolveEditableResponse,
   type ScreenshotRequest,
   type ScreenshotResponse,
+  type SessionCrashedEvent,
   type SessionNavigatedEvent
 } from '@shared/preview/types'
 import {
   ANNOTATION_CHANNELS,
-  type CaptureTextSelectionResponse,
   type ScrollToAnnotationRequest,
   type SetAnnotateModeRequest,
   type SyncAnnotationPinsRequest
@@ -182,9 +182,13 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
 
   // Clean up picker & annotation state on session crash or view teardown so a
   // re-entered session starts picking from scratch.
-  manager.on('session:crashed', (data: { session: { id: string } }) => {
+  manager.on('session:crashed', (data: { session: { id: string }; reason: string }) => {
     picker.forget(data.session.id)
     annotations.forget(data.session.id)
+    const window = getMainWindow()
+    if (!window || window.isDestroyed()) return
+    const event: SessionCrashedEvent = { sessionId: data.session.id, reason: data.reason }
+    window.webContents.send(PREVIEW_CHANNELS.SESSION_CRASHED, event)
   })
   manager.on('session:view-disposed', (data: { sessionId: string }) => {
     picker.forget(data.sessionId)
@@ -341,19 +345,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
         envelope,
         async (sessionId, req) => {
           await annotations.setMode(sessionId, req.mode, req.theme)
-        }
-      )
-  )
-
-  ipcMain.handle(
-    ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
-    (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
-      runEnvelope<EmptyPayload, CaptureTextSelectionResponse>(
-        ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
-        envelope,
-        async (sessionId) => {
-          const capture = await annotations.captureCurrentTextSelection(sessionId)
-          return { capture }
         }
       )
   )

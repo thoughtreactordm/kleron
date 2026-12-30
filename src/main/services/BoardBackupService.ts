@@ -37,10 +37,7 @@ export interface BoardMirrorMeta {
 }
 
 export interface BoardHealResult {
-  healed: boolean
-  restoredBoard: boolean
   restoredWorkstreams: boolean
-  restoredCards: number
 }
 
 let mirrorBaseDirResolver: () => string | null = () => null
@@ -107,6 +104,17 @@ function atomicWriteSync(filePath: string, content: string): void {
   const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`)
   fsSync.writeFileSync(tmp, content, 'utf8')
   fsSync.renameSync(tmp, filePath)
+}
+
+/** One log per running git operation, of the card files the app itself removed meanwhile. */
+const appRemovalLogs = new Set<Set<string>>()
+
+function cardFileKey(pmRoot: string, filename: string): string {
+  return path.join(normalizeRootKey(pmRoot), filename)
+}
+
+function noteAppRemovedCard(pmRoot: string, filename: string): void {
+  for (const log of appRemovalLogs) log.add(cardFileKey(pmRoot, filename))
 }
 
 export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }): Promise<boolean> {
@@ -238,6 +246,7 @@ export async function mirrorWriteCard(
   content: string,
   removedOldFilename?: string
 ): Promise<void> {
+  if (removedOldFilename) noteAppRemovedCard(pmRoot, removedOldFilename)
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return
   try {
@@ -277,6 +286,7 @@ export async function mirrorWriteCard(
 }
 
 export async function mirrorRemoveCard(pmRoot: string, filename: string): Promise<void> {
+  noteAppRemovedCard(pmRoot, filename)
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return
   try {
@@ -372,10 +382,7 @@ export function readMirroredWorkstreamsSync(pmRoot: string): string | null {
  */
 export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealResult> {
   const noop: BoardHealResult = {
-    healed: false,
-    restoredBoard: false,
-    restoredWorkstreams: false,
-    restoredCards: 0
+    restoredWorkstreams: false
   }
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return noop
@@ -477,10 +484,7 @@ export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealRes
     })
 
     return {
-      healed: restoredBoard || restoredWorkstreams || restoredCards > 0,
-      restoredBoard,
-      restoredWorkstreams,
-      restoredCards
+      restoredWorkstreams
     }
   })
 }
@@ -515,6 +519,8 @@ async function captureInMemorySnapshot(pmRoot: string): Promise<InMemoryBoardSna
 
 export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<T>): Promise<T> {
   let preOp: InMemoryBoardSnapshot | null = null
+  const removedByApp = new Set<string>()
+  appRemovalLogs.add(removedByApp)
   try {
     const status = await probeKanbanGitStatus(cwd)
     if (status.inGitRepo && status.excludedBy !== null && status.trackedFiles.length === 0) {
@@ -568,11 +574,13 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
           let restoredWorkstreams = false
           let restoredCards = 0
 
+          // Git deletes these files but never leaves other content in them, so a file that differs
+          // was edited in the app meanwhile.
           if (preOp.boardJson !== null) {
             const cur = await fs
               .readFile(path.join(kleronDir, KANBAN_BOARD_FILE), 'utf8')
               .catch(() => null)
-            if (cur !== preOp.boardJson) {
+            if (cur === null) {
               await atomicWriteFile(path.join(kleronDir, KANBAN_BOARD_FILE), preOp.boardJson)
               restoredBoard = true
             }
@@ -581,7 +589,7 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
             const cur = await fs
               .readFile(path.join(kleronDir, WORKSTREAMS_FILE), 'utf8')
               .catch(() => null)
-            if (cur !== preOp.workstreamsJson) {
+            if (cur === null) {
               await atomicWriteFile(path.join(kleronDir, WORKSTREAMS_FILE), preOp.workstreamsJson)
               restoredWorkstreams = true
             }
@@ -589,8 +597,9 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
           if (preOp.cards.size > 0) {
             await fs.mkdir(cardsDir, { recursive: true })
             for (const [file, content] of preOp.cards) {
+              if (removedByApp.has(cardFileKey(cwd, file))) continue
               const cur = await fs.readFile(path.join(cardsDir, file), 'utf8').catch(() => null)
-              if (cur !== content) {
+              if (cur === null) {
                 await atomicWriteFile(path.join(cardsDir, file), content)
                 restoredCards++
               }
@@ -616,6 +625,8 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
         msg: 'post-git local board preservation check failed',
         data: { cwd, error: serializeError(err) }
       })
+    } finally {
+      appRemovalLogs.delete(removedByApp)
     }
   }
 }

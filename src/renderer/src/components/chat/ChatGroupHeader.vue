@@ -28,7 +28,7 @@
         :aria-label="toggleAriaLabel"
         data-chat-group-toggle
         :class="['shrink-0 p-0 hover:text-default', chevronClass]"
-        @click="emit('toggle')"
+        @click.stop="emit('toggle')"
       >
         <UIcon
           :name="isCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
@@ -184,7 +184,6 @@ const emit = defineEmits<{
   'open-all': []
   'new-chat': []
   rename: []
-  'edit-icon': []
   'update-icon': [selection: ChatGroupIconSelection]
   delete: []
 }>()
@@ -219,7 +218,6 @@ const runningLabel = computed(
 
 function handleEditIcon(): void {
   iconPickerOpen.value = true
-  emit('edit-icon')
 }
 
 const menuItems = computed<DropdownMenuItem[][]>(() => [

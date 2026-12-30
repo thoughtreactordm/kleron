@@ -6,7 +6,6 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useGitStore } from '@renderer/stores/git'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyWorktreeKept } from '@renderer/utils/notifyWorktreeKept'
@@ -95,11 +94,11 @@ export function useWorktreeActions(): WorktreeActions {
       // Use HEAD as the original (merge-base for worktree branches). For modified
       // content: read from the worktree filesystem first (captures committed AND
       // uncommitted changes), fall back to the branch ref only if absent on disk.
-      reviewStore.markAllReviewed()
       // One file at a time: each read is decoded whole in the main process. A
       // disk read failure rejects into the "Review failed" toast below.
       const wtRoot = wt.path.replace(/\\/g, '/')
       let leftOut = 0
+      let firstTabId: string | null = null
       for (const filepath of diff.files) {
         const absPath = wtRoot + '/' + filepath
         const sides = await loadReviewSides({
@@ -112,19 +111,17 @@ export function useWorktreeActions(): WorktreeActions {
           leftOut++
           continue
         }
-        reviewStore.openDiff({
+        const tabId = reviewStore.openDiff({
           // Apply writes here, and a relative path would resolve to the main checkout.
           filepath: absPath,
           title: filepath.split(/[/\\]/).pop()!,
-          language: languageFromExt(filepath),
           ...sides
         })
+        firstTabId ??= tabId
       }
       notifyLeftOutOfReview(leftOut)
 
-      if (reviewStore.tabs.length > 0) {
-        reviewStore.setActive(reviewStore.tabs[0].id)
-      }
+      if (firstTabId) reviewStore.setActive(firstTabId)
     } catch (err) {
       notifyError({
         title: 'Review failed',
@@ -140,7 +137,7 @@ export function useWorktreeActions(): WorktreeActions {
       if (result.success) {
         // Main cleans up without forcing, so a worktree that gained work since is still there.
         if (result.kept) void worktreesStore.refreshChanges(wt)
-        else worktreesStore.remove(wt.id)
+        else worktreesStore.forget(wt)
         if (result.merged) gitStore.refresh()
         if (result.kept) {
           notifyWorktreeKept(
@@ -211,7 +208,7 @@ export function useWorktreeActions(): WorktreeActions {
     void (async () => {
       try {
         await window.api.worktreeDiscard(wt.path, wt.branch)
-        worktreesStore.remove(wt.id)
+        worktreesStore.forget(wt)
         gitStore.refresh()
         toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-tabler-trash' })
       } catch (err) {

@@ -96,3 +96,33 @@ describe('PanelHost: an extra terminal', () => {
     expect(useTerminalStore().getGroup('terminal-2')).toBeUndefined()
   })
 })
+
+describe('PanelHost: a panel drag', () => {
+  it('does not start for a panel that cannot move', async () => {
+    workspaceMode.value = 'chat'
+    add('chat')
+    const tab = [...document.querySelectorAll<HTMLElement>('.dv-tab')].at(-1)!
+    const dataTransfer = Object.assign(new DataTransfer(), { setDragImage: vi.fn() })
+    tab.dispatchEvent(
+      Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), { dataTransfer })
+    )
+    expect(useLayoutStore().isPanelDragging).toBe(false)
+  })
+
+  it('lasts until dragend, not the pointercancel that follows dragstart', async () => {
+    const layout = useLayoutStore()
+    const tab = document.querySelector<HTMLElement>('.dv-tab')!
+    const dataTransfer = Object.assign(new DataTransfer(), { setDragImage: vi.fn() })
+    const drag = (type: string): Event =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer })
+    tab.dispatchEvent(drag('dragstart'))
+    expect(layout.isPanelDragging).toBe(true)
+    tab.dispatchEvent(new Event('pointercancel', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(layout.isPanelDragging).toBe(true)
+
+    tab.dispatchEvent(drag('dragend'))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(layout.isPanelDragging).toBe(false)
+  })
+})

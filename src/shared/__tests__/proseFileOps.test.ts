@@ -160,6 +160,9 @@ describe('rewriteProseLinks', () => {
     expect(doc('/p/a/x.md', '/p/b/x.md', '[s](setup.md#install) ![](my%20pic.png)')).toBe(
       '[s](../a/setup.md#install) ![](../a/my%20pic.png)'
     )
+    expect(doc('/p/a/x.md', '/p/b/x.md', '[n](my%20file%231.md#top)')).toBe(
+      '[n](../a/my%20file%231.md#top)'
+    )
     expect(doc('/p/a/x.md', '/p/b/x.md', '![](<my pic.png>)')).toBe('![](<../a/my pic.png>)')
   })
 
@@ -180,6 +183,19 @@ describe('rewriteProseLinks', () => {
 })
 
 describe('listProseRelativeLinks', () => {
+  it('keeps parentheses in a file name', () => {
+    expect(listProseRelativeLinks('(![](a/shot(1).png), [n](b.md))', '/p/a.md')).toEqual([
+      { dest: 'a/shot(1).png', target: '/p/a/shot(1).png' },
+      { dest: 'b.md', target: '/p/b.md' }
+    ])
+  })
+
+  it('decodes an escaped # or ? in a file name', () => {
+    expect(listProseRelativeLinks('![](shot%231.png#top)', '/p/a.md')).toEqual([
+      { dest: 'shot%231.png#top', target: '/p/shot#1.png' }
+    ])
+  })
+
   it('resolves relative links and images, skipping URLs, anchors and code', () => {
     const text = [
       '![shot](assets/a%20b.png) [next](./next.md#top) [web](https://x.dev)',

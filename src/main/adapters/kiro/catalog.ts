@@ -25,8 +25,6 @@ import { kiroMeta, type KiroAgentCapabilitiesMeta } from './types'
 
 /** `_meta.kiro` on one value of the `model` option, as the Kiro probe recorded it. */
 interface KiroModelMeta {
-  rateMultiplier?: number
-  rateUnit?: string
   hasEffort?: boolean
   effortLevels?: string[]
 }
@@ -81,10 +79,6 @@ export function kiroCatalogFrom(
         id: v.value,
         name: v.name || v.value,
         ...(v.description ? { description: v.description } : {}),
-        ...(typeof meta?.rateMultiplier === 'number'
-          ? { rateMultiplier: meta.rateMultiplier }
-          : {}),
-        ...(meta?.rateUnit ? { rateUnit: meta.rateUnit } : {}),
         effortLevels:
           meta?.hasEffort === false
             ? []

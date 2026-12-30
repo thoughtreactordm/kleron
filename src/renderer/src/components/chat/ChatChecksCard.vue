@@ -21,6 +21,7 @@
             @click="handleOpenRun"
           >
             <UBadge
+              :key="String(statusMeta.spin)"
               :label="badgeLabel"
               :color="statusMeta.color"
               :leading-icon="statusMeta.icon"
@@ -148,6 +149,7 @@
         :data-check-status="chk.status"
       >
         <UIcon
+          :key="chk.status"
           :name="CHECK_STATUS_META[chk.status].icon"
           :class="[
             'size-3.5 shrink-0',

@@ -82,7 +82,6 @@ describe('useChatGroupDnd', () => {
     dnd.onChatDragStart(makeDragEvent(), 'c4')
     dnd.onGroupHeaderDragOver(makeDragEvent(), 'g2', 1)
     expect(dnd.isChatDropTarget('g2')).toBe(true)
-    expect(dnd.dropChatTargetGroupId.value).toBe('g2')
     expect(dnd.groupDropPosition(1, 3)).toBeNull()
 
     dnd.onDrop(makeDragEvent())
@@ -108,7 +107,6 @@ describe('useChatGroupDnd', () => {
     dnd.onChatDragStart(makeDragEvent(), 'c3')
     dnd.onUngroupedDragOver(makeDragEvent())
     expect(dnd.isChatDropTarget(null)).toBe(true)
-    expect(dnd.dropChatTargetGroupId.value).toBeNull()
 
     dnd.onDrop(makeDragEvent())
     expect(onMoveChat).toHaveBeenCalledWith('c3', null)
@@ -124,11 +122,8 @@ describe('useChatGroupDnd', () => {
     expect(onMoveChat).not.toHaveBeenCalled()
   })
 
-  it('supports programmatic keyboard moves and generates row move-to-group menu items', () => {
-    const { dnd, onReorderGroups, onMoveChat } = setup()
-
-    dnd.moveGroupBy('g2', -1)
-    expect(onReorderGroups).toHaveBeenCalledWith(['g2', 'g1', 'g3'])
+  it('supports programmatic chat moves and generates row move-to-group menu items', () => {
+    const { dnd, onMoveChat } = setup()
 
     dnd.moveChatToGroup('c1', 'g2')
     expect(onMoveChat).toHaveBeenCalledWith('c1', 'g2')

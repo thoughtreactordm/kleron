@@ -84,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import {
   KANBAN_LOCAL_GIT_ENTRIES,
   KLERON_ALL_GIT_ENTRY,
@@ -105,7 +105,7 @@ const TARGET_ITEMS = [
   }
 ]
 
-const props = defineProps<{
+defineProps<{
   open: boolean
   trackedFiles: string[]
 }>()
@@ -119,15 +119,6 @@ const toast = useToast()
 const migrating = ref(false)
 const target = ref<KanbanLocalExcludeTarget>('exclude')
 const excludeAllKleron = ref(false)
-
-watch(
-  () => props.open,
-  (isOpen) => {
-    if (!isOpen) return
-    target.value = 'exclude'
-    excludeAllKleron.value = false
-  }
-)
 
 const entriesPreview = computed(() =>
   excludeAllKleron.value ? KLERON_ALL_GIT_ENTRY : KANBAN_LOCAL_GIT_ENTRIES.join('\n')

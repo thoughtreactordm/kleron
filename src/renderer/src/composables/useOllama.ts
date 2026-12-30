@@ -14,11 +14,6 @@ export interface UseOllamaReturn {
     feature: OllamaFeature,
     options?: { format?: 'json'; images?: string[] }
   ) => Promise<string>
-  chat: (
-    messages: Array<{ role: string; content: string }>,
-    feature: OllamaFeature,
-    options?: { format?: 'json' }
-  ) => Promise<string>
   listModels: () => Promise<Array<{ name: string; size: number; modified_at: string }>>
   modelFor: (feature: OllamaFeature) => string
   resolveModelFor: (feature: OllamaFeature) => Promise<string>
@@ -77,24 +72,13 @@ export function useOllama(): UseOllamaReturn {
     return res.result
   }
 
-  async function chat(
-    messages: Array<{ role: string; content: string }>,
-    feature: OllamaFeature,
-    options?: { format?: 'json' }
-  ): Promise<string> {
-    const model = await resolveModelFor(feature)
-    const res = await window.api.ollamaChat(messages, model, options?.format)
-    if (!res.ok) throw new OllamaCallError(res.error)
-    return res.result
-  }
-
   async function listModels(): Promise<Array<{ name: string; size: number; modified_at: string }>> {
     const res = await window.api.ollamaListModels()
     if (!res.ok) throw new OllamaCallError(res.error)
     return res.result
   }
 
-  return { generate, chat, listModels, modelFor, resolveModelFor }
+  return { generate, listModels, modelFor, resolveModelFor }
 }
 
 export class OllamaCallError extends Error {

@@ -149,7 +149,6 @@ export interface AnnotationOverlayTheme {
 
 export const ANNOTATION_CHANNELS = {
   SET_MODE: 'preview:annotate:setMode',
-  CAPTURE_TEXT_SELECTION: 'preview:annotate:captureTextSelection',
   SYNC_PINS: 'preview:annotate:syncPins',
   SCROLL_TO_TARGET: 'preview:annotate:scrollToTarget',
   DOM_PICKED: 'preview:annotate:domPicked',
@@ -162,10 +161,6 @@ export type AnnotationChannel = (typeof ANNOTATION_CHANNELS)[keyof typeof ANNOTA
 export interface SetAnnotateModeRequest {
   mode: BrowserAnnotateMode
   theme?: AnnotationOverlayTheme
-}
-
-export interface CaptureTextSelectionResponse {
-  capture: CapturedTextHighlight | null
 }
 
 export interface SyncAnnotationPinsRequest {

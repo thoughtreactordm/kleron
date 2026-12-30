@@ -9,10 +9,7 @@ import type {
   AcpChatProfile,
   AcpClientSide,
   AcpConfig,
-  AcpMcpAttachment,
-  AcpPermissionMode,
   AcpSessionDeps,
-  AcpStartOpts,
   AcpWanted
 } from '../acp/chatProfile'
 import type { AcpExit, AcpProcess } from '../acp/acpProcess'
@@ -28,10 +25,7 @@ import {
 
 export const KIRO_V3_REQUIRED_MESSAGE = 'Kiro CLI is too old for ACP V3: run `kiro-cli update`.'
 
-export type KiroPermissionMode = AcpPermissionMode
 export type KiroSessionDeps = AcpSessionDeps<AcpProcess>
-export type KiroMcpAttachment = AcpMcpAttachment
-export type KiroStartOpts = AcpStartOpts
 
 /**
  * Model first, since effort values are per model; an effort it doesn't advertise is dropped, as

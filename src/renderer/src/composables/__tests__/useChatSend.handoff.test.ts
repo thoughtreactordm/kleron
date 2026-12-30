@@ -377,7 +377,12 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
       })
     )
     expect(h.api.chatBuildHandoffContext).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Implement it fast', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
+      CONV,
+      'Implement it fast',
+      undefined,
+      'u1'
+    )
 
     const dividers = findDividers(chat.getMessagesFor(CONV))
     expect(dividers).toHaveLength(1)
@@ -511,7 +516,12 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
     await useChatSend().sendMessage(CONV, queued('u1', 'Summarize locally'))
 
     expect(h.api.chatBuildHandoffContext).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Summarize locally', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
+      CONV,
+      'Summarize locally',
+      undefined,
+      'u1'
+    )
 
     const dividers = findDividers(chat.getMessagesFor(CONV))
     expect(dividers).toHaveLength(1)
@@ -536,7 +546,26 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
     await useChatSend().sendMessage(CONV, queued('u1', 'Fresh start'))
 
     expect(h.api.chatBuildHandoffContext).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Fresh start', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Fresh start', undefined, 'u1')
+    expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
+  })
+
+  it('keeps the history of a Haiku chat that lost its session when handoffs are off', async () => {
+    const haiku = { ...CLAUDE_OPUS, id: 'claude-haiku', label: 'Haiku', model: 'haiku' }
+    chat.addMessageTo(CONV, userMsg('u0', 'Haiku question'))
+    chat.addMessageTo(CONV, {
+      ...agentMsg('a0', 'Haiku answer', haiku),
+      agentLabel: 'Haiku 5.5',
+      model: 'claude-haiku-5-5'
+    })
+    vi.spyOn(settings, 'get').mockImplementation(((key: string) =>
+      key === 'chat.handoff.enabled' ? false : undefined) as typeof settings.get)
+
+    selected = haiku
+    await useChatSend().sendMessage(CONV, queued('u1', 'Carry on'))
+
+    const sentPrompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0][1] as string
+    expect(sentPrompt).toContain('Haiku answer')
     expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
   })
 
@@ -664,7 +693,8 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
       1,
       CONV,
       '/review Check the diff',
-      undefined
+      undefined,
+      'u1'
     )
     expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
 
@@ -678,6 +708,61 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
     expect(secondPrompt).toContain('<conversation_handoff')
     expect(secondPrompt.endsWith('Fix the findings')).toBe(true)
     expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(1)
+  })
+
+  it('still delivers a handoff deferred by /review when the session ended before the next message', async () => {
+    chat.addMessageTo(CONV, userMsg('u0', 'Build feature'))
+    chat.addMessageTo(CONV, agentMsg('a0', 'Built feature', CLAUDE_OPUS))
+    let alive = false
+    h.api.claudeStreamStart = vi.fn(async () => {
+      alive = true
+    })
+    h.api.claudeStreamIsAlive = vi.fn(async () => alive)
+    h.api.claudeStreamLostResume = vi.fn(async () => false)
+
+    selected = CODEX
+    const { sendMessage } = useChatSend()
+    await sendMessage(CONV, queued('u1', '/review Check the diff'))
+    chat.addMessageTo(CONV, agentMsg('a1', 'Two findings', CODEX))
+    chat.getChatSessionFor(CONV).sessionIds = { openai: 'thread-1', openaiAgentId: CODEX.id }
+    alive = false // the idle timeout
+
+    await sendMessage(CONV, queued('u2', 'Fix the findings'))
+    expect(h.api.claudeStreamStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resumeSessionId: 'thread-1' })
+    )
+    expect((h.api.claudeStreamSendUser as Mock).mock.calls[1][1]).toContain('<conversation_handoff')
+  })
+
+  it.each(['/my-skill src/app.ts', '/plugin:audit'])(
+    'sends the command %s first after switching, with the handoff still owed',
+    async (text) => {
+      chat.addMessageTo(CONV, userMsg('u0', 'Build feature'))
+      chat.addMessageTo(CONV, agentMsg('a0', 'Built feature', CODEX))
+      let alive = false
+      h.api.claudeStreamStart = vi.fn(async () => {
+        alive = true
+      })
+      h.api.claudeStreamIsAlive = vi.fn(async () => alive)
+
+      const { sendMessage } = useChatSend()
+      await sendMessage(CONV, queued('u1', text))
+      expect(h.api.claudeStreamSendUser).toHaveBeenNthCalledWith(1, CONV, text, undefined, 'u1')
+
+      await sendMessage(CONV, queued('u2', 'Go on'))
+      const next = (h.api.claudeStreamSendUser as Mock).mock.calls[1][1] as string
+      expect(next).toContain('<conversation_handoff')
+    }
+  )
+
+  it('still hands the thread over with a message that starts with a file path', async () => {
+    chat.addMessageTo(CONV, userMsg('u0', 'Build feature'))
+    chat.addMessageTo(CONV, agentMsg('a0', 'Built feature', CODEX))
+
+    await useChatSend().sendMessage(CONV, queued('u1', '/src/app.ts still fails'))
+
+    const prompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0][1] as string
+    expect(prompt).toContain('<conversation_handoff')
   })
 
   it('keeps /compact unresumed guard intact after switching to an unresumed brand and delivers owed handoff next turn', async () => {

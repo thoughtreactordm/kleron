@@ -1,4 +1,5 @@
 // SQLite persistence, hydration, windowing and LRU eviction.
+import type { RewindPoint } from '@shared/streamEvents'
 import { dockviewApi } from '../dockviewApi'
 import { parsePanelId } from '@shared/panelId'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -166,6 +167,22 @@ export function createHydration(c: HydrationContext) {
     return trackPersist(msg.id, run)
   }
 
+  /** Waits for the row's own write: a stopped reply is still being saved when its turn ends. */
+  function persistRewindPoint(
+    conversationId: string,
+    messageId: string,
+    point: RewindPoint
+  ): Promise<unknown> {
+    const save = (): Promise<unknown> =>
+      runConvWrite(conversationId, 'rewind point', () =>
+        window.api.chatSetRewindPoint(conversationId, messageId, point)
+      )
+    return trackPersist(
+      messageId,
+      (inflightPersist.get(messageId) ?? Promise.resolve()).then(save, save)
+    )
+  }
+
   /** Chains behind any in-flight insert for the same id, so the row exists before the UPDATE runs. */
   function persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean> {
     const prev = inflightPersist.get(msg.id)
@@ -202,6 +219,7 @@ export function createHydration(c: HydrationContext) {
       agentIcon: rawMsg.agentIcon ?? undefined,
       agentBrand: rawMsg.brand ?? undefined,
       agentModel: rawMsg.model || undefined,
+      rewindPoint: rawMsg.rewindPoint && { ...toRaw(rawMsg.rewindPoint) },
       before: idsAfter(conversationId, msg)
     }
   }
@@ -381,7 +399,7 @@ export function createHydration(c: HydrationContext) {
       if (!alive) {
         for (const id of unfinished) settleUnfinished(conversationId, id)
         const reason = neverEnded(conv, state.messages, unfinished)
-        if (reason) markCutOff(conversationId, state, reason, state.messages.at(-1)?.id)
+        if (reason) markCutOff(conversationId, state, { reason }, state.messages.at(-1)?.id)
       }
       state.cwd = conv?.cwd ?? null
 
@@ -425,6 +443,7 @@ export function createHydration(c: HydrationContext) {
       if (conv?.composerSelection) {
         state.agentId = conv.composerSelection.agentId
         state.effort = parseEffort(conv.composerSelection.effort)
+        state.autoContinue = conv.composerSelection.autoContinue ?? null
         ensureModelsForAgent(state.agentId)
       }
       // Carry on where the chat was: a restart must not move it out of the user's checkout, or into it.
@@ -499,19 +518,13 @@ export function createHydration(c: HydrationContext) {
   }
 
   return {
-    MAX_BACKGROUND_CONVERSATIONS,
-    focusOrder,
-    touchConversationFocus,
-    boundChatConversationIds,
-    evictStaleConversations,
     inflightPersist,
     trackPersist,
+    persistRewindPoint,
     persistMessage,
     persistAfter,
     persistUnfinished,
     persistMessageUpdate,
-    writeMessage,
-    messageWindowSize,
     settleWritesFor,
     reloadMessagesFor,
     hydrateConversation,

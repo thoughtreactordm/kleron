@@ -159,7 +159,7 @@ export class DiscordConnector implements ChatConnector {
 
   async start(onInbound: (e: InboundEvent) => void): Promise<void> {
     if (!this.deps.token.trim()) {
-      throw new Error('Add the Discord bot token in Settings → Familiar → Chat app.')
+      throw new Error('Add the Discord bot token in Settings → Squad → Chat app.')
     }
     this.onInbound = onInbound
     this.stopped = false
@@ -642,7 +642,13 @@ export class DiscordConnector implements ChatConnector {
       const parent = THREAD_TYPES.has(channel.type) ? (channel.parent_id ?? null) : null
       this.parents.set(channelId, parent)
       return parent
-    } catch {
+    } catch (err) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'familiar',
+        msg: "couldn't look up a discord channel, so its message may be ignored",
+        data: { channelId, error: serializeError(err) }
+      })
       return null
     }
   }
@@ -774,7 +780,7 @@ const WEBHOOK_REFUSED =
 
 function sendFailure(err: unknown): string | null {
   if (isHttpError(err, 401)) {
-    return 'Discord refused the bot token. Paste a fresh one in Settings → Familiar → Chat app.'
+    return 'Discord refused the bot token. Paste a fresh one in Settings → Squad → Chat app.'
   }
   if (isHttpError(err, 403)) {
     return "The bot can't post in the paired channel any more. Give it View Channel, Send Messages and Create Public Threads there."

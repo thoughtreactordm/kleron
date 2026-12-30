@@ -114,9 +114,6 @@ export interface McpSessionBinding {
   widgetDecision?: KleronToolContext['requestDecision']
 
   cwd?: string
-
-  boundTaskId?: string
-  createdAt: number
 }
 
 export interface KleronMcpStatus {
@@ -275,8 +272,7 @@ export class KleronMcpService {
       ...scope,
       spaceId,
       cwd: opts.cwd,
-      buffer: [],
-      createdAt: Date.now()
+      buffer: []
     }
     this.bindings.set(sessionToken, binding)
 
@@ -363,8 +359,7 @@ export class KleronMcpService {
       spaceId: opts.spaceId,
       widgetOnly: true,
       widgetDecision: opts.requestDecision,
-      buffer: [],
-      createdAt: Date.now()
+      buffer: []
     }
     this.bindings.set(sessionToken, binding)
 
@@ -541,6 +536,21 @@ export class KleronMcpService {
       ...(hit.truncated ? { truncated: true as const } : {}),
       isError: hit.isError
     }
+  }
+
+  /** The one Kleron tool that returned `content`. Null when none did, or two different ones. */
+  findRecentToolRun(
+    conversationId: string,
+    content: string
+  ): { serverName: string; toolName: string; args: Record<string, unknown> } | null {
+    if (!content.trim()) return null
+    const clipped = clipToolResult(content).content
+    const hits = (this.recentResults.get(conversationId) ?? []).filter(
+      (entry) => entry.tool.startsWith('kleron_') && entry.content === clipped
+    )
+    const last = hits.at(-1)
+    if (!last || hits.some((entry) => entry.tool !== last.tool)) return null
+    return { serverName: 'kleron', toolName: last.tool, args: JSON.parse(last.argsKey) }
   }
 
   revokeByTerminal(terminalId: string): void {

@@ -4,6 +4,7 @@ import type { DOMWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { computed, defineComponent, h, nextTick, ref } from 'vue'
 import type { BackgroundTask } from '@shared/streamEvents'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { mountInApp, stubWindowApi } from '@renderer/__tests__/mount'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -24,12 +25,12 @@ const lostTask = (id: string): BackgroundTask => ({
 })
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- inferred helper
-function mountRow() {
+function mountRow(reason: SessionStopReason = 'app-quit') {
   const pinia = createPinia()
   setActivePinia(pinia)
   const isLatest = ref(true)
   vi.spyOn(useChatStore(), 'cutOffFor').mockImplementation(() =>
-    isLatest.value ? { id: 'm1', reason: 'app-quit' } : null
+    isLatest.value ? { id: 'm1', reason } : null
   )
   const store = useBackgroundTasksStore()
   const ingest = (task: BackgroundTask): void =>
@@ -46,7 +47,7 @@ function mountRow() {
   const Host = defineComponent({
     setup() {
       provideChatConversation(computed(() => CONV))
-      return () => h(TurnCutOffRow, { reason: 'app-quit', messageId: 'm1' })
+      return () => h(TurnCutOffRow, { reason, messageId: 'm1' })
     }
   })
   const { wrapper } = mountInApp(Host, { pinia })
@@ -105,6 +106,28 @@ describe('TurnCutOffRow', () => {
     await nextTick()
     expect(wrapper.text()).not.toContain(WARNING)
     expect(button('Run 1 delegate again')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it.each<SessionStopReason>(['error-reap', 'worktree-lost'])(
+    'has the switch for this chat after %s, and it is off until pressed',
+    async (reason) => {
+      const { wrapper, isLatest } = mountRow(reason)
+      const chat = useChatStore()
+      const sw = wrapper.get('[role=switch]')
+      expect(chat.autoContinueFor(CONV)).toBe(false)
+      await sw.trigger('click')
+      expect(chat.autoContinueFor(CONV)).toBe(true)
+      isLatest.value = false
+      await nextTick()
+      expect(wrapper.find('[role=switch]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  )
+
+  it('has no switch after an ending that Kleron never continues', () => {
+    const { wrapper } = mountRow('app-quit')
+    expect(wrapper.find('[role=switch]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

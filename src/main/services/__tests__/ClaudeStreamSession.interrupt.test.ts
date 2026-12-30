@@ -8,6 +8,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 interface FakeProc extends EventEmitter {
   stdout: EventEmitter
+  stderr: EventEmitter
   writes: string[]
   kill: ReturnType<typeof vi.fn>
 }
@@ -256,6 +257,18 @@ describe('ClaudeStreamSession interrupt fallback', () => {
     expect(proc().kill).not.toHaveBeenCalled()
   })
 
+  it('SIGINTs a message still waiting behind a turn the CLI ran for a task notification', () => {
+    const usage = { input_tokens: 0, output_tokens: 0 }
+    emit({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'stopped' })
+    service.sendUser(CONV, 'go on')
+    emit(INIT)
+    emit({ ...RESULT, usage })
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(4000)
+
+    expect(proc().kill).toHaveBeenCalledWith('SIGINT')
+  })
+
   it('keeps the fallback armed when a pushed message is sent before the result', () => {
     // The renderer's "push a queued message" flow: interrupt, then sendUser
     // straight away. An ignored interrupt must still be SIGINTed.
@@ -265,6 +278,106 @@ describe('ClaudeStreamSession interrupt fallback', () => {
     vi.advanceTimersByTime(4000)
 
     expect(proc().kill).toHaveBeenCalledWith('SIGINT')
+  })
+})
+
+describe('ClaudeStreamSession start over a live session', () => {
+  it('ends the old process, and kills it when it stays, without showing its late output', async () => {
+    const old = proc() as unknown as { stdin: { end: ReturnType<typeof vi.fn> } }
+    await service.start({ conversationId: CONV, cwd: '/tmp' })
+    expect(old.stdin.end).toHaveBeenCalled()
+
+    emit(assistantText('late'))
+    expect(turnEvents()).toEqual([])
+    vi.advanceTimersByTime(5000)
+    expect(proc().kill).toHaveBeenCalledWith('SIGTERM')
+    expect(procs[1].kill).not.toHaveBeenCalled()
+  })
+})
+
+describe('ClaudeStreamSession background tasks', () => {
+  const TASK = {
+    type: 'system',
+    subtype: 'task_started',
+    task_id: 't1',
+    task_type: 'local_bash',
+    description: 'npm run dev',
+    tool_use_id: 'tu1'
+  }
+  const taskEvents = (type: string): StreamEvent['backgroundTask'][] =>
+    parserEvents()
+      .filter((e) => e.type === type)
+      .map((e) => e.backgroundTask)
+  const request = (): { request_id: string; request: object } =>
+    JSON.parse(proc().writes.find((w) => w.includes('stop_task'))!)
+  const answer = (response: object): boolean => emit({ type: 'control_response', response })
+
+  it('closes the rows of tasks still running when the process ends', () => {
+    emit(INIT)
+    emit(TASK)
+    emit(RESULT)
+    service.stop(CONV, 'model-switch')
+    proc().emit('exit', 0, null)
+    proc().emit('close')
+
+    expect(taskEvents('agent:task-done')).toMatchObject([{ id: 't1', status: 'abandoned' }])
+  })
+
+  it('closes the rows of a session that a new one replaces', async () => {
+    emit(INIT)
+    emit(TASK)
+    emit(RESULT)
+    vi.useRealTimers()
+    await service.start({ conversationId: CONV, cwd: '/tmp' })
+    vi.useFakeTimers()
+    proc().emit('exit', 0, null)
+    proc().emit('close')
+
+    expect(taskEvents('agent:task-done')).toMatchObject([{ id: 't1', status: 'abandoned' }])
+  })
+
+  it('asks the CLI to stop one task, and settles on its answer', async () => {
+    emit(INIT)
+    emit(TASK)
+    const stopped = service.stopTask(CONV, 't1')
+    expect(request()).toEqual({
+      type: 'control_request',
+      request_id: expect.any(String),
+      request: { subtype: 'stop_task', task_id: 't1' }
+    })
+    // Only the CLI's own notice may end the row.
+    expect(taskEvents('agent:task-done')).toEqual([])
+
+    const line = JSON.stringify({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: request().request_id }
+    })
+    proc().stdout.emit('data', Buffer.from(line.slice(0, 40)))
+    proc().stdout.emit('data', Buffer.from(line.slice(40) + '\n'))
+    await expect(stopped).resolves.toBeUndefined()
+
+    emit({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'stopped' })
+    expect(taskEvents('agent:task-done')).toMatchObject([
+      { id: 't1', status: 'failed', cancelled: 'running' }
+    ])
+  })
+
+  it('rejects with the reason when the CLI refuses to stop a task', async () => {
+    emit(INIT)
+    emit(TASK)
+    const stopped = service.stopTask(CONV, 't1')
+    answer({ subtype: 'success', request_id: 'someone-else' })
+    answer({ subtype: 'error', request_id: request().request_id, error: 'No task found' })
+
+    await expect(stopped).rejects.toThrow('No task found')
+    expect(taskEvents('agent:task-done')).toEqual([])
+  })
+
+  it('rejects when the CLI never answers, or there is no session to ask', async () => {
+    const stopped = expect(service.stopTask(CONV, 't1')).rejects.toThrow("didn't answer")
+    await vi.advanceTimersByTimeAsync(10_000)
+    await stopped
+    await expect(service.stopTask('gone', 't1')).rejects.toThrow('session has ended')
   })
 })
 
@@ -456,6 +569,22 @@ describe('ClaudeStreamSession process death', () => {
     )
   })
 
+  it.each<[string, number | null, NodeJS.Signals | null, string, boolean]>([
+    ['a crash', null, 'SIGSEGV', '', true],
+    ['a process ended in Task Manager', 1, null, '', true],
+    ['an error of its own', 1, null, 'Claude usage limit reached', false],
+    ['a kill that may be the system out of memory', null, 'SIGKILL', '', false]
+  ])('tells a crash from the rest: %s', (_name, code, signal, stderr, died) => {
+    service.sendUser(CONV, 'hello')
+    emit(INIT)
+    emit(assistantText('working'))
+    if (stderr) proc().stderr.emit('data', Buffer.from(stderr))
+    proc().emit('exit', code, signal)
+    proc().emit('close')
+    const error = parserEvents().find((e) => e.type === 'agent:error')
+    expect(error?.errorCode).toBe(died ? 'process-died' : undefined)
+  })
+
   it('reports a session parked on a background task whose CLI died as an error', () => {
     service.sendUser(CONV, 'sleep in the background')
     emit(INIT)
@@ -508,5 +637,20 @@ describe('ClaudeStreamSession process death', () => {
     proc().emit('close')
 
     expect(ended()).toEqual(['agent:error'])
+  })
+})
+
+describe('ClaudeStreamSession output decoding', () => {
+  it('keeps characters that are split across two stdout or stderr chunks', () => {
+    const bytes = Buffer.from('日本')
+    for (const stream of [proc().stdout, proc().stderr]) {
+      broadcasts.length = 0
+      stream.emit('data', bytes.subarray(0, 4))
+      stream.emit('data', bytes.subarray(4))
+      const text = broadcasts
+        .filter((b) => b.channel === 'terminal:data')
+        .map((b) => (b.args[0] as { data: string }).data)
+      expect(text.join('')).toBe('日本')
+    }
   })
 })

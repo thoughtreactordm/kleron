@@ -103,14 +103,14 @@
       </div>
 
       <div
-        v-if="userContext"
+        v-if="context"
         class="mb-1 flex items-center gap-1 text-xs text-muted"
       >
         <UIcon
           name="i-tabler-corner-down-right"
           class="size-3 shrink-0"
         />
-        <span>{{ userContext }}</span>
+        <span>{{ context }}</span>
       </div>
 
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
@@ -147,15 +147,46 @@
           size="md"
         />
       </div>
+
+      <!-- The newest try gave no answer, and an earlier one did. -->
+      <div
+        v-if="answers"
+        class="mt-1 flex justify-end"
+      >
+        <AnswerArrows
+          :answers="answers"
+          :settled="answersSettled"
+        />
+      </div>
+    </template>
+
+    <template
+      v-if="canRewind"
+      #actions
+    >
+      <IconButton
+        label="Rewind to here"
+        icon="i-tabler-arrow-back-up"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        @click="conversationId && rewindTo(conversationId, msg.id)"
+      />
     </template>
   </UChatMessage>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { AUTO_CONTINUE_LIMIT } from '@shared/autoContinue'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatRewind } from '@renderer/composables/useChatRewind'
+import IconButton from '@renderer/components/shared/IconButton.vue'
+import type { AnswerVersions } from '@shared/chatDb'
+import AnswerArrows from './AnswerArrows.vue'
 import UserContextCardPart from './UserContextCardPart.vue'
 
 import type { ChatMessage, ChatMessagePart } from '../../types'
@@ -168,11 +199,22 @@ const props = defineProps<{
   steeredBy?: string
   /** In a Familiar's thread, a quiet context line (e.g. `Steered WS43-12`). */
   userContext?: string
+  answers?: AnswerVersions
+  answersSettled?: boolean
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()
 
 const entranceClass = useMountEntrance()
+const { conversationId } = useChatConversation()
+const { offered, rewindTo } = useChatRewind()
+const canRewind = offered(conversationId)
+
+const context = computed(() => {
+  const auto = props.msg.parts?.find((p) => p.type === 'auto-continue')
+  if (auto?.type !== 'auto-continue') return props.userContext
+  return `Sent by Kleron, ${auto.attempt} of ${AUTO_CONTINUE_LIMIT} in a row`
+})
 
 /** Inline image parts attached to this user message (pasted/dragged). */
 const imageParts = computed(

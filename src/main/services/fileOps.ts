@@ -156,6 +156,16 @@ export async function freeSiblingName(
   }
 }
 
+/** The copy is complete, but removing the source failed and may have taken part of it. */
+class SourceRemovalError extends Error {
+  readonly code: string | undefined
+
+  constructor(cause: unknown) {
+    super(errorText(cause), { cause })
+    this.code = (cause as NodeJS.ErrnoException | null)?.code
+  }
+}
+
 /** Rename, falling back to copy + remove when the two paths are on different drives. */
 async function moveAcrossDevices(from: string, to: string): Promise<void> {
   try {
@@ -169,7 +179,11 @@ async function moveAcrossDevices(from: string, to: string): Promise<void> {
       preserveTimestamps: true,
       verbatimSymlinks: true
     })
-    await fs.promises.rm(from, { recursive: true, force: true })
+    try {
+      await fs.promises.rm(from, { recursive: true, force: true })
+    } catch (rmErr) {
+      throw new SourceRemovalError(rmErr)
+    }
   }
 }
 
@@ -336,6 +350,20 @@ export class FileOpsService {
         moved.push(entry)
       } catch (err) {
         const stuck: string[] = []
+        if (err instanceof SourceRemovalError) {
+          try {
+            // `force: false` skips what is still there, so only the removed files come back.
+            await fs.promises.cp(staged, entry.origin, {
+              recursive: true,
+              force: false,
+              preserveTimestamps: true,
+              verbatimSymlinks: true
+            })
+          } catch {
+            // surfaced: the stage is kept and named in the error thrown below
+            stuck.push(entry.origin)
+          }
+        }
         for (const done of moved.reverse()) {
           try {
             await moveAcrossDevices(path.join(dir, done.staged), done.origin)

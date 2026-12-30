@@ -59,8 +59,6 @@ export interface SquadJobChat {
   /** Throw with why; the callers report it. */
   stop(): Promise<void>
   takeOver(): Promise<void>
-  retry(hint: string): Promise<void>
-  moveToTodo(): Promise<void>
   openCard(): void
 }
 
@@ -248,8 +246,6 @@ function followJob(
     steered,
     stop: () => act(() => squad.stopJob(jobId)),
     takeOver: () => act(() => squad.takeOver(jobId)),
-    retry: (hint) => act(() => squad.retryJob(jobId, hint)),
-    moveToTodo: () => act(() => squad.moveStuckToTodo(jobId)),
     openCard: () => {
       const cardId = job.value?.cardId
       if (!cardId) return

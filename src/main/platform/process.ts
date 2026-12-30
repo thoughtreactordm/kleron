@@ -1,6 +1,5 @@
 import {
   spawn as cpSpawn,
-  spawnSync as cpSpawnSync,
   execFile as cpExecFile,
   execFileSync as cpExecFileSync,
   type ChildProcess,
@@ -26,17 +25,6 @@ export const spawn: typeof cpSpawn = ((
   }
   return cpSpawn(cmd, withWindowsHide(argsOrOptions as Record<string, unknown> | undefined))
 }) as typeof cpSpawn
-
-export const spawnSync: typeof cpSpawnSync = ((
-  cmd: string,
-  argsOrOptions?: readonly string[] | Record<string, unknown>,
-  maybeOptions?: Record<string, unknown>
-) => {
-  if (Array.isArray(argsOrOptions)) {
-    return cpSpawnSync(cmd, argsOrOptions, withWindowsHide(maybeOptions))
-  }
-  return cpSpawnSync(cmd, withWindowsHide(argsOrOptions as Record<string, unknown> | undefined))
-}) as typeof cpSpawnSync
 
 export const execFileSync: typeof cpExecFileSync = ((
   cmd: string,

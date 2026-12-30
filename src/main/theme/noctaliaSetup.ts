@@ -31,16 +31,7 @@ function sectionFor(version: 'v4' | 'v5'): string[] {
  * output path is stale — e.g. written by a dev build or an older Kleron.
  * Retains comments, formatting and all other templates.
  */
-export function registerNoctaliaTemplate(
-  original: string,
-  version: 'v4' | 'v5',
-  input: string,
-  output: string
-): string {
-  return registerTemplate(original, sectionFor(version), input, output, 'Noctalia')
-}
-
-function registerTemplate(
+export function registerTemplate(
   original: string,
   section: string[],
   input: string,

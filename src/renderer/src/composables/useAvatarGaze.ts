@@ -55,7 +55,6 @@ function applyZero(entry: GazeEntry): void {
   entry.near = 0
   entry.el.style.setProperty('--lx', '0')
   entry.el.style.setProperty('--ly', '0')
-  entry.el.style.setProperty('--near', '0')
   entry.el.querySelector('svg.fam')?.classList.remove('gazing')
 }
 
@@ -111,7 +110,6 @@ function step(): void {
 
     entry.el.style.setProperty('--lx', entry.lx.toFixed(3))
     entry.el.style.setProperty('--ly', entry.ly.toFixed(3))
-    entry.el.style.setProperty('--near', entry.near.toFixed(3))
     entry.el.querySelector('svg.fam')?.classList.toggle('gazing', entry.near > 0.25)
   }
 
@@ -135,14 +133,15 @@ function onPointerLeave(): void {
 function attachListeners(): void {
   if (listening || typeof window === 'undefined') return
   window.addEventListener('pointermove', onPointerMove, { passive: true })
-  window.addEventListener('pointerleave', onPointerLeave)
+  // `pointerleave` does not bubble, so a window listener never hears it.
+  document.documentElement.addEventListener('pointerleave', onPointerLeave)
   listening = true
 }
 
 function detachListeners(): void {
   if (!listening || typeof window === 'undefined') return
   window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerleave', onPointerLeave)
+  document.documentElement.removeEventListener('pointerleave', onPointerLeave)
   listening = false
   if (rafId !== null) {
     window.cancelAnimationFrame(rafId)

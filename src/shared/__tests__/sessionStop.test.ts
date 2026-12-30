@@ -8,7 +8,7 @@ describe('SESSION_STOP_RULES', () => {
         .filter(([, rule]) => rule.delegates === action)
         .map(([reason]) => reason)
         .sort()
-    expect(by('setting')).toEqual(['cleared', 'retry', 'user-stop'])
+    expect(by('setting')).toEqual(['cleared', 'retry', 'rewound', 'user-stop'])
     expect(by('cancel')).toEqual(['app-quit', 'deleted', 'job-ended', 'space-closed'])
     expect(by('keep')).toEqual([
       'error-reap',

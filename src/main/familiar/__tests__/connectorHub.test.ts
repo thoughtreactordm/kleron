@@ -305,7 +305,7 @@ describe('connector tables: binding and thread map', () => {
     expect(store.getConnectorCursor('discord', 'c2')).toBeNull()
   })
 
-  it('finds an item by its newest message, and a thread or message by its item', () => {
+  it('finds an item by its newest message', () => {
     const store = freshStore()
     const base = { provider: 'discord' as const, channelId: 'c1' }
     store.addConnectorRef({
@@ -324,25 +324,7 @@ describe('connector tables: binding and thread map', () => {
       threadId: 't1',
       createdAt: 2
     })
-    store.addConnectorRef({
-      ...base,
-      kind: 'approval',
-      itemId: 'a1',
-      messageId: 'm3',
-      threadId: null,
-      createdAt: 3
-    })
     expect(store.latestConnectorRef('discord', 'request', 'request:r1')?.messageId).toBe('m2')
     expect(store.latestConnectorRef('telegram', 'request', 'request:r1')).toBeNull()
-    expect(store.findConnectorRef('discord', { threadId: 't1' })?.itemId).toBe('request:r1')
-    expect(store.findConnectorRef('discord', { messageId: 'm3' })).toEqual({
-      ...base,
-      kind: 'approval',
-      itemId: 'a1',
-      messageId: 'm3',
-      threadId: null,
-      createdAt: 3
-    })
-    expect(store.findConnectorRef('discord', { threadId: 'nope' })).toBeNull()
   })
 })

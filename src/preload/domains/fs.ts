@@ -21,7 +21,6 @@ export const fsApi = {
       return v
     }),
   fsWriteFile: (filePath: string, content: string) => invokeFs('fs:writeFile', filePath, content),
-  fsEnsureDir: (dirPath: string) => invokeFs('fs:ensureDir', dirPath),
   fsExists: (filePath: string) => invokeFs('fs:exists', filePath),
   fsCreateFile: (dirPath: string, name: string) => invokeFs('fs:createFile', { dirPath, name }),
   fsCreateDir: (dirPath: string, name: string) => invokeFs('fs:createDir', { dirPath, name }),

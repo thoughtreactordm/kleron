@@ -1,3 +1,4 @@
+import type { AutoContinueRefusal } from './autoContinue'
 import type { AgentBrand } from './adapters/types'
 import type { VerifyChatEvent } from './checks'
 import type { ArtifactType } from './artifacts'
@@ -145,7 +146,16 @@ export type ChatMessagePart =
    */
   | { type: 'squad-route'; text: string; outcome: SquadRouteOutcome }
   /** On an `interrupted` stop marker: why the turn never finished. */
-  | { type: 'cut-off'; reason: SessionStopReason }
+  | {
+      type: 'cut-off'
+      reason: SessionStopReason
+      /** The agent's process crashed or was killed, with nothing else to blame. */
+      died?: true
+      /** Kleron was meant to continue it by itself, and why it didn't. */
+      notContinued?: AutoContinueRefusal
+    }
+  /** On a Continue message that Kleron sent, not the user. `attempt` counts those in a row. */
+  | { type: 'auto-continue'; attempt: number }
   /** A chat-run card stuck in Verify: the digest and the three ways out. */
   | { type: 'verify-stuck'; event: VerifyChatEvent }
   /** Lightweight user reaction on a Familiar's message or job update. */

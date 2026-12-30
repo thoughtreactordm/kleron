@@ -9,8 +9,7 @@ updated: '2026-10-12T00:00:00.000Z'
 
 **Date:** 2026-07-23  
 **Branch:** `feat/ouro-loop-builder`  
-**CLIs verified:** Claude Code `2.1.217` · Codex CLI `0.144.0`  
-**Shared contract:** `src/shared/executors/remote.ts` (`RemoteExecContract` / `REMOTE_EXEC_CONTRACTS`)
+**CLIs verified:** Claude Code `2.1.217` · Codex CLI `0.144.0`
 
 Goal: lock brand-specific **dispatch → poll → apply** recipes for Ouro’s async executors (LM-17/18) without cross-copying flags.
 
@@ -135,8 +134,6 @@ Both brands fit the shared async seam from LM-01:
 2. **`poll`** → map vendor state → `ExecStatus` (`pending`/`running`/`done`/`failed`/`cancelled`). Runtime sets run status `awaiting-remote` while pending/running.
 3. **`cancel`** → Claude: `claude stop`; Codex: no cancel verb found — document best-effort / leave running.
 4. **apply** (post-`done`) → Claude worktree merge **or** `codex cloud apply` — brand-specific, never shared flags.
-
-See `REMOTE_EXEC_CONTRACTS` in `src/shared/executors/remote.ts` for the typed recipes LM-17/18 should import.
 
 ---
 

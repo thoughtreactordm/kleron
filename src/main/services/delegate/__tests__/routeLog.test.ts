@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildRouteRow,
+  finishedJobData,
   getBudgetState,
   localMidnight,
   resolveRunCost,
@@ -268,10 +269,7 @@ describe('getBudgetState', () => {
         throw new Error('spend queried')
       }
     }
-    expect(getBudgetState(spy, 'c1', { sessionBudgetUsd: 0, dailyBudgetUsd: 0 }, 0)).toEqual({
-      sessionSpentUsd: 0,
-      dailySpentUsd: 0
-    })
+    expect(getBudgetState(spy, 'c1', { sessionBudgetUsd: 0, dailyBudgetUsd: 0 }, 0)).toEqual({})
   })
 
   it('rolls the daily budget over at local midnight', () => {
@@ -279,12 +277,10 @@ describe('getBudgetState', () => {
     const settings = { sessionBudgetUsd: 0, dailyBudgetUsd: 1 }
 
     const beforeMidnight = getBudgetState(store, 'c1', settings, at(2026, 9, 22, 23, 59))
-    expect(beforeMidnight.dailySpentUsd).toBe(5)
     expect(beforeMidnight.overBudget).toBe('daily budget $1.00 reached ($5.00 spent today)')
 
     store.insert(row({ createdAt: at(2026, 9, 23, 0, 1), costUsd: 0.4 }))
     const afterMidnight = getBudgetState(store, 'c1', settings, at(2026, 9, 23, 0, 5))
-    expect(afterMidnight.dailySpentUsd).toBeCloseTo(0.4)
     expect(afterMidnight.overBudget).toBeUndefined()
   })
 
@@ -302,5 +298,25 @@ describe('getBudgetState', () => {
 
   it('localMidnight is the start of the local day', () => {
     expect(localMidnight(at(2026, 9, 23, 17, 30))).toBe(at(2026, 9, 23, 0, 0))
+  })
+})
+
+describe('finishedJobData', () => {
+  it('shows an escalation as a different model than the one asked for', () => {
+    const data = finishedJobData(
+      record({
+        model: 'claude:sonnet',
+        runs: [
+          { model: 'ollama:m', result: result({ success: false, error: 'secret detail' }) },
+          { model: 'claude:sonnet', result: result() }
+        ]
+      })
+    )
+    expect(data).toMatchObject({
+      requested: 'ollama:m',
+      ran: ['ollama:m', 'claude:sonnet'],
+      outcome: 'success'
+    })
+    expect(JSON.stringify(data)).not.toMatch(/secret detail|summarise/)
   })
 })

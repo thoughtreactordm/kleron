@@ -649,6 +649,8 @@ async function bindEntry(resetImageView = false): Promise<void> {
   const e = entry.value
   if (e?.kind === 'audio' && e.url) {
     const env = await buildEnvelope(e.url)
+    // A longer file bound earlier can finish decoding after the one now shown.
+    if (entry.value?.path !== e.path) return
     envelope.value = env
     await nextTick()
     drawWaveform()
@@ -661,8 +663,15 @@ watch(
 )
 
 onMounted(async () => {
-  // Re-open / layout-restore: hydrate from the persisted path if needed.
-  if (!entry.value) {
+  // Before any await: the panel can close while its file is loading.
+  window.addEventListener('keydown', onFsKeydown)
+  document.addEventListener('dragend', resetDragState)
+
+  if (entry.value) {
+    await bindEntry()
+  } else {
+    // Re-open / layout-restore: hydrate from the persisted path if needed. The path watcher above
+    // binds what this loads.
     const path = props.params?.params?.path
     if (typeof path === 'string') {
       hydrating.value = true
@@ -673,10 +682,6 @@ onMounted(async () => {
       }
     }
   }
-  await bindEntry()
-
-  window.addEventListener('keydown', onFsKeydown)
-  document.addEventListener('dragend', resetDragState)
 })
 
 onBeforeUnmount(() => {

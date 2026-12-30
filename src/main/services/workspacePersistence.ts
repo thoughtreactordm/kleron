@@ -105,13 +105,3 @@ export function repointPersistedWorkspace(oldPmRoot: string | null, newPmRoot: s
   store.set('activeProject', newPmRoot)
   persistCurrentWorkspace()
 }
-
-/** Forget a workspace's snapshot (e.g. when its PM root is removed from disk). */
-export function forgetPersistedWorkspace(pmRootPath: string): void {
-  const map = allWorkspaces()
-  const key = findLocalPathKey(map, pmRootPath)
-  if (key) {
-    delete map[key]
-    store.set('workspaces', map)
-  }
-}

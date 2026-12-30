@@ -31,7 +31,8 @@ export interface ArtifactRefineStore {
 }
 
 export interface ArtifactRefineDeps {
-  store: ArtifactRefineStore
+  /** The store of one project. A run keeps the one it started in, even when the space changes. */
+  storeFor: (root: string) => ArtifactRefineStore
   /** Resolve an ExecutorRegistry id; null when nothing is registered under it. */
   resolveExecutor: (id: string) => Executor | null
   broadcast: (channel: string, ...args: unknown[]) => void
@@ -75,6 +76,8 @@ interface RunState {
   /** Set once dispatch returns, so cancel can reach the executor. */
   handle?: ExecHandle
   executor: Executor
+  root: string
+  store: ArtifactRefineStore
 }
 
 export class ArtifactRefineService {
@@ -85,10 +88,6 @@ export class ArtifactRefineService {
 
   constructor(deps: ArtifactRefineDeps) {
     this.deps = deps
-  }
-
-  private get store(): ArtifactRefineStore {
-    return this.deps.store
   }
 
   private resolveExecutor(id: string): Executor | null {
@@ -140,13 +139,15 @@ export class ArtifactRefineService {
       throw new Error('This artifact is already being refined.')
     }
 
-    const meta = this.store.get(artifactId)
+    const root = this.root()
+    const store = this.deps.storeFor(root)
+    const meta = store.get(artifactId)
     if (!meta) throw new Error(`Artifact "${artifactId}" no longer exists.`)
 
-    const from = this.store.resolveVersion(meta, request.version ?? 'latest')
+    const from = store.resolveVersion(meta, request.version ?? 'latest')
     if (!from) throw new Error(`Artifact "${meta.title}" has no version to refine.`)
 
-    const source = this.store.readVersion(artifactId, from.version)
+    const source = store.readVersion(artifactId, from.version)
     if (!source) throw new Error(`Version v${from.version} is missing from the store.`)
 
     const executorId = request.executorId?.trim()
@@ -166,7 +167,7 @@ export class ArtifactRefineService {
       startedAt: this.now().toISOString()
     }
 
-    const state: RunState = { run, abort: new AbortController(), executor }
+    const state: RunState = { run, abort: new AbortController(), executor, root, store }
     this.runs.set(run.runId, state)
     this.active.set(artifactId, run.runId)
     this.emit(ARTIFACT_REFINE_CHANNEL, { ...run })
@@ -197,12 +198,11 @@ export class ArtifactRefineService {
     source: ArtifactVersionContent,
     agentId: string | undefined
   ): Promise<void> {
-    const { run } = state
+    const { run, root, store } = state
     const ext = ARTIFACT_TYPE_INFO[meta.type].ext
     let staged: { abs: string; relative: string } | null = null
 
     try {
-      const root = this.root()
       staged = this.stagingPath(root, run.runId, ext)
       ensureStagingDir(path.dirname(staged.abs))
 
@@ -250,7 +250,7 @@ export class ArtifactRefineService {
       }
 
       fs.writeFileSync(staged.abs, body)
-      const result = this.store.addVersion(meta.id, {
+      const result = store.addVersion(meta.id, {
         type: meta.type,
         title: meta.title,
         path: staged.abs
@@ -262,7 +262,8 @@ export class ArtifactRefineService {
         ...(result.changed ? {} : { unchanged: true })
       })
 
-      if (result.changed) {
+      // The window can only open an artifact of the space it shows.
+      if (result.changed && this.deps.resolveRoot() === root) {
         this.emit(ARTIFACT_OPEN_CHANNEL, {
           id: result.id,
           type: result.meta.type,

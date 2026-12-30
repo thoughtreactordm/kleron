@@ -35,8 +35,6 @@ export interface UseChatTypeaheadsReturn {
   slashMenu: TypeaheadMenuReturn<SlashCommand>
   /** The mention menu: `@` lists files, `!` at the start of a message lists Familiars. */
   mentionMenu: TypeaheadMenuReturn<MentionItem>
-  /** True while either menu is open (used to gate prompt keydown handling). */
-  isAnyMenuOpen: ComputedRef<boolean>
   /** Resolve the `displayText` override for a `/command` submission, if any. */
   resolveDisplayContent: (text: string) => string | undefined
   commandIcon: (cmd: SlashCommand) => string
@@ -195,8 +193,6 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     return idx >= 0 ? filePath.slice(0, idx) : ''
   }
 
-  const isAnyMenuOpen = computed(() => slashMenu.isOpen.value || mentionMenu.isOpen.value)
-
   // A key a menu handles stops immediately: the composer's own UChatPrompt keydown sits on the
   // same textarea and would otherwise still run, submitting on Enter and blurring on Escape.
   // Pinned in Chat.dom.test.ts.
@@ -225,7 +221,6 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
   return {
     slashMenu,
     mentionMenu,
-    isAnyMenuOpen,
     resolveDisplayContent,
     commandIcon,
     fileDisplayName,

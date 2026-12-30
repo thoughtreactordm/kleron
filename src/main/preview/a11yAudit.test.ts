@@ -267,6 +267,11 @@ describe('a11yAudit (BR5)', () => {
     expect(mockDisableDomain).toHaveBeenCalledTimes(3)
   })
 
+  it('fails instead of reporting a clean page when neither engine can read it', async () => {
+    mockSendCommand.mockRejectedValue(new Error('Debugger is not attached'))
+    await expect(runA11yAudit('session-1')).rejects.toThrow('did not answer the audit')
+  })
+
   it('highlights via Overlay.highlightNode, falls back on empty resolveNode, throws node_gone, and clears cleanly', async () => {
     mockSendCommand.mockImplementation(
       async (_sessionId: string, method: string, params?: Record<string, unknown>) => {
@@ -359,7 +364,8 @@ describe('a11yAudit (BR5)', () => {
     mockSendCommand.mockResolvedValue({})
     await highlightA11yTarget('session-1', { clear: true })
     expect(mockSendCommand).toHaveBeenCalledWith('session-1', 'Overlay.hideHighlight', undefined)
-    expect(mockHighlight).toHaveBeenCalledWith(expect.anything(), null)
+    // The selection outline belongs to the element picker.
+    expect(mockHighlight).not.toHaveBeenCalled()
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'Overlay', 'a11y-highlight')
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'DOM', 'a11y-highlight')
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'Runtime', 'a11y-highlight')

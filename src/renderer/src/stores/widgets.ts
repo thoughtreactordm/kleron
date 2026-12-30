@@ -11,7 +11,6 @@ import {
   type WidgetCallResult,
   type WidgetContextCardPayload,
   type WidgetDevLink,
-  type WidgetDevLinkRequest,
   type WidgetDiscoveryResult,
   type WidgetManifest,
   type WidgetMcpStatus,
@@ -980,21 +979,6 @@ export const useWidgetStore = defineStore('widgets', () => {
     for (const inst of instances) startInstance(inst.panelId, widgetId, inst.params)
   }
 
-  async function linkDevWidget(req: WidgetDevLinkRequest): Promise<WidgetDevLink | null> {
-    try {
-      const link = await window.api.widgetsLinkDev(req)
-      await syncExternalWidgets()
-      toggleWidget(link.id, true)
-      return link
-    } catch (error) {
-      notifyError({
-        title: 'Could not link dev widget',
-        error
-      })
-      return null
-    }
-  }
-
   async function unlinkDevWidget(id: string): Promise<boolean> {
     try {
       const removed = await window.api.widgetsUnlinkDev(id)
@@ -1097,11 +1081,6 @@ export const useWidgetStore = defineStore('widgets', () => {
     delete widgets.value[widgetId]
   }
 
-  function setData(widgetId: string, data: Record<string, unknown>): void {
-    const widget = widgets.value[widgetId]
-    if (widget) Object.assign(widget.data, data)
-  }
-
   function toggleWidget(widgetId: string, enabled: boolean): void {
     const current = { ...(settings.get('widgets.enabled') as Record<string, boolean>) }
     if (enabled) {
@@ -1137,14 +1116,12 @@ export const useWidgetStore = defineStore('widgets', () => {
     loadExternalWidgets,
     reloadExternalWidgets,
     syncExternalWidgets,
-    linkDevWidget,
     unlinkDevWidget,
     approveWidget,
     refreshBackendStatus,
     refreshMcpStatus,
     restartWidgetBackend,
     unregister,
-    setData,
     toggleWidget,
     isWidgetEnabled
   }

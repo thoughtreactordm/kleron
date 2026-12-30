@@ -28,15 +28,15 @@
         />
       </div>
       <template #actions>
-        <UTooltip text="Clear all">
+        <UTooltip text="Clear console">
           <UButton
             icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
-            aria-label="Clear all"
-            :disabled="feedStore.events.length === 0"
-            @click="feedStore.clearAll()"
+            aria-label="Clear console"
+            :disabled="feedStore.consoleEventCount === 0"
+            @click="feedStore.clearActiveTab()"
           />
         </UTooltip>
       </template>
@@ -292,7 +292,6 @@ const visibleEvents = computed(() => {
 interface CoalescedEntry {
   event: InsightEvent
   count: number
-  ids: string[]
 }
 
 function coalesceKey(event: InsightEvent): string {
@@ -306,17 +305,16 @@ const coalescedEvents = computed<CoalescedEntry[]>(() => {
   if (events.length === 0) return []
 
   const groups: CoalescedEntry[] = []
-  let current: CoalescedEntry = { event: events[0], count: 1, ids: [events[0].id] }
+  let current: CoalescedEntry = { event: events[0], count: 1 }
 
   for (let i = 1; i < events.length; i++) {
     const e = events[i]
     if (coalesceKey(e) === coalesceKey(current.event)) {
       current.count++
-      current.ids.push(e.id)
       current.event = e
     } else {
       groups.push(current)
-      current = { event: e, count: 1, ids: [e.id] }
+      current = { event: e, count: 1 }
     }
   }
   groups.push(current)
@@ -385,14 +383,12 @@ const feedEl = ref<HTMLDivElement | null>(null)
 watch(
   () => coalescedEvents.value.length,
   async () => {
+    // Only auto-scroll if already near the bottom (within 80px), measured before the new rows
+    // render: one batch can be taller than that.
+    const el = feedEl.value
+    const following = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80
     await nextTick()
-    if (feedEl.value) {
-      const el = feedEl.value
-      // Only auto-scroll if already near the bottom (within 80px)
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
-        el.scrollTop = el.scrollHeight
-      }
-    }
+    if (following && feedEl.value) feedEl.value.scrollTop = feedEl.value.scrollHeight
   }
 )
 
@@ -463,7 +459,7 @@ async function evaluate(): Promise<void> {
       detail: {
         category: 'console',
         level: 'log',
-        args: [JSON.stringify(value)]
+        args: [JSON.stringify(value) ?? String(value)]
       } satisfies ConsoleDetail
     })
   } catch (err) {

@@ -30,6 +30,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:screenshot',
   'agent:background-complete',
   'agent:compaction',
+  'agent:task-done',
   'turn:start',
   'turn:end',
   'turn:waiting'
@@ -39,8 +40,8 @@ let cleanupFn: (() => void) | null = null
 
 /**
  * Call once from App.vue on mount. Routes typed StreamEvents from `parser:event` to the chat
- * store, buffers raw terminal data for the terminal display, and sends usage snapshots and replay
- * costs to the usage store. Run aggregation subscribes separately in `stores/agentRuns.ts`.
+ * store, buffers raw terminal data for the terminal display, and sends usage snapshots to the usage
+ * store. Run aggregation subscribes separately in `stores/agentRuns.ts`.
  */
 export function initStdoutParser(): void {
   if (cleanupFn) return
@@ -61,29 +62,13 @@ export function initStdoutParser(): void {
     if (isExecutorStreamTerminalId(event.agentId)) return
 
     if (event.codexModels) useCapabilitiesStore().codexModels = event.codexModels
-    // Usage snapshots feed the chat HUD only. Replay events must not stamp the conversation's live
-    // snapshot; route them to replay cost tracking instead.
+    // Usage snapshots feed the chat HUD only.
     if (event.type === 'agent:usage') {
-      if (chatStore.isReplayTerminal(event.agentId)) {
-        if (event.costUsd != null || event.turnCount != null) {
-          usageStore.ingestReplayCost(event.agentId, event.costUsd, event.turnCount)
-        }
-        return
-      }
       // A sharp context drop with no native compaction reported is a silent one: route it like the
       // harness had said so.
       const detected = usageStore.ingest(event)
       if (detected) chatStore.ingestStreamEvent(detected)
       return
-    }
-
-    // Track replay turn completions and fresh session starts for the cost HUD.
-    if (chatStore.isReplayTerminal(event.agentId)) {
-      if (event.type === 'agent:started') {
-        usageStore.resetReplayCost(event.agentId)
-      } else if (event.type === 'turn:end') {
-        usageStore.incrementReplayTurnCount(event.agentId)
-      }
     }
 
     // Permission requests (can_use_tool) — route to the owning conversation's
@@ -127,6 +112,8 @@ export function initStdoutParser(): void {
       event.type === 'agent:background-complete' ||
       // A compaction is the conversation's whether or not a turn is open on it.
       event.type === 'agent:compaction' ||
+      // A stopped task ends a wait, which only a chat with no open turn has.
+      event.type === 'agent:task-done' ||
       event.type === 'turn:end' ||
       event.type === 'turn:waiting' ||
       event.type === 'turn:start'
@@ -135,18 +122,9 @@ export function initStdoutParser(): void {
     }
   })
 
-  // Per-agent cost updates: route replay costs to the usage store so the HUD can show a summary.
-  // Run-level cost aggregation lives in agentRuns.
-  const unsubCost = window.api.onParserCost((cost) => {
-    if (chatStore.isReplayTerminal(cost.agentId)) {
-      usageStore.ingestReplayCost(cost.agentId, cost.costUsd)
-    }
-  })
-
   cleanupFn = () => {
     unsubBuffer()
     unsubParser()
-    unsubCost()
   }
 }
 

@@ -99,6 +99,22 @@ describe('markdownSafeHtml — <details> / <summary>', () => {
     expect(html).toContain('&lt;details&gt;&lt;summary&gt;Inner&lt;/summary&gt;&lt;/details&gt;')
   })
 
+  it('renders what follows </details> on the same line', () => {
+    const one = '<details><summary>A</summary>B</details>'
+    expect(renderMarkdown(`${one} See *below*`)).toMatch(
+      /<\/details>\s*<p>See <em>below<\/em><\/p>/
+    )
+    expect(renderMarkdown(`${one} ${one}`).match(/<summary>A<\/summary>/g)).toHaveLength(2)
+    const html = renderMarkdown('<details>\n\nbody\n\nend</details> See below')
+    expect(html).toMatch(/<p>end<\/p>\s*<\/details>\s*<p>See below<\/p>/)
+  })
+
+  it('keeps the text of a <summary> that is never closed', () => {
+    const html = renderMarkdown('<details><summary>Foo unclosed\n\nbody\n\n</details>')
+    expect(html).toContain('<p>Foo unclosed</p>')
+    expect(html).toContain('<p>body</p>')
+  })
+
   it('renders <details> without <summary> and across wiki, familiar, and plain renderers', () => {
     const md = '<details>\n\nHidden note\n\n</details>'
     for (const render of [

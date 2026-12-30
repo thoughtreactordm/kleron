@@ -17,7 +17,8 @@ const h = vi.hoisted(() => ({
     'chat.compaction.httpTriggerRatio': 0.78,
     'chat.compaction.httpKeepToolTurns': 4
   } as Record<string, unknown>,
-  contextLength: 1_000,
+  contextLength: 1_000 as number | undefined,
+  reportUsage: false,
   store: {
     loadForResume: vi.fn(),
     saveCheckpoint: vi.fn(() => 'cp-new'),
@@ -76,7 +77,9 @@ vi.mock('../loop', () => ({
   runLoop: async (args: {
     messages: ChatMessage[]
     replayView?: (m: ChatMessage[]) => ChatMessage[]
+    emit: { usage: (u: { inputTokens: number }) => void }
   }) => {
+    if (h.reportUsage) args.emit.usage({ inputTokens: 10 })
     h.requests.push((args.replayView?.(args.messages) ?? args.messages).map((m) => ({ ...m })))
     args.messages.push({ role: 'assistant', content: `reply ${'r'.repeat(600)}` })
     return { stop: 'answered', finalThinkingChars: 0, iterations: 1 }
@@ -124,7 +127,43 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('HttpAgenticSession usage', () => {
+  afterEach(() => {
+    h.contextLength = 1_000
+    h.reportUsage = false
+  })
+
+  it('reports the turns sent and when the session began, and Kimi its documented window', async () => {
+    h.contextLength = undefined
+    h.reportUsage = true
+    const session = new HttpAgenticSession()
+    sessions.push(session)
+    await session.start({ conversationId: 'kimi', cwd, brand: 'kimi', model: 'kimi-k3' })
+    await turn(session, 'kimi', 'one')
+    await turn(session, 'kimi', 'two')
+
+    const usage = h.events.filter((e) => e.type === 'agent:usage')
+    expect(usage.map((e) => e.turnCount)).toEqual([1, 2])
+    expect(usage[1]!.sessionStartedAt).toBe(usage[0]!.sessionStartedAt)
+    expect(usage[0]!.sessionStartedAt).toBeGreaterThan(0)
+    expect(usage[0]!.contextLimit).toBe(1_048_576)
+  })
+})
+
 describe('HttpAgenticSession compaction', () => {
+  it('asks for the chat as it was before the message being retried', async () => {
+    const session = new HttpAgenticSession()
+    sessions.push(session)
+    await session.start({
+      conversationId: 'retried',
+      cwd,
+      brand: 'openrouter',
+      model: 'some/model',
+      retryOfMessageId: 'm3'
+    })
+    expect(h.store.loadForResume).toHaveBeenCalledWith('retried', 'm3')
+  })
+
   it('hydrates a restarted chat from its latest checkpoint and the messages after it', async () => {
     h.store.loadForResume.mockReturnValue({
       stored: [
@@ -226,6 +265,25 @@ describe('HttpAgenticSession compaction', () => {
     expect(compactionEvents()[1].compactionTrigger).toBe('manual')
     expect(h.store.summarizeCheckpoint.mock.calls[0][0]).toContain('focus on: the parser')
     await vi.waitFor(() => expect(h.events.at(-1)?.type).toBe('turn:end'))
+    h.contextLength = 1_000
+  })
+
+  it('stops a running checkpoint on interrupt and leaves the history as it was', async () => {
+    h.contextLength = 100_000
+    const session = await startSession('stop')
+    await turn(session, 'stop', 'first')
+    await turn(session, 'stop', 'second')
+    h.store.summarizeCheckpoint.mockReturnValueOnce(new Promise(() => {}))
+
+    expect(session.compact('stop')).toBe(true)
+    await vi.waitFor(() => expect(h.store.summarizeCheckpoint).toHaveBeenCalled())
+    session.interrupt('stop')
+    await vi.waitFor(() => expect(h.events.at(-1)?.type).toBe('turn:end'))
+    expect(compactionEvents().map((e) => e.compactionPhase)).toEqual(['started', 'failed'])
+    expect(h.store.saveCheckpoint).not.toHaveBeenCalled()
+
+    await turn(session, 'stop', 'third')
+    expect(h.requests.at(-1)!.some((m) => m.content === 'first')).toBe(true)
     h.contextLength = 1_000
   })
 

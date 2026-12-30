@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setDiagnosticsSink } from '../../../diagnostics/record'
 import type { DecisionRequest, DecisionResult } from '../../../../shared/decision/types'
 import type {
   CardRoute,
@@ -199,7 +200,10 @@ beforeEach(() => {
     squad: () => self.squad,
     caps: () => self.caps,
     // A snapshot, like the real board: a move during a sweep does not change what it read.
-    board: async (id) => (id === SPACE ? self.cards.map((c) => ({ ...c })) : null),
+    board: async (id) => {
+      if (id === 'broken') throw new Error('no board')
+      return id === SPACE ? self.cards.map((c) => ({ ...c })) : null
+    },
     moveCard: async (_s, cardId, status) => {
       self.moves.push({ cardId, status })
       const c = self.cards.find((x) => x.id === cardId)
@@ -223,6 +227,21 @@ const routeOf = (cardId: string): CardRoute | undefined =>
     .pop()
 const viewOf = (cardId: string): SquadCardView | undefined =>
   h.routing.views(SPACE).find((v) => v.cardId === cardId)
+
+describe('a space whose board cannot be read', () => {
+  it('is recorded once, not on every sweep, and the others are still routed', async () => {
+    const sink = vi.fn()
+    setDiagnosticsSink(sink)
+    try {
+      h.cards.push(card('c1', 'agent-todo'))
+      for (let i = 0; i < 3; i++) await h.routing.sweep(['broken', SPACE])
+      expect(sink.mock.calls.filter(([r]) => r.data?.spaceId === 'broken')).toHaveLength(1)
+      expect(routeOf('c1')).toBeDefined()
+    } finally {
+      setDiagnosticsSink(null)
+    }
+  })
+})
 
 describe('Jev question', () => {
   it('asks one choice over the outcome lines and ranks by probability', async () => {
@@ -833,7 +852,11 @@ describe('hand-offs between Familiars (R32–R34)', () => {
     await h.host.fileHandoff(pip.id, { title: 'Criteria', body: 'Write them.' })
     const orin = await working('filed-1', { Orin: 0.9, Pip: 0.1 }, 'chat-2')
 
-    const out = await h.host.fileHandoff(orin.id, { title: 'Back to code', body: 'One more fix.' })
+    const out = await h.host.fileHandoff(orin.id, {
+      title: 'Back to code',
+      body: 'One more fix.',
+      labels: ['ui']
+    })
     expect('asked' in out && out.asked).toMatchObject({
       familiar: 'orin',
       state: 'open',
@@ -856,7 +879,10 @@ describe('hand-offs between Familiars (R32–R34)', () => {
       from: 'WS9-8',
       depth: 2
     })
-    expect(h.cards.find((c) => c.id === 'filed-2')?.status).toBe('agent-todo')
+    expect(h.cards.find((c) => c.id === 'filed-2')).toMatchObject({
+      status: 'agent-todo',
+      labels: ['ui']
+    })
   })
 
   it("a message job's hand-off names the job, and an untouched card shows no provenance", async () => {

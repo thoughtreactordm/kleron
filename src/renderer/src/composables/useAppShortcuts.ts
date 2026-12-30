@@ -19,6 +19,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useChecksStore } from '@renderer/stores/checks'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import {
   isModifierOnlyEvent,
   isTextInputTarget,
@@ -34,9 +35,13 @@ import { useProjectPicker } from './useProjectPicker'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
 import { useChatSend } from './useChatSend'
+import { useAutoContinueToggle } from './useAutoContinue'
+import { useFocusedChatRetry } from './useChatRetry'
+import { canSwitchAnswer, switchAnswer } from './useAnswerVersions'
 import { useChatSpinOff } from './useChatSpinOff'
+import { useChatRewind } from './useChatRewind'
 import { resolvedColorMode } from './useThemeSync'
-import { openSettingsAt } from './openSettingsAt'
+import { openSettingsAt, toggleSettings } from './openSettingsAt'
 import { resolvePreviewRoot } from './usePreviewRoot'
 import { useSpacesStrip } from './useSpacesStrip'
 import { openFindInFiles, revealActiveInExplorer, runExplorerCommand } from './useExplorerState'
@@ -105,17 +110,24 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.agent.select',
   'chat.attach',
   'chat.spinOff',
+  'chat.rewind',
   'chat.effort.increase',
   'chat.effort.decrease',
   'chat.fafo.toggle',
   'chat.queue.pushNext',
+  'chat.stopBackgroundTasks',
   'chat.stopDelegates',
   'chat.runDelegatesAgain',
   'chat.continueTurn',
+  'chat.autoContinue.toggle',
+  'chat.retryTurn',
+  'chat.earlierAnswer',
+  'chat.laterAnswer',
   'chat.speech.speakMessage',
   'chat.speech.stop',
   'chat.speech.dictate',
   'preview.reload',
+  'preview.hardReload',
   'preview.zoomIn',
   'preview.zoomOut',
   'preview.zoomReset',
@@ -189,6 +201,8 @@ export function useAppShortcuts(): AppShortcuts {
   const chatStore = useChatStore()
   const backgroundTasks = useBackgroundTasksStore()
   const { continueTurn } = useChatSend()
+  const toggleAutoContinue = useAutoContinueToggle()
+  const { retryLastMessage } = useFocusedChatRetry()
   const terminalStore = useTerminalStore()
   const layoutStore = useLayoutStore()
   const previewSessionsStore = usePreviewSessionsStore()
@@ -196,8 +210,10 @@ export function useAppShortcuts(): AppShortcuts {
   const settingsNavigation = useSettingsNavigationStore()
   const contextCardsStore = useContextCardsStore()
   const chatSpinOff = useChatSpinOff()
+  const chatRewind = useChatRewind()
   const codeStore = useCodeStore()
   const spacesStrip = useSpacesStrip()
+  const palette = useCommandPaletteStore()
   const speech = useSpeech()
   const dictation = useSpeechToText()
   const toast = useToast()
@@ -218,6 +234,13 @@ export function useAppShortcuts(): AppShortcuts {
   }
 
   // "New widget…" and "Customize view" open a modal, so set up here.
+
+  function stepAnswer(by: 1 | -1): boolean {
+    const convId = chatStore.currentConversationId
+    if (!canSwitchAnswer(convId, by)) return false
+    void switchAnswer(convId, by)
+    return true
+  }
 
   function toggleSetting(
     key: 'preview.captureScreenshots' | 'explorer.hideIgnoredFiles' | 'widgets.devMode'
@@ -366,6 +389,12 @@ export function useAppShortcuts(): AppShortcuts {
         void chatSpinOff.spinOffFromChat(chatStore.currentConversationId)
       })
     ],
+    [
+      'chat.rewind',
+      ifOffered('chat:rewind', () => {
+        void chatRewind.rewindToLast(chatStore.currentConversationId)
+      })
+    ],
     ['chat.effort.increase', ifOffered('chat:effort-increase', () => cycleEffort(1))],
     ['chat.effort.decrease', ifOffered('chat:effort-decrease', () => cycleEffort(-1))],
     [
@@ -381,6 +410,14 @@ export function useAppShortcuts(): AppShortcuts {
     ],
     // Push the next queued message past the running turn; free when nothing is queued.
     ['chat.queue.pushNext', () => chatStore.requestQueuePush()],
+    // Free when nothing the chat could stop runs in the background.
+    [
+      'chat.stopBackgroundTasks',
+      () => {
+        const convId = chatStore.currentConversationId
+        return !!convId && chatStore.stopBackgroundTasks(convId)
+      }
+    ],
     // Free when the chat has no delegates.
     [
       'chat.stopDelegates',
@@ -402,6 +439,7 @@ export function useAppShortcuts(): AppShortcuts {
         return true
       }
     ],
+    ['chat.autoContinue.toggle', () => toggleAutoContinue()],
     // Free when the last turn was not cut off.
     [
       'chat.continueTurn',
@@ -415,6 +453,18 @@ export function useAppShortcuts(): AppShortcuts {
         return true
       }
     ],
+    // Free while the agent answers, and in a chat with nothing to ask again.
+    [
+      'chat.retryTurn',
+      () => {
+        const convId = chatStore.currentConversationId
+        if (chatStore.isStreamingFor(convId) || !chatStore.lastTurnFor(convId)) return false
+        retryLastMessage().catch((error) => notifyError({ title: 'Retry failed', error }))
+        return true
+      }
+    ],
+    ['chat.earlierAnswer', () => stepAnswer(-1)],
+    ['chat.laterAnswer', () => stepAnswer(1)],
 
     // Speech: each only swallows the key when it has something to do.
     [
@@ -455,7 +505,25 @@ export function useAppShortcuts(): AppShortcuts {
       () => {
         const projectRoot = resolvePreviewRoot()
         const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
-        if (session?.status === 'ready') window.api.previewSendCommand(session.id, 'Page.reload')
+        if (session?.status === 'ready') {
+          void window.api.previewSendCommand(session.id, 'Page.reload').catch((err) => {
+            notifyError({ title: "Couldn't reload the Browser", error: err })
+          })
+        }
+      }
+    ],
+    [
+      'preview.hardReload',
+      () => {
+        const projectRoot = resolvePreviewRoot()
+        const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
+        if (session?.status === 'ready') {
+          void window.api
+            .previewSendCommand(session.id, 'Page.reload', { ignoreCache: true })
+            .catch((err) => {
+              notifyError({ title: "Couldn't hard reload the Browser", error: err })
+            })
+        }
       }
     ],
     ['preview.zoomIn', () => zoomPreview('in')],
@@ -554,6 +622,16 @@ export function useAppShortcuts(): AppShortcuts {
     }
     if (action === 'explorer.findInFiles') {
       openFindInFiles()
+      return true
+    }
+    // The palette and Settings take single keys through their own listeners.
+    const paletteMode = COMMAND_PALETTE_MODES.find(([a]) => a === action)
+    if (paletteMode) {
+      palette.open(paletteMode[1])
+      return true
+    }
+    if (action === 'settings.toggle') {
+      toggleSettings()
       return true
     }
     if (COMMAND_FALLBACK_SHORTCUT_ACTIONS.includes(action)) {

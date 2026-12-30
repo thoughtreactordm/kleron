@@ -21,21 +21,6 @@ export const agentsApi = {
 
   ollamaGenerate: (prompt: string, model: string, format?: 'json', images?: string[]) =>
     invokeIpc('ollama:generate', { prompt, model, format, images }),
-  ollamaChat: (
-    messages: Array<{ role: string; content: string }>,
-    model: string,
-    format?: 'json'
-  ) => invokeIpc('ollama:chat', { messages, model, format }),
-  ollamaChatStream: (
-    sessionId: string,
-    messages: Array<{ role: string; content: string }>,
-    model: string,
-    numCtx?: number
-  ) => invokeIpc('ollama:chatStream', { sessionId, messages, model, numCtx }),
-  ollamaChatAbort: (sessionId: string) => sendIpc('ollama:chatAbort', { sessionId }),
-  onOllamaChatToken: (
-    callback: (payload: { sessionId: string; token: string; done?: boolean }) => void
-  ): (() => void) => onIpc('ollama:chatToken', callback),
   ollamaListModels: () => invokeIpc('ollama:listModels'),
   ollamaModelCapabilities: (model: string) => invokeIpc('ollama:modelCapabilities', { model }),
   ollamaPull: (model: string) => invokeIpc('ollama:pull', { model }),
@@ -67,7 +52,6 @@ export const agentsApi = {
   antigravityIsInstalled: () => invokeIpc('antigravity:isInstalled'),
   // Muse model catalog: a short `muse acp` session on Muse's own login.
   museListModels: (force?: boolean) => invokeIpc('muse:listModels', force === true),
-  museIsInstalled: () => invokeIpc('muse:isInstalled'),
 
   // Kiro model/mode catalog — discovered through a throwaway ACP session in
   // main and kept current by live sessions (`kiro:catalogChanged`).
@@ -87,8 +71,6 @@ export const agentsApi = {
     invokeIpc('kleronMcp:bindTerminal', sessionToken, terminalId),
   kleronMcpRevokeByConversation: (conversationId: string) =>
     invokeIpc('kleronMcp:revokeByConversation', conversationId),
-  kleronMcpIsInteractionDetached: (requestId: string) =>
-    invokeIpc('kleronMcp:isInteractionDetached', requestId),
   kleronMcpStatus: () => invokeIpc('kleronMcp:status'),
   kleronMcpRestart: () => invokeIpc('kleronMcp:restart'),
   onKleronMcpInteractionCancelled: (

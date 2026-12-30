@@ -20,7 +20,6 @@ import type {
   KanbanCardRecency,
   KanbanColumnSort,
   KanbanScope,
-  KanbanTriageKind,
   Workstream,
   WorkstreamConfig,
   WorkstreamSnapshot
@@ -45,8 +44,6 @@ import { swallowTransient } from '@shared/errorStrategy'
 const reportedChecksErrors = new Set<string>()
 
 const REFRESH_DEBOUNCE_MS = 150
-
-const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
@@ -304,19 +301,6 @@ export const useKanbanStore = defineStore('kanban', () => {
         (Boolean(c.blocked) || cardWorktreeSnapshot(c.taskId).state !== 'unbound')
     )
   )
-
-  /** Triage cards grouped by kind, with empty buckets preserved for stable UIs. */
-  const triageByKind = computed<Record<KanbanTriageKind, KanbanCard[]>>(() => {
-    const map = Object.fromEntries(TRIAGE_KINDS.map((k) => [k, [] as KanbanCard[]])) as Record<
-      KanbanTriageKind,
-      KanbanCard[]
-    >
-    for (const card of triageCards.value) {
-      const kind = card.triageKind ?? 'suggestion'
-      ;(map[kind] ??= []).push(card)
-    }
-    return map
-  })
 
   const cardByTaskId = computed(() => {
     const index = new Map(allCards.value.map((c) => [c.taskId, c]))
@@ -580,8 +564,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Optimistically move a card to `status` at insertion index `order` (the index
-   * doubles as the persisted order — the service stores it directly). Rolls back
+   * Optimistically move a card to `status` with `order` as its stored order (the end of the
+   * column without one). To place it between other cards, use {@link moveCards}. Rolls back
    * on IPC failure and rethrows so callers can surface a toast.
    */
   async function moveCard(taskId: string, status: string, order?: number): Promise<void> {
@@ -621,20 +605,35 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Move several cards into `status` starting at insertion index `startIndex`,
-   * preserving their relative order. Used by multi-select drag. A status change
-   * records a `move` exit intent inside {@link moveCard}.
+   * Move cards into `status` ahead of the card `beforeId` (at the end without one), preserving
+   * their relative order. A status change records a `move` exit intent inside {@link moveCard}.
    */
-  async function moveCards(taskIds: string[], status: string, startIndex: number): Promise<void> {
+  async function moveCards(taskIds: string[], status: string, beforeId?: string): Promise<void> {
     const ordered = [...taskIds].sort((a, b) => {
       const ca = cardByTaskId.value(a)
       const cb = cardByTaskId.value(b)
       return (ca?.order ?? 0) - (cb?.order ?? 0)
     })
-    let index = startIndex
-    for (const id of ordered) {
-      await moveCard(id, status, index++)
+    const column = (cardsByColumn.value[status] ?? []).map((c) => c.taskId)
+    const from = beforeId === undefined ? -1 : column.indexOf(beforeId)
+    if (from === -1) {
+      for (const id of ordered) await moveCard(id, status)
+      return
     }
+    // Renumber the whole column: orders can tie or have gaps, so an index alone isn't a position.
+    const stays = (id: string): boolean => !ordered.includes(id)
+    const next = [
+      ...column.slice(0, from).filter(stays),
+      ...ordered,
+      ...column.slice(from).filter(stays)
+    ]
+    const before = next.flatMap((id) => cardByTaskId.value(id) ?? [])
+    const moves = await Promise.allSettled(next.map((id, order) => moveCard(id, status, order)))
+    const failed = moves.find((m) => m.status === 'rejected')
+    if (!failed) return
+    // Put the cards that did move back, so no half-renumbered column is left behind.
+    await Promise.allSettled(before.map((c) => moveCard(c.taskId, c.status, c.order)))
+    throw failed.reason
   }
 
   function pruneHiddenSelection(): void {
@@ -926,38 +925,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     () => new Set(visibleCards.value.map((c) => c.taskId))
   )
 
-  /**
-   * Each column's visible cards clustered by workstream (registry order, with
-   * unassigned last). Only non-empty groups are emitted.
-   */
-  const visibleGroupsByColumn = computed<Record<string, KanbanWorkstreamGroup[]>>(() => {
-    const wsOrder = new Map(workstreams.value.map((w, i) => [w.tag, i]))
-    const result: Record<string, KanbanWorkstreamGroup[]> = {}
-    for (const col of columns.value) {
-      const cards = visibleCardsByColumn.value[col.id] ?? []
-      const buckets = new Map<string, KanbanCard[]>()
-      for (const card of cards) {
-        const key = card.workstream ?? UNASSIGNED_WORKSTREAM
-        const list = buckets.get(key)
-        if (list) list.push(card)
-        else buckets.set(key, [card])
-      }
-      const keys = [...buckets.keys()].sort((a, b) => {
-        if (a === UNASSIGNED_WORKSTREAM) return 1
-        if (b === UNASSIGNED_WORKSTREAM) return -1
-        const oa = wsOrder.get(a) ?? Number.MAX_SAFE_INTEGER
-        const ob = wsOrder.get(b) ?? Number.MAX_SAFE_INTEGER
-        return oa !== ob ? oa - ob : a.localeCompare(b)
-      })
-      result[col.id] = keys.map((key) => ({
-        key,
-        workstream: key === UNASSIGNED_WORKSTREAM ? null : (workstreamByTag.value(key) ?? null),
-        cards: buckets.get(key) ?? []
-      }))
-    }
-    return result
-  })
-
   // Keep selection strictly within visible cards even when external board updates
   // or worktree state changes hide a previously selected card.
   watch(visibleCardIds, () => {
@@ -1097,10 +1064,11 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   async function loadTicketSnapshot(tag: string): Promise<TicketSnapshotView | null> {
     if (typeof window.api.trackerGetSnapshot !== 'function') return null
+    const epoch = spaceEpoch
     const view = await window.api
       .trackerGetSnapshot(tag)
       .catch(swallowTransient<TicketSnapshotView | null>(null, `tracker get snapshot (${tag})`))
-    setTicketSnapshot(tag, view)
+    if (epoch === spaceEpoch) setTicketSnapshot(tag, view)
     return view
   }
 
@@ -1124,6 +1092,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     const passive = opts?.passive ?? false
     const minTtlMs = opts?.minTtlMs ?? (passive ? DEFAULT_TRACKER_REFRESH_TTL_MS : 0)
 
+    const epoch = spaceEpoch
     refreshingTicketTags.value = { ...refreshingTicketTags.value, [tag]: true }
     const task = (async (): Promise<TrackerRefreshResult | null> => {
       try {
@@ -1137,13 +1106,14 @@ export const useKanbanStore = defineStore('kanban', () => {
                 )
               )
           : await window.api.trackerRefreshWorkstream(tag, { minTtlMs })
-        if (res) {
+        if (res && epoch === spaceEpoch) {
           setTicketSnapshot(tag, res.snapshot)
         }
         return res
       } finally {
-        inFlightTicketRefreshes.delete(tag)
-        if (tag in refreshingTicketTags.value) {
+        // After a space switch the tag's entries belong to the space now shown.
+        if (epoch === spaceEpoch) inFlightTicketRefreshes.delete(tag)
+        if (epoch === spaceEpoch && tag in refreshingTicketTags.value) {
           const next = { ...refreshingTicketTags.value }
           delete next[tag]
           refreshingTicketTags.value = next
@@ -1359,10 +1329,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     resetForProjectSwitch()
   })
   lifecycle.onSpaceShow((next) => {
-    // Only re-fetch when the panel is actively subscribed (init() ran). An
-    // un-instantiated board stays cold until something opens it, then loads B —
-    // matching cold-start laziness.
-    if (next && unsubscribe) {
+    // Only re-fetch when the panel is actively subscribed (init() ran) or a chat widget asked for
+    // the board, whose init() may still be loading. An un-instantiated board stays cold until
+    // something opens it, then loads B — matching cold-start laziness.
+    if (next && (unsubscribe || retained)) {
       loadRecentWorkstreams()
       void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
     }
@@ -1412,10 +1382,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     visibleCardsByColumn,
     visibleCards,
     visibleCardIds,
-    visibleGroupsByColumn,
     triageCards,
     liveCards,
-    triageByKind,
     cardByTaskId,
     hasCardSelection,
     selectedCount,
@@ -1433,6 +1401,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     setUpChecks,
     moveCard,
     moveCards,
+    nextOrderInColumn,
     createCard,
     updateCard,
     deleteCard,
