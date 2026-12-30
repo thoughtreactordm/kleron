@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest'
+import { describe, it, expect, beforeEach, type Mock } from 'vitest'
 import { useChatStore } from '../chat'
 import { setupHarness, openSpace, type ApiMock } from './_harness'
 import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
