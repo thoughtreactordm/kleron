@@ -15,7 +15,7 @@ import {
   type PermissionDecision,
   type PermissionDelivery
 } from '@shared/permissions'
-import { type ChatNotificationEvent, chatNotifyRequest } from '@renderer/utils/chatNotification'
+import { type ChatNotificationEvent, chatNotifyRequest } from '@shared/chatNotification'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { toPlain } from '@renderer/utils/plainCopy'
 import { useAppStore } from '@renderer/stores/app'
@@ -108,7 +108,11 @@ export function createPermissions(c: PermissionsContext) {
     permissionModes.set(convKey, mode)
     // Persist as the sticky default so the choice survives app restarts. A
     // squad job's unattended mode is its own, not the user's new default.
-    if (opts.sticky !== false) void settingsStore.set('chat.permissionMode', mode)
+    // Skip when the clamped mode already matches the stored setting (e.g.
+    // Auto clamped back to Default under remote/Lite bounds).
+    if (opts.sticky !== false && settingsStore.get('chat.permissionMode') !== mode) {
+      void settingsStore.set('chat.permissionMode', mode)
+    }
     syncPermissionMode(convKey)
     // Short-circuit: switching to Auto mid-turn should also clear any card
     // already on screen, not just future requests. Questions / plan exits still

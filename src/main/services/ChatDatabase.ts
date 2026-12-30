@@ -1070,13 +1070,35 @@ export function createMessage(
   const db = getChatDatabase(projectPath)
 
   let sortOrder = 0
+  // A row already there and kept, or replaced in place: either way it was counted once already.
+  let counted = input.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1
   const run = db.transaction(() => {
     // A finished reply takes the place of the rows saved while it was being written.
     const unfinished = stmt(
       db,
       'DELETE FROM messages WHERE id = ? AND unfinished = 1 RETURNING sortOrder'
     ).get(input.id) as { sortOrder: number } | undefined
-    sortOrder = unfinished?.sortOrder ?? claimSortOrder(db, conversationId, input.before)
+    // Main writes a streamed reply too, under the turn's own id, so whichever of
+    // the two lands second says here what to do with the other's row (R1-10).
+    const settled = input.onConflict
+      ? (stmt(db, 'SELECT sortOrder FROM messages WHERE id = ? AND conversationId = ?').get(
+          input.id,
+          conversationId
+        ) as { sortOrder: number } | undefined)
+      : undefined
+    if (!unfinished && settled) {
+      sortOrder = settled.sortOrder
+      counted = 0
+      // `ignore` leaves it alone; `replace` puts the richer version in its place,
+      // keeping the place it holds in the thread. Its parts go with the row.
+      if (input.onConflict === 'ignore') return
+      stmt(db, 'DELETE FROM messages WHERE id = ? AND conversationId = ?').run(
+        input.id,
+        conversationId
+      )
+    } else {
+      sortOrder = unfinished?.sortOrder ?? claimSortOrder(db, conversationId, input.before)
+    }
     insertMessageRow(db, conversationId, input, sortOrder, 0)
     insertParts(db, input.id, input.parts ?? [])
 
@@ -1095,7 +1117,7 @@ export function createMessage(
       id: conversationId,
       // A stop marker is bookkeeping, not a message: it neither counts nor previews, and one added
       // when an old chat is opened does not move the chat up the list.
-      counted: input.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
+      counted,
       marker: STOP_MARKER_LIKE
     })
   })

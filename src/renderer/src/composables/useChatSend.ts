@@ -171,6 +171,12 @@ const REWIND_ANSWER_TIMEOUT_MS = 20_000
 export interface SendMessageOptions {
   /** Retry action for a failed agent start. Omitted, the error has no action. */
   onRetry?: () => void
+  /**
+   * Keep an already-running desktop session as-is instead of restarting it when
+   * the caller's local composer state disagrees (used by Kleron Remote, which
+   * has no agent/model/FAFO picker of its own).
+   */
+  preserveLiveSession?: boolean
 }
 
 /**
@@ -265,7 +271,9 @@ export function useChatSend() {
         convId,
         opts.onRetry,
         undefined,
-        userMsg.id
+        userMsg.id,
+        undefined,
+        opts.preserveLiveSession
       )
       return
     }
@@ -349,7 +357,8 @@ export function useChatSend() {
     onRetry?: () => void,
     compact?: CompactCommand,
     userMsgId?: string,
-    retry?: RetriedTurn
+    retry?: RetriedTurn,
+    preserveLiveSession = false
   ): Promise<void> {
     const terminalId = `stream:${convId}`
     const elsewhere = otherAnswersNote(chatStore.getMessagesFor(convId), userMsgId)
@@ -367,7 +376,9 @@ export function useChatSend() {
     const fafoChanged = live?.fafo !== undefined && live.fafo !== fafo
     const agentChanged =
       !!live && (live.brand !== effectiveBrand || live.model !== (agent.model?.trim() || undefined))
-    if (agentChanged || fafoChanged) {
+    // A remote start that is carrying a live session on keeps it: the phone asked
+    // to join what the desk is running, not to replace it.
+    if (!preserveLiveSession && (agentChanged || fafoChanged)) {
       await endStreamSession(convId, agentChanged ? 'model-switch' : 'fafo-change')
       chatStore.clearPersistentStream(convId)
     }
@@ -375,12 +386,15 @@ export function useChatSend() {
     // Show the generating placeholder up front, so the UI reflects activity during the slow
     // worktree-create and spawn below. Empty-content placeholders are excluded by the
     // prior-history checks, so they never affect the turn.
+    const placeholderBrand = preserveLiveSession && live ? live.brand : agent.brand
+    const placeholderModel =
+      preserveLiveSession && live ? (live.model ?? agent.model ?? '') : (agent.model ?? '')
     const bubbleId = chatStore.startAgentMessage(
       terminalId,
       agent.label,
       agent.icon,
-      agent.model ?? '',
-      agent.brand
+      placeholderModel,
+      placeholderBrand
     )
     if (compact) chatStore.markCommandBubble(bubbleId)
     // Wake the brand's plan-usage poller: the HUD shows session/weekly windows

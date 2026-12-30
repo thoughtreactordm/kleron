@@ -14,7 +14,13 @@ import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { formatMemoryLimit } from '@shared/agentMemory'
 import { diagEvent } from '@renderer/diagnostics/install'
 import type { AgentBrand } from '@shared/adapters/types'
-import type { BackgroundTask, SessionEntryRef, StreamEvent } from '@shared/streamEvents'
+import {
+  backgroundReplyId,
+  replyIdForTurn,
+  type BackgroundTask,
+  type SessionEntryRef,
+  type StreamEvent
+} from '@shared/streamEvents'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { displayableModel, shortModelLabel } from '@renderer/composables/useSubagentStatus'
 import { perfSpan } from '../../utils/perfMarks'
@@ -561,7 +567,8 @@ export function createStreamIngest(c: StreamIngestContext) {
     const eventLabel = isBareBrandName(event.agentLabel) ? undefined : event.agentLabel
     const label = activity?.agentLabel ?? eventLabel ?? 'Agent'
     const msg: ChatMessage = markRaw({
-      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      // Main writes this row too, under the same derived id (R1-10).
+      id: backgroundReplyId(event),
       role: 'agent',
       content: text,
       timestamp: new Date().toISOString(),
@@ -576,7 +583,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     state.messages.push(msg)
     if (convKey === keyFor(_currentConvId.value)) notifyScroll()
     const persistChain = c
-      .persistMessage(convKey, msg)
+      .persistMessage(convKey, msg, 'replace')
       .then((saved) => {
         if (saved && msg.brand) c.advanceSyncWatermark(convKey, msg.brand, msg.id)
         return saved
@@ -741,6 +748,20 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
+   * Take the id the turn names, so this bubble and the row main writes at turn end are one row
+   * (R1-10). Every `turn:start` adopts, because the journal restarts its entry on each one, and a
+   * brand that opens a second turn without closing the first would otherwise write two rows.
+   */
+  function adoptReplyId(terminalId: string, replyId: string): void {
+    const found = findStreamingMessage(terminalId)
+    if (!found || found.msg.id === replyId) return
+    const { msg, state } = found
+    for (const ids of [commandBubbles, unasked]) if (ids.delete(msg.id)) ids.add(replyId)
+    if (state.awaitingPlaceholderId === msg.id) state.awaitingPlaceholderId = replyId
+    msg.id = replyId
+  }
+
+  /**
    * A turn's own `turn:start` reports the model that actually replied. Relabel the open bubble
    * only when that names a different model than its label shows (a fallback model), so a normal
    * turn never flips.
@@ -830,6 +851,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         if (event.type === 'turn:start') {
           setTurnRunning(terminalId, true)
           ensureResumeMessage(terminalId, { agentLabel: event.agentLabel, model: event.model })
+          adoptReplyId(terminalId, replyIdForTurn(event))
           relabelStreamingMessage(terminalId, event.model)
         }
         break
@@ -1496,7 +1518,10 @@ export function createStreamIngest(c: StreamIngestContext) {
         freezeCompletedMessage(state, extra)
         if (convKey !== DRAFT_KEY) {
           const realConvId = convKey
-          void c.persistMessage(realConvId, extra).catch(reportPersistFailure('agent message'))
+          // Main may have written this one too (R1-10).
+          void c
+            .persistMessage(realConvId, extra, 'replace')
+            .catch(reportPersistFailure('agent message'))
         }
       }
     }
@@ -1562,7 +1587,9 @@ export function createStreamIngest(c: StreamIngestContext) {
           // Every completion-time injection has now run, so freeze the bubble out of the reactive
           // graph before it persists and scrolls away.
           .then(() => freezeCompletedMessage(state, msg))
-          .then(() => c.persistMessage(realConvId, msg))
+          // Main wrote this row when the turn ended (R1-10); this is the desk's richer version of
+          // it, under the same id.
+          .then(() => c.persistMessage(realConvId, msg, 'replace'))
           .then((saved) => {
             if (saved) {
               if (shouldAdvanceWatermark) {

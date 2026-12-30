@@ -75,6 +75,7 @@ import {
 import { autoContinueWait, switchAutoContinue } from '@renderer/composables/useAutoContinue'
 import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
@@ -93,6 +94,7 @@ const settingsStore = useSettingsStore()
 const backgroundTasks = useBackgroundTasksStore()
 const { conversationId } = useChatConversation()
 const { continueTurn } = useChatSend()
+const { remote = false } = useChatEmbed()
 
 /** Only the newest row offers Continue; a chat that has moved on just keeps the reason. */
 const isLatest = computed(() => chatStore.cutOffFor(conversationId.value)?.id === props.messageId)
@@ -168,6 +170,7 @@ const autoContinue = computed<boolean>({
 /** Only under an ending that Kleron can continue: the other rows would promise too much. */
 const offersAutoContinue = computed(
   () =>
+    !remote &&
     canContinue.value &&
     (props.reason === 'error-reap' || props.reason === 'worktree-lost') &&
     (autoContinue.value ||

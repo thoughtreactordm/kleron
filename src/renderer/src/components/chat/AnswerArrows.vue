@@ -45,6 +45,7 @@ import { computed, onMounted, useTemplateRef } from 'vue'
 import type { AnswerVersions } from '@shared/chatDb'
 import { answerSwitchBlocked, switchAnswer } from '@renderer/composables/useAnswerVersions'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 
 const props = defineProps<{
@@ -54,11 +55,13 @@ const props = defineProps<{
 
 const { conversationId } = useChatConversation()
 
-const blocked = computed(() =>
-  props.settled
-    ? 'The chat went on from this answer, so it stays.'
-    : answerSwitchBlocked(conversationId.value)
-)
+const { remote = false } = useChatEmbed()
+
+const blocked = computed(() => {
+  if (props.settled) return 'The chat went on from this answer, so it stays.'
+  if (remote) return 'Switch between answers at your desk.'
+  return answerSwitchBlocked(conversationId.value)
+})
 
 function go(by: 1 | -1): void {
   pressed = by

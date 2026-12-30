@@ -1,9 +1,11 @@
 ---
 title: 'Spec: Familiar (an always-on agent on your own machine)'
 created: '2026-10-24T15:33:41.304Z'
-updated: '2026-10-30T17:30:00.000Z'
+updated: '2026-12-29T02:26:24.945Z'
 ---
 # Spec: Familiar (an always-on agent on your own machine)
+
+**Historical scope.** The October D2 amendment and dropped P5 record the original in-app design. [[spec-familiar-squad]] R15 and [[charter-kleron-cloud]] §§2–3 reopen headless execution in the shared runtime. The owner can opt into background work independently of Remote and Sync. Use those documents for future lifecycle decisions.
 
 Workstream: **WS31 Familiar**. Supersedes [[spec-krew]]. Target version: **0.27.0**, on the integration branch `0-27-0/integration`.
 

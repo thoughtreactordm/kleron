@@ -19,6 +19,13 @@ const CHECKS = [
     args: ['--noEmit', '-p', 'tsconfig.web.json', '--composite', 'false']
   },
   {
+    // The remote client (spec-kleron-remote D12): its own tsconfig, because it
+    // builds for an Android WebView rather than the Electron renderer.
+    name: 'typecheck:remote',
+    script: vueTsc,
+    args: ['--noEmit', '-p', 'tsconfig.remote.json', '--composite', 'false']
+  },
+  {
     name: 'typecheck:packages (vite-plugin-source-map)',
     script: tsc,
     args: ['--noEmit', '-p', 'packages/vite-plugin-source-map/tsconfig.json']

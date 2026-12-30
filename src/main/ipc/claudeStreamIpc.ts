@@ -12,11 +12,30 @@ import {
 import { stopDelegatesFor } from '../services/sessionStop'
 import { handleIpc } from './typedIpc'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
+import { createChatEventNotifier } from '../services/chatEventNotifier'
+import { chatDbRouter } from '../services/chatDbRouting'
+import { getConversation } from '../services/ChatDatabase'
+import { noWindowOpen, notify } from '../services/notifications'
 
 // The `claudeStream:*` channels are retained as stable aliases — they now
 // delegate to the brand-agnostic AgentSessionService facade (which routes
 // Claude → stream session, Codex → exec-resume) so the renderer is untouched.
 export function registerClaudeStreamHandlers(): void {
+  // Wired here rather than inside the service: it needs `notify()` and the
+  // window count, which would put `electron` in that module's graph (R1-3).
+  agentSessionService.setChatEventNotifier(
+    createChatEventNotifier({
+      router: chatDbRouter,
+      // A hidden window still has a live renderer, which raises the event
+      // itself; only with no window at all is main the last process that can.
+      hasRenderer: () => !noWindowOpen(),
+      agentOf: (conversationId) => agentSessionService.getAgent(conversationId),
+      readConversation: getConversation,
+      notify: (req) => {
+        notify(req)
+      }
+    })
+  )
   agentSessionService.ensureTapped()
 
   handleIpc('claudeStream:start', (_event, opts: AgentSessionStartOpts) => {

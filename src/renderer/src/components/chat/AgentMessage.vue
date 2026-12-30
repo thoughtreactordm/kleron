@@ -305,7 +305,7 @@ const props = defineProps<{
   onMarkdownClick: (event: MouseEvent) => void
 }>()
 
-const { hideFamiliarAvatars = false } = useChatEmbed()
+const { hideFamiliarAvatars = false, remote = false } = useChatEmbed()
 const showFamiliarGutter = computed(() => Boolean(props.familiar && !hideFamiliarAvatars))
 const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
 const standardAgentIcon = computed(
@@ -505,7 +505,7 @@ function onMenuOpen(open: boolean): void {
 }
 
 const isLastAssistantMessage = computed(() => {
-  if (props.msg.role !== 'agent') return false
+  if (remote || props.msg.role !== 'agent') return false
   return chatStore.retryTargetIdFor(conversationId.value) === props.msg.id
 })
 

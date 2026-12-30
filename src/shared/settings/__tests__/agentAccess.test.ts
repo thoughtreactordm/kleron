@@ -64,7 +64,11 @@ const NEVER_WRITABLE_KEYS = [
   'chat.maxConversations',
   'agents.delegator.router.sessionBudgetUsd',
   'agents.delegator.router.dailyBudgetUsd',
-  'familiar.squad.allowanceUsdPerWeek'
+  'familiar.squad.allowanceUsdPerWeek',
+  // Kleron Remote: the gateway lets a paired device start agent turns here, and
+  // the pin is the identity check that keeps a revoked login out (D4).
+  'remote.enabled',
+  'remote.pinTailnetUser'
 ] as const
 
 const SECRET_KEY_PATTERNS = [/apiKey/i, /\.token$/i, /password/i, /credential/i, /secret/i]

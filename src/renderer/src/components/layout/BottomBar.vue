@@ -83,6 +83,8 @@
         </div>
       </template>
     </UPopover>
+    <!-- Devices watching this desk right now (R1-1). -->
+    <BottomBarRemoteDevices />
     <WidgetHost />
   </footer>
 </template>
@@ -95,6 +97,7 @@ import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import WidgetHost from './WidgetHost.vue'
 import BottomBarPlanUsage from './BottomBarPlanUsage.vue'
+import BottomBarRemoteDevices from './BottomBarRemoteDevices.vue'
 import CheckRunChip from '@renderer/components/shared/CheckRunChip.vue'
 import { useChecksStore } from '@renderer/stores/checks'
 

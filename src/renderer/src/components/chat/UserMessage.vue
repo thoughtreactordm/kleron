@@ -183,6 +183,7 @@ import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatRewind } from '@renderer/composables/useChatRewind'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import type { AnswerVersions } from '@shared/chatDb'
@@ -208,7 +209,9 @@ const props = defineProps<{
 const entranceClass = useMountEntrance()
 const { conversationId } = useChatConversation()
 const { offered, rewindTo } = useChatRewind()
-const canRewind = offered(conversationId)
+const { remote = false } = useChatEmbed()
+const rewindOffered = offered(conversationId)
+const canRewind = computed(() => !remote && rewindOffered.value)
 
 const context = computed(() => {
   const auto = props.msg.parts?.find((p) => p.type === 'auto-continue')

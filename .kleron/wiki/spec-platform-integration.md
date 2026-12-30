@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Platform Integration (embed Kleron in Linux, macOS and Windows)'
 created: '2026-10-31T04:41:36.585Z'
-updated: '2026-10-31T04:41:36.585Z'
+updated: '2026-12-29T02:27:52.598Z'
 ---
 # Spec: Platform Integration (embed Kleron in Linux, macOS and Windows)
 
@@ -50,7 +50,7 @@ Planned specs this one touches:
 | P3 | **Links navigate, they never act.** A link can open a card, doc, chat, artifact, run, request or approval, or a file in the editor. `open?path=` (a folder) asks before adding or switching a workspace. Nothing that sends, approves, writes or runs is reachable from a link. | Any web page or app can fire a `kleron://` URL. Opening is harmless; acting is not. |
 | P4 | **Only packaged builds claim the scheme.** `app.isPackaged` gates `setAsDefaultProtocolClient` and the AppImage URL-handler `.desktop` file. | Dev builds run alongside the packaged app and must not steal its links. |
 | P5 | **Links reach the renderer through the external-intent bridge.** The one from [[spec-kleron-capture]] C4. Whichever of Capture, Remote or this spec lands first builds it. | One renderer path for "something outside asked Kleron to show X". |
-| P6 | **One installed command.** A `kleron` shim, installed by one "Install `kleron` command" action shared with CAP-7. `kleron <path>` opens a folder, and `kleron <url>` opens a link. Whether `kleron-send` becomes `kleron send` is open question 1. | Two PATH installers would be bloat. |
+| P6 | **One bundled CLI.** Locate the executable directly from Desktop. Offer optional PATH registration shared with CAP-7. Keep `kleron <path>` and `kleron <url>` for opening folders and links alongside commands that can run without a window. Resolve the capture subcommand under open question 1. | Hosting must work without shell setup. Reuse one installer. |
 | P7 | **Notification buttons: Open and Deny. Approve stays in Kleron.** On Windows, buttons fire a `kleron://approval/<id>?action=deny&n=<nonce>` protocol activation, and the nonce is single-use and minted by `notifier.ts`. That is the one exception to P3. | Matches P9 of [[spec-familiar-p3]] ("approving still happens in Kleron"). Approving needs the grant details on screen; denying doesn't. |
 | P8 | **Host state is a signal, not a policy.** One main-side `HostState` (battery, lock, idle, online, thermal) grows out of the `onBattery`/`resume`/`unlock-screen` injection already in `familiarHostMain.ts`. Consumers (routing profiles, notifier) decide what to do. | No second set of `powerMonitor` listeners. |
 | P9 | **Native surface per OS, no fake parity.** When an OS lacks a feature, Kleron degrades to today's behaviour (click to open, tooltip count). No custom in-app imitation of a missing OS feature. | Keeps the code small and honest. |
@@ -64,12 +64,13 @@ Planned specs this one touches:
 - **Delivery.** macOS: `app.on('open-url')`, registered before `ready`. Windows and Linux: the URL arrives in `second-instance` `argv`, or in `process.argv` on a cold start. One `handleExternalArgs(argv, cwd)` function covers all three and also handles `kleron <path>`.
 - **Parse, then route.** `parseKleronLink` (shared) runs in main, and unknown or malformed links are dropped with a diagnostics log line. Valid links show the window and go through the intent bridge (P5). The renderer opens the target with the same handlers chips use. An `open` link shows a confirm toast with **Open as workspace** and **Add to this workspace**.
 
-### 4.2 `kleron` command
+### 4.2 `kleron` command and startup
 
-- macOS: a shell script at `/usr/local/bin/kleron` (or `~/.local/bin`) that runs `open -b com.kleron.app --args …`, installed from Settings or the palette, VS Code style.
-- Linux: deb already gets `/usr/bin/kleron`. AppImage and snap get the same install action, writing a script to `~/.local/bin`.
-- Windows: the NSIS installer adds a `bin\kleron.cmd` to the user PATH.
-- The script passes `cwd`, so `kleron .` works. `second-instance` already receives `workingDirectory`.
+Follow [[charter-kleron-cloud]] §2. Desktop and the standalone distribution share one CLI. The installed app must work without a separate CLI installation. Keep `kleron .` relative to the caller’s working directory and preserve the link handling in §4.1. A local status query should attach to existing work without opening another window or starting a second scheduler.
+
+Offer optional command registration from Settings or the palette. Reuse packaged commands where available, check for name conflicts and preserve the user’s existing PATH choices. Test macOS, Linux package formats and Windows NSIS separately.
+
+Keep launch at login, close to tray, keeping the machine awake and running after Desktop quit independent. Starting the runtime in the background must not enable network access. When background work is off, preserve the current quit behaviour. Reopening Desktop should attach to an existing runtime when one is present.
 
 ### 4.3 Copy link
 
@@ -193,7 +194,7 @@ Palette: **Install `kleron` command**, **Copy link to current chat / card / doc*
 | PLT-1 | **Probe.** Per OS and package type (AppImage, deb, snap, dmg, NSIS): scheme registration and delivery on cold and warm start; `setProgressBar` and `setBadgeCount` on GNOME, KDE and Hyprland with `desktopName`; Electron 39 notification `actions` and `toastXml` buttons; snap strict confinement spawning `claude` and a PTY; `promptTouchID` on an unsigned build. Write findings into this spec. | none |
 | PLT-2 | **Shared link grammar.** Move parse/format into `src/shared/objectRef.ts` with tests, add `chat`, `approval`, `open`, and keep chips behaving exactly as WS31-68 built them. | none |
 | PLT-3 | **Link handler.** `protocols` config, `isPackaged` registration, the AppImage URL `.desktop` writer (shared with `loginItem.ts`), `open-url` + `handleExternalArgs`, the intent bridge (build it, or adopt C4's), the folder confirm toast. Unblocks the WS31-80 click target. | PLT-1, PLT-2 |
-| PLT-4 | **`kleron` command.** Shim per OS, the shared install action (CAP-7), NSIS PATH entry, palette entry. | PLT-3 |
+| PLT-4 | **`kleron` command.** Locate the bundled CLI and offer optional PATH registration with CAP-7. Verify folder and link handling. | PLT-3 |
 | PLT-5 | **Copy link.** Card popover, chat header, doc header, artifact menu, palette. | PLT-2 |
 | PLT-6 | **Progress and attention.** §4.4, the two settings keys with tiers, the Linux badge path if PLT-1 allows. | PLT-1 |
 | PLT-7 | **Notification actions.** §4.5 per OS, nonce minting and validation, the `ungated` key. | PLT-3 |
@@ -217,7 +218,7 @@ Order: PLT-1 and PLT-2 first, then PLT-3, then PLT-4..8 in any order. PLT-9..11 
 
 ## 10. Out of scope
 
-- **Familiar as an OS service** (systemd user unit, launchd agent). The headless host was dropped 2026-10-30. Familiar stays in-app with tray, close-to-tray, login start and keep-awake.
+- A separate Familiar service remains out of scope. The shared runtime design owns headless execution, shutdown and recovery (§4.2).
 - Global hotkey and selection capture: [[spec-kleron-capture]] CAP-8.
 - Agent sandboxes and execution targets, including WSL: [[spec-agent-sandboxing]].
 - Auto-update, release CI, Windows signing, winget: WS16.

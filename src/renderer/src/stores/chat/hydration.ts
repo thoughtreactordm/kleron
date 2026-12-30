@@ -138,8 +138,17 @@ export function createHydration(c: HydrationContext) {
     ).then(() => undefined)
   )
 
-  function persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
-    return trackPersist(msg.id, writeMessage(conversationId, msg))
+  /**
+   * `'replace'` is for a streamed reply, which main writes too under the turn's own id (R1-10):
+   * this is the desk's richer version of that row. Left unset everywhere else, where a collision
+   * still throws and is reported.
+   */
+  function persistMessage(
+    conversationId: string,
+    msg: ChatMessage,
+    onConflict?: CreateMessageInput['onConflict']
+  ): Promise<boolean> {
+    return trackPersist(msg.id, writeMessage(conversationId, msg, onConflict))
   }
 
   /**
@@ -249,12 +258,17 @@ export function createHydration(c: HydrationContext) {
     )
   }
 
-  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
+  async function writeMessage(
+    conversationId: string,
+    msg: ChatMessage,
+    onConflict?: CreateMessageInput['onConflict']
+  ): Promise<boolean> {
     if (isExecutorSessionId(conversationId)) return true
     const rawMsg = toRaw(msg)
     const input: CreateMessageInput = {
       ...rowInput(conversationId, msg),
-      parts: rawMsg.parts?.map((p) => ({ ...toRaw(p) }))
+      parts: rawMsg.parts?.map((p) => ({ ...toRaw(p) })),
+      ...(onConflict && { onConflict })
     }
     const res = await runConvWrite(conversationId, 'Saving message', () =>
       window.api.chatAddMessage(conversationId, input)

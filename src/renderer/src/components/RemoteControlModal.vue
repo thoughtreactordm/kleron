@@ -53,11 +53,10 @@
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, watch } from 'vue'
-import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
-import { drawQrCode } from '@renderer/utils/qrCode'
+import { drawQrCode, qrInk } from '@renderer/utils/qrCode'
 
 const props = defineProps<{
   open: boolean
@@ -78,10 +77,8 @@ watch(
     // Wait 50 ms for the canvas to be mounted.
     await new Promise((r) => setTimeout(r, 50))
     if (qrCanvas.value) {
-      // raw-colour-ok: pure black/white ink on a clear ground keeps the QR scannable.
-      const ink = isLightColorMode() ? '#000000' : '#ffffff'
       try {
-        drawQrCode(qrCanvas.value, urlValue, { size: 240, ink })
+        drawQrCode(qrCanvas.value, urlValue, { size: 240, ink: qrInk() })
       } catch (error) {
         notifyError({
           title: "Couldn't draw the QR code",

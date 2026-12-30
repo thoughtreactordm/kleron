@@ -109,13 +109,16 @@ describe('output with no open reply', () => {
   it('leaves a retired reply out', async () => {
     const first = chat.startAgentMessage(TERM, 'Claude')
     chat.ensureConvState(CONV).awaitingPlaceholderId = null
-    const second = chat.startAgentMessage(TERM, 'Claude')
+    chat.startAgentMessage(TERM, 'Claude')
     emit('turn:start', TERM)
     emit('agent:reasoning', TERM, { content: 'answer' })
     await flushFrame()
 
-    expect(open()).toEqual([second])
-    expect(chat.getMessagesFor(CONV).map((m) => m.id)).not.toContain(first)
+    // The turn names the reply it answers in (R1-10), so only the count and the output tell.
+    expect(open()).toHaveLength(1)
+    expect(chat.getMessagesFor(CONV)).toHaveLength(1)
+    expect(chat.getMessagesFor(CONV)[0].id).not.toBe(first)
+    expect(chat.getMessagesFor(CONV)[0].parts).toHaveLength(1)
   })
 
   it('opens nothing for an executor session or the draft', async () => {

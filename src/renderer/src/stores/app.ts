@@ -7,6 +7,8 @@ import {
   describeRestoreFailures,
   localPath,
   type ClaimHolder,
+  type LiveSpace,
+  type SpaceEntry,
   type SpaceId,
   type SpaceKind
 } from '@shared/spaces'
@@ -55,6 +57,24 @@ export const useAppStore = defineStore('app', () => {
       path: next.path,
       name: project.name === prev.name ? next.name : project.name
     }
+  })
+
+  /** The live set as main last announced it. Read after an await, never before. */
+  let latestLive: LiveSpace[] = []
+
+  // A space main made live that this window has no tile for: today a remote
+  // device's `space:open` (spec-kleron-remote R1-7). Subscribed here rather
+  // than in the bootstrap because the handler is this store's own state, and
+  // the subscription lives as long as the window does. Optional call because a
+  // store test's `window.api` stub need not carry every channel.
+  window.api.onSpaceLiveChanged?.((spaces) => {
+    void adoptNewLiveSpaces(spaces).catch((error: unknown) => {
+      notifyError({
+        title: "Couldn't add a space that was opened remotely",
+        description: 'It is open, but this window has no tile for it. Reload to pick it up.',
+        error
+      })
+    })
   })
 
   /** A live space's project (its PM root), shown or not. */
@@ -187,6 +207,9 @@ export const useAppStore = defineStore('app', () => {
       throw new Error('The space closed while it was opening.')
     }
     await recordShown(open, result.project)
+    // The space is shown, so it is no longer waiting for its first show. Leaving
+    // it in `unopened` would have the next `showSpace` emit a second open for it.
+    unopened.delete(id)
     if (result.project) await useProjectLifecycle().emitOpen(result.project, id)
   }
 
@@ -203,6 +226,54 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
+   * The live spaces this window has no tile for yet. One with no registry entry, no local path or
+   * no PM root is skipped: there is nothing to open it from.
+   */
+  function unknownLiveSpaces(
+    live: LiveSpace[],
+    entries: SpaceEntry[]
+  ): { id: SpaceId; open: OpenSpace; project: Project; visible: boolean }[] {
+    const out: { id: SpaceId; open: OpenSpace; project: Project; visible: boolean }[] = []
+    for (const space of live) {
+      const entry = entries.find((e) => e.id === space.id)
+      const at = entry ? localPath(entry) : null
+      if (!entry || !at || !space.pmRoot || openSpaces.has(space.id)) continue
+      out.push({
+        id: space.id,
+        open: { kind: space.kind, path: at },
+        project: { path: space.pmRoot, name: entry.name },
+        visible: space.visible
+      })
+    }
+    return out
+  }
+
+  /**
+   * Take a space main made live while this window was running — today a remote
+   * device's `space:open` (spec-kleron-remote R1-7).
+   *
+   * Always hidden, whatever the live set says about visibility: what this
+   * window shows is this window's business, and a phone opening a space must
+   * not move the grid in front of whoever is at the desk. It becomes a live
+   * tile in the strip, which is how the person finds it.
+   */
+  async function adoptNewLiveSpaces(live: LiveSpace[]): Promise<void> {
+    latestLive = live
+    // Main rebroadcasts the whole live set on every show, hide, suspend and
+    // close, so "nothing new here" is the common case by far — and it must not
+    // cost a registry read.
+    if (live.every((space) => openSpaces.has(space.id))) return
+    const entries = await window.api.spacesList()
+    // `latestLive` rather than the snapshot this call arrived with: a space
+    // closed or suspended while the registry read was in flight is gone from
+    // the newer set, and adopting it from the stale one would leave a tile for
+    // a space main no longer has.
+    for (const space of unknownLiveSpaces(latestLive, entries)) {
+      adoptHidden(space.id, space.open, space.project)
+    }
+  }
+
+  /**
    * Takes over the spaces main has live at boot. The visible space opens as the shown one, so only
    * its grid mounts; the others become live tiles whose stores open on first show. Spaces main
    * couldn't bring back get one notice.
@@ -212,17 +283,12 @@ export const useAppStore = defineStore('app', () => {
     // Same experience-mode gate as openProject.
     if (live.length > 0 && useOnboardingStore().requireMode()) {
       let visible: { id: SpaceId; open: OpenSpace; project: Project } | null = null
-      for (const space of live) {
-        const entry = entries.find((e) => e.id === space.id)
-        const at = entry ? localPath(entry) : null
-        if (!entry || !at || !space.pmRoot || openSpaces.has(space.id)) continue
-        const open: OpenSpace = { kind: space.kind, path: at }
-        const project: Project = { path: space.pmRoot, name: entry.name }
+      for (const space of unknownLiveSpaces(live, entries)) {
         if (space.visible) {
-          visible = { id: space.id, open, project }
+          visible = space
           continue
         }
-        adoptHidden(space.id, open, project)
+        adoptHidden(space.id, space.open, space.project)
       }
       if (visible) {
         const shown = visible
@@ -364,6 +430,7 @@ export const useAppStore = defineStore('app', () => {
     projectFor,
     showSpace,
     restoreLiveSpaces,
+    adoptNewLiveSpaces,
     adoptHidden,
     closeSpace,
     suspendSpace,

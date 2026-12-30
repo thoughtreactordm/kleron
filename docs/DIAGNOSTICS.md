@@ -161,6 +161,8 @@ A prefixed `console.*` line is enough for local context that only matters next t
 - bug report diagnosis: `[bugReport:diagnosis]` prefixed console lines (workspace preparation and Draft PR creation metadata; carry `issueNumber`, `branch`, `workspacePath`, and `prUrl` in `data`)
 - widgets: `[widgets]`, `[widgets:call]`, and `[widget-backend]` prefixed console lines (carry `widgetId` in `data`; covers discovery, trust revocation, dev links, one-click installer, delegate quotas/cancellation, and companion RPC/MCP process lifecycle; crash-loop, transport, and restart-backoff warnings are budgeted via `createRepeatCollapser` / `createReportBudget`)
 - chat compaction: `compaction` (main, and renderer for `detected`; IDs, brand, trigger, token counts and stage in `data`)
+- chat persistence: `chat:reply-write-failed` (main, writing a streamed turn's reply row from the turn journal failed; `conversationId`, `messageId`, `error` in `data`)
+- chat notifications: `chat:notify-failed` (main, raising a chat's own notification with no renderer up failed; `conversationId`, `event`, `error` in `data`)
 - chat output: `chat:parts-dropped` (renderer, at `warn`, once per turn; output that arrived after its turn ended or was stopped, with `conversationId`, `terminalId` and the part `types` in `data`)
 - chat handoff: `handoff` (main and renderer; `conversationId`, `fromBrand`, `toBrand`, `mode`, `turnsIncluded`, `estimatedTokens`, and `checkpointUsed` in `data`)
 - worktrees: `worktrees` (renderer, at `warn`, when a chat's worktree record is dropped because git no longer lists it and its folder is gone), `worktrees:persist-failed` (renderer, when persisting slimmed worktree records to the per-folder store key fails)
