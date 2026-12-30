@@ -175,10 +175,12 @@ import { useChatStore } from '@renderer/stores/chat'
 const props = withDefaults(
   defineProps<{
     excludeConversationId?: string | null
+    excludeConversationIds?: string[]
     excludeJobIds?: string[]
   }>(),
   {
     excludeConversationId: null,
+    excludeConversationIds: () => [],
     excludeJobIds: () => []
   }
 )
@@ -194,20 +196,24 @@ const skippedKeys = ref<string[]>([])
 const pinnedKey = ref<string | null>(null)
 
 const excludedJobSet = computed(() => new Set(props.excludeJobIds ?? []))
+const excludedConvSet = computed(() => {
+  const set = new Set(props.excludeConversationIds ?? [])
+  if (props.excludeConversationId) set.add(props.excludeConversationId)
+  return set
+})
 
 const externalItems = computed<NeedsYouItem[]>(() =>
   needsYou.value.filter((item) => {
     if (
-      props.excludeConversationId &&
       item.target.kind === 'conversation' &&
-      item.target.conversationId === props.excludeConversationId
+      excludedConvSet.value.has(item.target.conversationId)
     ) {
       return false
     }
     if (item.target.kind === 'squad') {
       const job = item.target.ask.job
       if (job?.id && excludedJobSet.value.has(job.id)) return false
-      if (props.excludeConversationId && job?.chatId === props.excludeConversationId) return false
+      if (job?.chatId && excludedConvSet.value.has(job.chatId)) return false
     }
     return true
   })
