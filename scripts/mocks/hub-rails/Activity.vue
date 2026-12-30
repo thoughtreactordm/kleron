@@ -6,21 +6,13 @@
   >
     <UButton
       aria-label="Activity"
-      :title="waiting ? 'Codex has a question' : 'Activity'"
-      color="neutral"
-      variant="ghost"
-      class="relative"
-      size="lg"
-    >
-      <UIcon
-        name="i-tabler-bell"
-        class="size-5"
-      />
-      <span
-        v-if="waiting"
-        class="absolute end-1.5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-default"
-      />
-    </UButton>
+      :label="waiting ? 'Codex needs you' : 'Activity'"
+      :icon="waiting ? 'i-tabler-alert-circle' : 'i-tabler-activity'"
+      :color="waiting ? 'warning' : 'neutral'"
+      variant="subtle"
+      size="sm"
+      trailing-icon="i-tabler-chevron-down"
+    />
     <template #content>
       <div class="max-h-[min(70vh,29rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto p-2">
         <div
@@ -133,7 +125,7 @@ function decide(choice: string): void {
   answer.value = choice
   confirmed.value = true
 }
-const answer = ref('')
+const answer = defineModel<string>('answer', { required: true })
 const selected = ref<Work | null>(null)
 const waiting = computed(() => (answer.value ? null : jobs.find((t) => t.question)))
 const groups = computed(() => [
