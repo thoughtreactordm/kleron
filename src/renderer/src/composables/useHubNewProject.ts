@@ -144,10 +144,22 @@ const BLUEPRINT_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
 }
 
 const LEADING_FILLER =
-  /^(?:please\s+)?(?:help\s+me\s+)?(?:i(?:'d|\s+would|\s+want)?\s+(?:like\s+)?to\s+)?(?:start|build|create|make|scaffold|spin\s+up|new)\s+(?:a|an|my|the|new)?\s*/i
+  /^(?:please\s+)?(?:help\s+me\s+)?(?:i(?:'d|\s+would|\s+want|'m|\s+am)?\s+(?:like\s+)?(?:to\s+)?)?(?:start|build|building|create|creating|make|making|scaffold|spin\s+up|new)\s+(?:a|an|my|the|new)?\s*/i
+
+const PATH_ONLY_PREAMBLE =
+  /^(?:please\s+)?(?:put|place|save|create|move|store|make|init|open|use)(?:\s+it|\s+this|\s+the\s+project)?(?:\s+please)?$/i
 
 const TRAILING_PATH_CLAUSE =
   /\s+(?:in|at|into|under|to)\s+(?:the\s+)?(?:folder|directory|dir|path)?\s*["'`]?(?:~\/|\/|[A-Za-z]:[\\/])[^\s"'`]+["'`]?.*$/i
+
+const DEFAULT_STARTER_SLUGS: Readonly<Record<string, string>> = {
+  web: 'my-web-app',
+  embedded: 'my-firmware',
+  game: 'my-game',
+  cli: 'my-cli-tool',
+  writing: 'my-notes',
+  blank: 'new-project'
+}
 
 const STOP_WORDS = new Set([
   'a',
@@ -164,11 +176,25 @@ const STOP_WORDS = new Set([
   'of',
   'in',
   'on',
+  'at',
   'my',
   'new',
   'project',
   'space'
 ])
+
+const STACK_DETECTORS: Readonly<Record<string, RegExp>> = {
+  web: /\b(?:vue|nuxt|react|next\.?js|nextjs|svelte|sveltekit|astro|solid|angular|vite|vanilla|tailwind|remix|qwik|html|typescript)\b/i,
+  embedded:
+    /\b(?:platformio|esp-idf|espidf|arduino|pico\s*sdk|embassy|zephyr|stm32cube|micropython|circuitpython|freertos|cmake)\b/i,
+  game: /\b(?:godot|bevy|unity|unreal|three\.?js|threejs|phaser|love2d|pygame|raylib|pixi|canvas|webgl|webgpu)\b/i,
+  cli: /(?:\b(?:rust|cargo|golang|go|python|uv|poetry|node|typescript|bun|deno|zig|bash|shell)\b|\bc\+\+)/i,
+  writing:
+    /\b(?:book|novel|spec|specs|docs|documentation|essay|blog|article|research|handbook|journal|vault|wiki|manuscript)\b/i
+}
+
+const HARDWARE_BOARD_REGEX =
+  /\b(?:esp32(?:-[a-z0-9]+)?|rp2040|rp2350|pico|stm32[a-z0-9]*|arduino|teensy|nrf52)\b/i
 
 function toTitleCase(raw: string): string {
   return raw
@@ -179,6 +205,23 @@ function toTitleCase(raw: string): string {
       return word.charAt(0).toUpperCase() + word.slice(1)
     })
     .join(' ')
+}
+
+/** Neutral starter slug used before the user describes their project (never the raw Blueprint title). */
+export function defaultStarterSlugForBlueprint(blueprintId?: string): string {
+  if (!blueprintId) return 'new-project'
+  return DEFAULT_STARTER_SLUGS[blueprintId] ?? 'new-project'
+}
+
+/** Extract a human-readable fallback project name from the last segment of a custom folder path. */
+export function inferProjectNameFromPath(folderPath: string): string | null {
+  const cleaned = folderPath.trim().replace(/[\\/]+$/, '')
+  if (!cleaned) return null
+  const segments = cleaned.split(/[\\/]/).filter(Boolean)
+  const last = segments[segments.length - 1]
+  if (!last || last === '~' || /^[A-Za-z]:$/.test(last)) return null
+  const words = last.replace(/[-_]+/g, ' ').trim()
+  return words ? toTitleCase(words) : null
 }
 
 /**
@@ -220,14 +263,18 @@ export function inferProjectNameFromDescription(description: string): string {
     if (clean) return toTitleCase(clean)
   }
 
-  const cleaned = trimmed
-    .replace(TRAILING_PATH_CLAUSE, '')
+  const withoutPath = trimmed.replace(TRAILING_PATH_CLAUSE, '').trim()
+  if (!withoutPath || PATH_ONLY_PREAMBLE.test(withoutPath)) {
+    return 'New Project'
+  }
+
+  const cleaned = withoutPath
     .replace(LEADING_FILLER, '')
     .replace(/["'`]/g, '')
     .split(/[.!?\n]/)[0]
     ?.trim()
 
-  if (!cleaned) return 'New Project'
+  if (!cleaned || PATH_ONLY_PREAMBLE.test(cleaned)) return 'New Project'
 
   const words = cleaned
     .replace(/[^A-Za-z0-9\s-]/g, ' ')
@@ -239,7 +286,7 @@ export function inferProjectNameFromDescription(description: string): string {
     if (meaningful.length === 0 && STOP_WORDS.has(word.toLowerCase())) continue
     if (meaningful.length >= 2 && STOP_WORDS.has(word.toLowerCase())) break
     meaningful.push(word)
-    if (meaningful.length >= 3) break
+    if (meaningful.length >= 4) break
   }
 
   if (meaningful.length === 0) return 'New Project'
@@ -249,6 +296,70 @@ export function inferProjectNameFromDescription(description: string): string {
 /** Default display path shown on the launch card before creation (`~/Projects/<slug>`). */
 export function inferDefaultDisplayPath(name: string): string {
   return `~/Projects/${slugifyProjectName(name)}`
+}
+
+export interface FollowUpReplyInput {
+  blueprint: BlueprintDefinition | null
+  slug: string
+  displayPath: string
+  parsedPath: string | null
+  blueprintChanged: boolean
+  allNotesText: string
+  askClarifier: boolean
+}
+
+/** Return 1 brief, domain-relevant clarifying question when no stack/toolchain has been named yet. */
+export function buildStackClarifier(
+  blueprint: BlueprintDefinition | null,
+  allNotesText: string
+): string | null {
+  if (!blueprint) return null
+  const detector = STACK_DETECTORS[blueprint.id]
+  if (detector && detector.test(allNotesText)) return null
+
+  switch (blueprint.id) {
+    case 'embedded':
+      return HARDWARE_BOARD_REGEX.test(allNotesText)
+        ? 'Which toolchain do you prefer for it — PlatformIO, ESP-IDF, Arduino, or Embassy Rust?'
+        : 'Which board and toolchain are you targeting (e.g. ESP32-S3 with PlatformIO or RP2040 with Pico SDK)?'
+    case 'web':
+      return 'Do you have a preferred frontend stack (e.g. Vue, React, Svelte, or plain Vite)?'
+    case 'game':
+      return 'Which engine or runtime are you targeting (e.g. Godot, Bevy, Three.js, or Phaser)?'
+    case 'cli':
+      return 'Which language do you want to build it in (e.g. Rust, Go, Python, or TypeScript)?'
+    case 'writing':
+      return 'Is this a long-form draft, a set of technical specs, or a research vault?'
+    default:
+      return null
+  }
+}
+
+/** Compose a concise, human-voice assistant reply for a follow-up turn (never dumps setupPlaybook). */
+export function composeFollowUpReply(input: FollowUpReplyInput): {
+  text: string
+  askedClarifier: boolean
+} {
+  const { blueprint, slug, displayPath, parsedPath, blueprintChanged, allNotesText, askClarifier } =
+    input
+
+  let lead: string
+  if (parsedPath && blueprintChanged && blueprint) {
+    lead = `Switched to the ${blueprint.name} blueprint and set the folder to ${parsedPath}.`
+  } else if (parsedPath) {
+    lead = `Updated the folder to ${parsedPath} — ready whenever you want to open ${slug}.`
+  } else if (blueprintChanged && blueprint) {
+    lead = `Matched the ${blueprint.name} blueprint (${blueprint.recommendedPreset} layout) and set the folder to ${displayPath}.`
+  } else {
+    lead = `Updated the plan for ${slug} — I'll fold that into AGENTS.md when the space opens.`
+  }
+
+  const clarifier =
+    askClarifier && !parsedPath ? buildStackClarifier(blueprint, allNotesText) : null
+  return {
+    text: clarifier ? `${lead} ${clarifier}` : lead,
+    askedClarifier: Boolean(clarifier)
+  }
 }
 
 /** Match the best Blueprint (built-in or custom) for a user's project description. */

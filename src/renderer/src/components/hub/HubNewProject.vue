@@ -1,234 +1,258 @@
 <template>
   <!-- Conversational New Project flow with Lightweight Blueprints (Spec HB21, HB22).
-       No manual folder-path input box: users describe what they're building, swap Blueprints in
-       the divide-y picker, and optionally mention a custom folder path right in chat. -->
+       Calm prose aesthetic aligned with ProjectChat: Blueprint clicks update the lead and Launch
+       Card in place without appending bubbles above the picker; follow-up turns render below. -->
   <section
     aria-label="New project"
     data-hub-new-project
-    class="flex h-full min-h-0 flex-1 flex-col overflow-hidden px-4 py-4"
+    class="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
   >
-    <header class="flex shrink-0 items-center justify-between gap-3 pb-3">
-      <div class="flex min-w-0 items-center gap-2">
-        <UButton
-          icon="i-tabler-arrow-left"
-          label="Back to Hub"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          data-new-project-back
-          @click="newProject.close()"
-        />
-      </div>
-      <div class="text-right">
-        <h2 class="type-panel-title text-highlighted">New Project</h2>
-      </div>
+    <header
+      class="mx-auto flex w-full max-w-3xl shrink-0 items-center justify-between gap-3 px-6 pt-4 pb-2"
+    >
+      <UButton
+        icon="i-tabler-arrow-left"
+        label="Back to Hub"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        data-new-project-back
+        @click="newProject.close()"
+      />
+      <h2 class="type-panel-title text-muted">New Project</h2>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pe-1">
-      <!-- Conversational thread -->
-      <div
-        class="flex flex-col gap-3"
-        data-new-project-thread
+    <div
+      ref="scrollAreaRef"
+      class="min-h-0 flex-1 overflow-y-auto"
+    >
+      <article
+        class="hub-reading-scrim mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8 text-base leading-7"
       >
+        <!-- Optional opening user prompt when launched from a Hub chat prompt -->
         <div
-          v-for="msg in messages"
-          :key="msg.id"
-          class="flex"
-          :class="msg.role === 'user' ? 'justify-end' : 'justify-start'"
+          v-if="initialPromptText"
+          class="ms-auto max-w-[85%] rounded-2xl rounded-br-md bg-elevated px-4 py-2.5 text-highlighted"
+          data-new-project-initial-prompt
         >
-          <div
-            class="max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed"
-            :class="
-              msg.role === 'user'
-                ? 'bg-elevated text-highlighted'
-                : 'border border-default bg-default text-toned'
-            "
-            :data-new-project-msg="msg.role"
-          >
-            {{ msg.text }}
-          </div>
+          {{ initialPromptText }}
         </div>
-      </div>
 
-      <!-- Blueprint picker (built-ins + user-saved custom Blueprints) -->
-      <div class="flex flex-col gap-1.5">
-        <div class="flex items-center justify-between px-0.5">
-          <p class="type-section-label text-muted">Blueprints</p>
-          <span
-            v-if="loadingBlueprints"
-            class="type-micro text-dimmed"
-          >
-            Loading…
-          </span>
-        </div>
+        <!-- Main turn: reactive prose lead + compact Blueprint picker + clean Launch Card -->
         <div
-          role="radiogroup"
-          aria-label="Project blueprints"
-          data-blueprint-list
-          class="divide-y divide-default overflow-hidden rounded-xl border border-default bg-default"
+          class="flex gap-3"
+          data-new-project-main-turn
         >
-          <button
-            v-for="bp in blueprints"
-            :key="bp.id"
-            type="button"
-            role="radio"
-            :aria-checked="selectedBlueprintId === bp.id"
-            :data-blueprint-item="bp.id"
-            class="flex w-full cursor-pointer items-start gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-elevated/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-            :class="selectedBlueprintId === bp.id ? 'bg-elevated/60' : ''"
-            @click="selectBlueprint(bp)"
-          >
-            <UIcon
-              :name="bp.icon"
-              class="mt-0.5 size-4 shrink-0"
-              :class="selectedBlueprintId === bp.id ? 'text-primary' : 'text-muted'"
-            />
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="type-item-title text-highlighted">{{ bp.name }}</span>
-                <UBadge
-                  :label="bp.recommendedPreset"
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
+          <HubGlyph class="mt-1 size-5 shrink-0 text-primary" />
+          <div class="min-w-0 flex-1 space-y-4">
+            <p
+              v-if="selectedBlueprint"
+              class="text-base leading-7 text-default"
+              data-new-project-lead
+            >
+              Matched the
+              <strong class="font-medium text-highlighted">{{ selectedBlueprint.name }}</strong>
+              blueprint — it sets up <code class="text-sm">.kleron/</code>, a tailored
+              <code class="text-sm">AGENTS.md</code>, an initial git commit, and your
+              {{ selectedBlueprint.recommendedPreset }} workspace layout without stale boilerplate.
+              Swap blueprints below or tell me what you're building or if you want a different
+              folder path.
+            </p>
+
+            <!-- Compact divide-y Blueprint selector (built-ins + saved custom Blueprints) -->
+            <div
+              role="radiogroup"
+              aria-label="Project blueprints"
+              data-blueprint-list
+              class="divide-y divide-default overflow-hidden rounded-xl border border-default bg-default"
+            >
+              <button
+                v-for="bp in blueprints"
+                :key="bp.id"
+                type="button"
+                role="radio"
+                :aria-checked="selectedBlueprintId === bp.id"
+                :data-blueprint-item="bp.id"
+                class="flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-elevated/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                :class="selectedBlueprintId === bp.id ? 'bg-elevated/60' : ''"
+                @click="selectBlueprint(bp)"
+              >
+                <UIcon
+                  :name="bp.icon"
+                  class="size-4 shrink-0"
+                  :class="selectedBlueprintId === bp.id ? 'text-primary' : 'text-muted'"
                 />
-                <UBadge
-                  v-if="!bp.builtin"
-                  label="Custom"
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="type-item-title text-highlighted">{{ bp.name }}</span>
+                    <span
+                      v-if="!bp.builtin"
+                      class="text-xs font-normal text-primary"
+                      data-blueprint-custom-badge
+                    >
+                      · Saved custom
+                    </span>
+                  </div>
+                  <p class="truncate text-xs text-muted">{{ bp.tagline }}</p>
+                </div>
+                <span class="hidden shrink-0 text-xs text-dimmed sm:inline">
+                  {{ bp.recommendedPreset }}
+                </span>
+                <UIcon
+                  v-if="selectedBlueprintId === bp.id"
+                  name="i-tabler-check"
+                  class="size-4 shrink-0 text-primary"
+                />
+              </button>
+            </div>
+
+            <!-- Launch Card: inferred path, concise summary, live-chat switch & CTA -->
+            <div
+              v-if="selectedBlueprint"
+              data-new-project-launch-card
+              class="space-y-3 rounded-xl border border-default bg-default p-4 text-sm"
+            >
+              <div class="min-w-0">
+                <div
+                  class="type-item-title truncate text-highlighted"
+                  data-launch-path
+                >
+                  {{ inferredDisplayPath }}
+                </div>
+                <p
+                  class="mt-0.5 text-xs text-muted"
+                  data-launch-summary
+                >
+                  <span data-launch-preset>{{ selectedBlueprint.recommendedPreset }} layout</span>
+                  (<span data-launch-panels>{{
+                    selectedBlueprint.recommendedPanels.join(', ')
+                  }}</span
+                  >) ·
+                  <span data-launch-starter-summary>{{ starterSummary }}</span>
+                </p>
+              </div>
+
+              <div
+                class="flex flex-wrap items-center justify-between gap-3 border-t border-default pt-3"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <USwitch
+                    v-model="moveLiveChat"
+                    size="xs"
+                    label="Continue this conversation inside the new space"
+                    :disabled="!activeHubChatId || creating"
+                    :ui="{ label: 'text-xs font-normal text-toned' }"
+                    data-move-chat-switch
+                  />
+                  <span
+                    v-if="!activeHubChatId"
+                    class="type-micro text-dimmed"
+                    data-no-hub-chat-hint
+                  >
+                    No active Hub chat
+                  </span>
+                </div>
+
+                <UButton
+                  :label="launchLabel"
                   color="primary"
-                  variant="soft"
-                  size="xs"
-                  data-blueprint-custom-badge
+                  variant="solid"
+                  size="sm"
+                  trailing-icon="i-tabler-arrow-right"
+                  :loading="creating"
+                  :disabled="creating"
+                  data-new-project-launch
+                  @click="launchProject"
                 />
               </div>
-              <p class="mt-0.5 text-xs text-muted">{{ bp.tagline }}</p>
             </div>
-            <UIcon
-              v-if="selectedBlueprintId === bp.id"
-              name="i-tabler-check"
-              class="mt-0.5 size-4 shrink-0 text-primary"
-            />
-          </button>
-        </div>
-      </div>
-
-      <!-- Launch card: inferred path, dynamic Blueprint summary, live chat move toggle & CTA -->
-      <div
-        v-if="selectedBlueprint"
-        data-new-project-launch-card
-        class="fx-panel flex flex-col gap-3 rounded-xl border border-default bg-default p-4"
-      >
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <UIcon
-                :name="selectedBlueprint.icon"
-                class="size-4 shrink-0 text-primary"
-              />
-              <span
-                class="type-item-title truncate text-highlighted"
-                data-launch-project-name
-              >
-                {{ displayName }}
-              </span>
-              <UBadge
-                :label="`${selectedBlueprint.recommendedPreset} preset`"
-                color="neutral"
-                variant="subtle"
-                size="xs"
-                data-launch-preset
-              />
-            </div>
-            <p
-              class="mt-1 truncate font-mono text-xs text-muted"
-              data-launch-path
-            >
-              {{ inferredDisplayPath }}
-            </p>
           </div>
-          <UButton
-            :label="launchLabel"
-            color="primary"
-            variant="solid"
-            size="sm"
-            trailing-icon="i-tabler-arrow-right"
-            :loading="creating"
-            :disabled="creating"
-            data-new-project-launch
-            @click="launchProject"
-          />
         </div>
 
-        <USeparator />
-
-        <div class="flex flex-col gap-1 text-xs text-muted">
-          <p data-launch-panels>
-            Panels:
-            <span class="text-toned">{{ selectedBlueprint.recommendedPanels.join(' · ') }}</span>
-          </p>
-          <p data-launch-starter-summary>
-            Starter:
-            <span class="text-toned">{{ starterSummary }}</span>
-          </p>
-        </div>
-
-        <div class="flex items-center justify-between gap-3 pt-1">
-          <USwitch
-            v-model="moveLiveChat"
-            size="xs"
-            label="Continue this conversation inside the new space"
-            :disabled="!activeHubChatId || creating"
-            data-move-chat-switch
-          />
-          <span
-            v-if="!activeHubChatId"
-            class="type-micro shrink-0 text-dimmed"
+        <!-- Follow-up conversational turns appear below the Launch Card -->
+        <div
+          v-if="followUpMessages.length > 0"
+          class="flex flex-col gap-5"
+          data-new-project-thread
+        >
+          <template
+            v-for="msg in followUpMessages"
+            :key="msg.id"
           >
-            No active Hub chat
-          </span>
+            <div
+              v-if="msg.role === 'user'"
+              class="ms-auto max-w-[85%] rounded-2xl rounded-br-md bg-elevated px-4 py-2.5 text-highlighted"
+              data-new-project-msg="user"
+            >
+              {{ msg.text }}
+            </div>
+            <div
+              v-else
+              class="flex gap-3"
+              data-new-project-msg="assistant"
+            >
+              <HubGlyph class="mt-1 size-5 shrink-0 text-primary" />
+              <p class="min-w-0 flex-1 text-base leading-7 text-default">
+                {{ msg.text }}
+              </p>
+            </div>
+          </template>
         </div>
-      </div>
+      </article>
     </div>
 
-    <!-- Conversational input (no manual folder-path input box) -->
-    <form
-      class="mt-3 flex shrink-0 items-end gap-2 rounded-xl border border-default bg-default p-2"
-      @submit.prevent="submitMessage"
-    >
-      <UTextarea
-        v-model="draft"
-        :rows="1"
-        :maxrows="4"
-        autoresize
-        variant="none"
-        placeholder="Describe what you're building, add clarifiers, or mention a folder like ~/Code/my-app…"
-        aria-label="Describe your new project"
-        class="min-w-0 flex-1"
-        data-new-project-input
-        @keydown.enter.exact.prevent="submitMessage"
-      />
-      <UButton
-        type="submit"
-        icon="i-tabler-send"
-        color="primary"
-        variant="soft"
-        size="sm"
-        aria-label="Send project details"
-        :disabled="!draft.trim() || creating"
-        data-new-project-send
-      />
-    </form>
+    <!-- Docked opaque composer (no manual folder-path input box) -->
+    <div class="mx-auto w-full max-w-3xl shrink-0 px-6 pb-5">
+      <form
+        class="rounded-2xl border border-accented bg-default p-2 shadow-sm transition-colors focus-within:border-primary/60"
+        data-new-project-composer
+        @submit.prevent="submitMessage"
+      >
+        <UTextarea
+          v-model="draft"
+          :rows="1"
+          :maxrows="4"
+          autoresize
+          variant="none"
+          placeholder="Describe what you're building, or specify a custom folder path or toolchain…"
+          aria-label="Describe your new project"
+          :ui="{
+            base: 'min-h-12 max-h-52 resize-none px-2.5 py-1.5 text-base leading-6'
+          }"
+          class="w-full"
+          data-new-project-input
+          @keydown.enter.exact.prevent="submitMessage"
+        />
+        <div class="flex items-center justify-end px-1 pt-1">
+          <UButton
+            type="submit"
+            size="sm"
+            color="primary"
+            icon="i-tabler-arrow-up"
+            class="rounded-full"
+            aria-label="Send project details"
+            :disabled="!draft.trim() || creating"
+            data-new-project-send
+          />
+        </div>
+      </form>
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BUILT_IN_BLUEPRINTS, type BlueprintDefinition } from '@shared/blueprints'
+import { slugifyProjectName } from '@shared/projectCreate'
+import HubGlyph from '@renderer/components/hub/HubGlyph.vue'
 import {
+  composeFollowUpReply,
+  defaultStarterSlugForBlueprint,
   extractCustomPathFromMessage,
   formatBlueprintStarterSummary,
   inferDefaultDisplayPath,
   inferProjectNameFromDescription,
+  inferProjectNameFromPath,
   matchBlueprintFromText,
   useHubNewProject
 } from '@renderer/composables/useHubNewProject'
@@ -244,14 +268,17 @@ interface ThreadMessage {
 const newProject = useHubNewProject()
 const chatStore = useChatStore()
 
+const scrollAreaRef = ref<HTMLElement | null>(null)
 const blueprints = ref<BlueprintDefinition[]>([...BUILT_IN_BLUEPRINTS])
-const loadingBlueprints = ref(false)
 const selectedBlueprintId = ref<string>('web')
 const blueprintManuallyChosen = ref(false)
 
-const inferredName = ref<string>('')
+const initialPromptText = ref('')
+const inferredName = ref('')
 const customPath = ref<string | null>(null)
 const notes = ref<string[]>([])
+const followUpMessages = ref<ThreadMessage[]>([])
+const clarifierAsked = ref(false)
 const draft = ref('')
 const creating = ref(false)
 
@@ -262,14 +289,6 @@ watch(activeHubChatId, (id) => {
   moveLiveChat.value = Boolean(id)
 })
 
-const messages = ref<ThreadMessage[]>([
-  {
-    id: 'intro',
-    role: 'assistant',
-    text: "What are you building? Describe it in a sentence (or pick a Blueprint below), and I'll set up git, .kleron/, AGENTS.md, and a matching layout."
-  }
-])
-
 const selectedBlueprint = computed<BlueprintDefinition | null>(
   () =>
     blueprints.value.find((bp) => bp.id === selectedBlueprintId.value) ??
@@ -277,13 +296,19 @@ const selectedBlueprint = computed<BlueprintDefinition | null>(
     null
 )
 
-const displayName = computed(() => {
-  if (inferredName.value.trim()) return inferredName.value.trim()
-  return selectedBlueprint.value?.name ?? 'New Project'
+const projectSlug = computed(() => {
+  if (inferredName.value.trim()) {
+    return slugifyProjectName(inferredName.value)
+  }
+  return defaultStarterSlugForBlueprint(selectedBlueprint.value?.id)
 })
 
+const createName = computed(() =>
+  inferredName.value.trim() ? inferredName.value.trim() : projectSlug.value
+)
+
 const inferredDisplayPath = computed(
-  () => customPath.value ?? inferDefaultDisplayPath(displayName.value)
+  () => customPath.value ?? inferDefaultDisplayPath(projectSlug.value)
 )
 
 const starterSummary = computed(() =>
@@ -292,14 +317,13 @@ const starterSummary = computed(() =>
 
 const launchLabel = computed(() =>
   moveLiveChat.value && activeHubChatId.value
-    ? `Continue in ${displayName.value}`
-    : `Open ${displayName.value}`
+    ? `Continue in ${projectSlug.value}`
+    : `Open ${projectSlug.value}`
 )
 
 let stopBlueprintsWatch: (() => void) | null = null
 
 async function loadBlueprints(): Promise<void> {
-  loadingBlueprints.value = true
   try {
     const listed = await window.api.blueprintList()
     if (Array.isArray(listed) && listed.length > 0) {
@@ -313,29 +337,30 @@ async function loadBlueprints(): Promise<void> {
       title: "Couldn't load blueprints",
       error
     })
-  } finally {
-    loadingBlueprints.value = false
   }
-}
-
-function appendMessage(role: 'assistant' | 'user', text: string): void {
-  messages.value.push({ id: `${role}-${Date.now()}-${messages.value.length}`, role, text })
 }
 
 function selectBlueprint(bp: BlueprintDefinition): void {
   selectedBlueprintId.value = bp.id
   blueprintManuallyChosen.value = true
-  appendMessage(
-    'assistant',
-    `Switched to ${bp.name} (${bp.recommendedPreset} preset). ${bp.setupPlaybook}`
-  )
 }
 
-function processUserMessage(text: string): void {
-  const trimmed = text.trim()
-  if (!trimmed) return
+function scrollToBottom(): void {
+  void nextTick(() => {
+    const el = scrollAreaRef.value
+    if (!el) return
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
+  })
+}
 
-  appendMessage('user', trimmed)
+function applyUserDetails(trimmed: string): {
+  parsedPath: string | null
+  blueprintChanged: boolean
+} {
   notes.value.push(trimmed)
 
   const parsedPath = extractCustomPathFromMessage(trimmed)
@@ -343,29 +368,57 @@ function processUserMessage(text: string): void {
     customPath.value = parsedPath
   }
 
-  // Only infer a project name on the first message or when the user explicitly names it.
+  // Infer a project name on the first description or when explicitly renamed ("called/named ...").
   if (!inferredName.value || /\b(?:called|named)\b/i.test(trimmed)) {
     const candidate = inferProjectNameFromDescription(trimmed)
-    if (candidate !== 'New Project' || !inferredName.value) {
+    if (candidate !== 'New Project') {
       inferredName.value = candidate
+    } else if (!inferredName.value && parsedPath) {
+      const fromPath = inferProjectNameFromPath(parsedPath)
+      if (fromPath) inferredName.value = fromPath
     }
   }
 
+  let blueprintChanged = false
   if (!blueprintManuallyChosen.value) {
     const matched = matchBlueprintFromText(trimmed, blueprints.value)
-    if (matched) {
+    if (matched && matched.id !== selectedBlueprintId.value) {
       selectedBlueprintId.value = matched.id
+      blueprintChanged = true
     }
   }
 
-  const bp = selectedBlueprint.value
-  const pathNote = parsedPath
-    ? `I'll create it at ${parsedPath}.`
-    : `Defaulting to ${inferredDisplayPath.value} — mention another path if you prefer.`
-  const bpNote = bp
-    ? `Matched the ${bp.name} Blueprint (${bp.recommendedPreset} preset). ${bp.setupPlaybook}`
-    : ''
-  appendMessage('assistant', [pathNote, bpNote].filter(Boolean).join(' '))
+  return { parsedPath, blueprintChanged }
+}
+
+function appendFollowUp(role: 'assistant' | 'user', text: string): void {
+  followUpMessages.value.push({
+    id: `${role}-${Date.now()}-${followUpMessages.value.length}`,
+    role,
+    text
+  })
+}
+
+function processUserMessage(text: string): void {
+  const trimmed = text.trim()
+  if (!trimmed) return
+
+  appendFollowUp('user', trimmed)
+  const { parsedPath, blueprintChanged } = applyUserDetails(trimmed)
+
+  const reply = composeFollowUpReply({
+    blueprint: selectedBlueprint.value,
+    slug: projectSlug.value,
+    displayPath: inferredDisplayPath.value,
+    parsedPath,
+    blueprintChanged,
+    allNotesText: notes.value.join('\n'),
+    askClarifier: !clarifierAsked.value
+  })
+  if (reply.askedClarifier) clarifierAsked.value = true
+
+  appendFollowUp('assistant', reply.text)
+  scrollToBottom()
 }
 
 function submitMessage(): void {
@@ -378,7 +431,7 @@ function submitMessage(): void {
 async function launchProject(): Promise<void> {
   if (creating.value || !selectedBlueprint.value) return
   creating.value = true
-  const name = displayName.value
+  const name = createName.value
   const shouldMoveChat = Boolean(moveLiveChat.value && activeHubChatId.value)
   try {
     const result = await window.api.projectCreate({
@@ -411,7 +464,8 @@ onMounted(async () => {
   await loadBlueprints()
   stopBlueprintsWatch = window.api.onBlueprintsChanged?.(() => void loadBlueprints()) ?? null
   if (newProject.initialPrompt.value) {
-    processUserMessage(newProject.initialPrompt.value)
+    initialPromptText.value = newProject.initialPrompt.value
+    applyUserDetails(newProject.initialPrompt.value)
   }
 })
 
