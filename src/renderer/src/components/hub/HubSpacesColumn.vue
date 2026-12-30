@@ -13,7 +13,7 @@
           icon="i-tabler-plus"
           color="neutral"
           variant="subtle"
-          @click="openFolder"
+          @click="openNewProject"
         />
         <UDropdownMenu
           :items="newItems"
@@ -361,6 +361,7 @@ import {
   type SpaceContextualSubline,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
+import { useHubNewProject } from '@renderer/composables/useHubNewProject'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { useSpaceMenu } from '@renderer/composables/useSpaceMenu'
 import { dropPin, pinnedIds, type FamiliarsSkip } from '@shared/spaces'
@@ -373,6 +374,7 @@ import { timeAgo } from '@renderer/utils/timeAgo'
 const emit = defineEmits<{ enter: [id: string] }>()
 
 const strip = useSpacesStrip()
+const newProject = useHubNewProject()
 const sideChat = useHubSideChat()
 const registry = strip.registry
 const spaceMenu = useSpaceMenu()
@@ -462,9 +464,17 @@ async function openFolder(): Promise<void> {
   }
 }
 
+function openNewProject(): void {
+  newProject.open()
+}
+
 const newItems = computed<DropdownMenuItem[]>(() => [
-  { label: 'New project', icon: 'i-tabler-folder-plus', onSelect: () => void openFolder() },
-  { label: 'Open folder…', icon: 'i-tabler-folder-open', onSelect: () => void openFolder() },
+  { label: 'New project', icon: 'i-tabler-folder-plus', onSelect: () => openNewProject() },
+  {
+    label: 'Open existing folder…',
+    icon: 'i-tabler-folder-open',
+    onSelect: () => void openFolder()
+  },
   ...(workspacesEnabled()
     ? [
         {
@@ -478,7 +488,15 @@ const newItems = computed<DropdownMenuItem[]>(() => [
 
 const emptyActions = computed<ButtonProps[]>(() => [
   {
-    label: 'Open folder',
+    label: 'New project',
+    icon: 'i-tabler-folder-plus',
+    size: 'xs',
+    color: 'primary',
+    variant: 'soft',
+    onClick: () => openNewProject()
+  },
+  {
+    label: 'Open existing folder…',
     icon: 'i-tabler-folder-open',
     size: 'xs',
     color: 'neutral',

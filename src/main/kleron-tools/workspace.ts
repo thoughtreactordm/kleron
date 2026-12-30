@@ -1,13 +1,14 @@
 import { z } from 'zod'
-import { app, nativeTheme } from 'electron'
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'fs'
-import { basename, join, resolve } from 'path'
+import { nativeTheme } from 'electron'
+import { realpathSync, statSync } from 'fs'
+import { basename, resolve } from 'path'
 import { broadcast } from '../services/windowBroadcast'
 import { settingsService } from '../services/SettingsService'
 import { getWorkspace, getPmRoot, getActiveRepoPath } from '../services/projectState'
 import { createGit } from '../git/gitService'
 import { isGitWorkTree, listWorktrees } from '../git/WorktreeService'
-import { KanbanService } from '../services/KanbanService'
+import { chatDbRouter } from '../services/chatDbRouting'
+import type { ProjectCreatorService } from '../services/ProjectCreatorService'
 import {
   getSettingMeta,
   getSettingsSection,
@@ -30,6 +31,13 @@ import { slog, textResult, errMessage, declined, gateOr, defineTool } from './co
 import { gateAlways } from './gate'
 
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
+
+let projectCreatorGetter: (() => ProjectCreatorService) | null = null
+
+/** Wired once by `registerProjectHandlers` so kleron-tools never imports `ipc/*`. */
+export function setProjectCreator(getter: () => ProjectCreatorService): void {
+  projectCreatorGetter = getter
+}
 
 // General tools, exposed to every chat (gateAlways), not behind a feature toggle.
 
@@ -197,57 +205,69 @@ export const openProject = defineTool({
 export const createProject = defineTool({
   name: 'kleron_create_project',
   description:
-    'Create a new project: makes the folder, runs `git init`, scaffolds the Kleron kanban board, ' +
-    'and opens it in Kleron. `path` is the optional parent directory (defaults to the home folder). ' +
-    'Non-destructive — fails rather than overwriting an existing non-empty folder. ' +
-    'Returns { path, name, created }.',
+    'Create a new project via Kleron’s unified ProjectCreatorService: creates the folder, runs ' +
+    '`git init`, seeds `.gitignore`, `.kleron/` wiki & kanban, and Blueprint `AGENTS.md`, creates ' +
+    'an initial git commit, registers the Space, opens it with the Blueprint’s layout preset, and ' +
+    'awaits window confirmation. Optionally moves the current live Hub chat into the new space ' +
+    'when `moveChat: true`. `path` is an optional parent directory (defaults to `~/Projects/<slug>`). ' +
+    'Non-destructive — fails rather than overwriting an existing non-empty folder.',
   inputSchema: {
-    name: z.string().describe('Project name — also used as the new folder name'),
+    name: z.string().describe('Project name (used for the Space title and folder slug/name)'),
     path: z
       .string()
       .optional()
-      .describe('Absolute parent directory to create the project in (defaults to the home folder)')
+      .describe(
+        'Optional parent directory to create the project folder inside (omit to default to ~/Projects/<slug>)'
+      ),
+    blueprint: z
+      .string()
+      .optional()
+      .describe(
+        'Blueprint id (e.g. "web", "embedded", "game", "cli", "writing", "blank", or a custom blueprint id; defaults to "blank")'
+      ),
+    moveChat: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true and called from a Hub chat, moves this live Hub conversation into the new Space (defaults to false)'
+      ),
+    notes: z
+      .string()
+      .optional()
+      .describe(
+        'Optional project notes or domain clarifiers folded into AGENTS.md and the starter wiki'
+      )
   },
   gate: gateAlways,
-  async handler({ name, path: parentPath }, ctx) {
-    const folder = name.trim()
-    if (!folder) return textResult('A project name is required.', true)
-    if (/[/\\]/.test(folder) || folder === '.' || folder === '..') {
-      return textResult('Project name must be a plain folder name (no path separators).', true)
+  async handler({ name, path: parentPath, blueprint, moveChat, notes }, ctx) {
+    const moveChatId =
+      moveChat && ctx.conversationId && chatDbRouter.isHubChat(ctx.conversationId)
+        ? ctx.conversationId
+        : undefined
+    if (!projectCreatorGetter) {
+      return textResult('Project creator service is not initialized.', true)
     }
+    const result = await projectCreatorGetter().createProject({
+      name,
+      ...(parentPath ? { parentPath } : {}),
+      ...(blueprint ? { blueprintId: blueprint } : {}),
+      ...(notes ? { notes } : {}),
+      ...(moveChatId ? { moveChatId } : {})
+    })
 
-    let parent: string
-    try {
-      parent = realpathSync(resolve(parentPath ?? app.getPath('home')))
-      if (!statSync(parent).isDirectory()) {
-        return textResult(`Parent path "${parentPath}" is not a directory.`, true)
-      }
-    } catch {
-      // realpath/stat throw when the parent does not exist; reported to the agent as a result
-      return textResult(`Parent directory does not exist: "${parentPath}".`, true)
+    slog('create-project-result', {
+      conversationId: ctx.conversationId,
+      path: result.path,
+      ok: result.ok,
+      created: result.created,
+      opened: result.opened,
+      movedChatId: result.movedChatId ?? null
+    })
+
+    if (!result.ok) {
+      return textResult(result.error ?? 'Failed to create project.', true)
     }
-
-    const target = join(parent, folder)
-    if (existsSync(target) && readdirSync(target).length > 0) {
-      return textResult(`A non-empty folder already exists at "${target}".`, true)
-    }
-
-    try {
-      mkdirSync(target, { recursive: true })
-      await createGit(target).init()
-      // Scaffold the board into the NEW project (not the currently-open one) by
-      // pointing a one-off KanbanService at the target root.
-      await new KanbanService(() => target).init({
-        storage: settingsService.get('kanban.defaultBoardStorage')
-      })
-    } catch (err) {
-      // surfaced: becomes the tool's error result
-      return textResult(`Failed to create project: ${errMessage(err)}`, true)
-    }
-
-    broadcast(KLERON_OPEN_PROJECT_CHANNEL, { path: target, name: folder })
-    slog('create-project-broadcast', { conversationId: ctx.conversationId, path: target })
-    return textResult(JSON.stringify({ path: target, name: folder, created: true }))
+    return textResult(JSON.stringify(result))
   }
 })
 

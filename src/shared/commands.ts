@@ -13,6 +13,7 @@ import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes
 
 export type CommandCategory =
   | 'General'
+  | 'Hub'
   | 'Spaces'
   | 'Layout'
   | 'Panels'
@@ -30,6 +31,7 @@ export type CommandCategory =
 
 export const CATEGORY_ORDER: CommandCategory[] = [
   'General',
+  'Hub',
   'Spaces',
   'Layout',
   'Panels',
@@ -1674,6 +1676,15 @@ const BUG_REPORT_SEEDS: CommandSeed[] = [
   }
 ]
 
+const HUB_SEEDS: CommandSeed[] = [
+  {
+    id: 'hub:new-project',
+    label: 'Hub: New Project from Blueprint',
+    category: 'Hub',
+    icon: 'i-tabler-folder-plus'
+  }
+]
+
 const SPACES_SEEDS: CommandSeed[] = [
   {
     id: 'space:save-as-blueprint',
@@ -1686,6 +1697,7 @@ const SPACES_SEEDS: CommandSeed[] = [
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...BUG_REPORT_SEEDS,
+  ...HUB_SEEDS,
   ...SPACES_SEEDS,
   ...FOCUS_PANEL_SEEDS,
   ...PANEL_PICKER_SEEDS,

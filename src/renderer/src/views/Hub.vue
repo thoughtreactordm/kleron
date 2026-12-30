@@ -48,7 +48,8 @@
       </div>
 
       <div class="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden">
-        <DockviewProviders>
+        <HubNewProject v-if="newProject.isOpen.value" />
+        <DockviewProviders v-else>
           <Chat show-sidebar />
         </DockviewProviders>
       </div>
@@ -62,8 +63,10 @@
 import { computed } from 'vue'
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
+import HubNewProject from '@renderer/components/hub/HubNewProject.vue'
 import HubSideChat from '@renderer/components/hub/HubSideChat.vue'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
+import { useHubNewProject } from '@renderer/composables/useHubNewProject'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { useHubWelcome } from '@renderer/composables/hubWelcome'
 
@@ -71,6 +74,7 @@ import { useHubWelcome } from '@renderer/composables/hubWelcome'
 // composer companion, so repeated per-message Familiar avatars stay hidden.
 provideChatEmbed({ embedded: true, hideFamiliarAvatars: true })
 
+const newProject = useHubNewProject()
 const sideChat = useHubSideChat()
 const welcome = useHubWelcome()
 

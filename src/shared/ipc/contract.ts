@@ -21,6 +21,12 @@ import type {
 } from '../artifacts'
 import type { BlueprintDefinition, SaveSpaceAsBlueprintInput } from '../blueprints'
 import type {
+  ProjectCreateInput,
+  ProjectCreateResult,
+  ProjectOpenConfirmedPayload,
+  ProjectOpenRequestPayload
+} from '../projectCreate'
+import type {
   BugReportBundle,
   BugReportCaptureInput,
   DiagnosisDiffSummary,
@@ -573,6 +579,7 @@ export interface IpcInvokeMap {
   'project:gitState': (dir: string) => { isRepo: boolean | null }
   'project:initGit': (dir: string) => void
   'project:claimHolder': (projectPath: string) => ClaimHolder | null
+  'project:create': (input: ProjectCreateInput) => ProjectCreateResult
 
   'workspace:get': () => Workspace | null
   'workspace:addFolder': (folderPath: string) => AddFolderResult
@@ -1212,6 +1219,7 @@ export interface IpcSendMap {
   'terminal:input': (payload: { id: string; data: string }) => void
   'terminal:resize': (payload: { id: string; cols: number; rows: number }) => void
   'spaces:set-status': (reports: SpaceStatusReport[]) => void
+  'project:open-confirmed': (payload: ProjectOpenConfirmedPayload) => void
   'hub:dispatch-reply': (reply: HubDispatchReply) => void
   'squad:deliver-reply': (reply: SquadDeliverReply) => void
   'squad:mirror-reply': (reply: SquadMirrorReply) => void
@@ -1245,7 +1253,7 @@ export interface IpcEventMap {
   'kleron:open-doc': (payload: { path: string }) => void
   'kleron:open-card': (payload: { taskId: string }) => void
   'kleron:open-artifact': (payload: ArtifactOpenPayload) => void
-  'kleron:open-project': (payload: { path: string; name: string }) => void
+  'kleron:open-project': (payload: ProjectOpenRequestPayload) => void
   'terminal:data': (payload: { id: string; data: string }) => void
   'terminal:exit': (payload: { id: string; exitCode: number }) => void
   'terminal:remote-control-url': (payload: { id: string; url: string }) => void
