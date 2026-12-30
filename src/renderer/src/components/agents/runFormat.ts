@@ -7,7 +7,13 @@ import {
   type ConversationRunGroup,
   type RunTokens
 } from '@shared/agents/run'
-import { describeRates, estimateRunCost, type RunPricing } from '@shared/agents/runCost'
+import {
+  describeRates,
+  estimateRunCost,
+  inputIncludesCacheRead,
+  type RunPricing
+} from '@shared/agents/runCost'
+import type { UsageSource } from '@shared/streamEvents'
 import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 
 /**
@@ -74,8 +80,28 @@ export interface TokenSummary {
   detail: string
 }
 
+type TokenSummaryInput = RunTokens & {
+  usageSource?: UsageSource
+  runs?: ReadonlyArray<RunTokens & { usageSource?: UsageSource }>
+}
+
+function promptTokensForCacheRate(tokens: TokenSummaryInput): number {
+  if (tokens.runs && tokens.runs.length > 0) {
+    let total = 0
+    for (const run of tokens.runs) {
+      const inp = run.inputTokens ?? 0
+      const cr = run.cacheReadTokens ?? 0
+      total += inputIncludesCacheRead(run.usageSource) ? Math.max(inp, cr) : inp + cr
+    }
+    return total
+  }
+  const inp = tokens.inputTokens ?? 0
+  const cr = tokens.cacheReadTokens ?? 0
+  return inputIncludesCacheRead(tokens.usageSource) ? Math.max(inp, cr) : inp + cr
+}
+
 /** A run's or group's tokens for display, or undefined when the brand reported none. */
-export function tokenSummary(tokens: RunTokens): TokenSummary | undefined {
+export function tokenSummary(tokens: TokenSummaryInput): TokenSummary | undefined {
   if (totalTokens(tokens) === undefined) return undefined
   const input = tokens.inputTokens ?? 0
   const output = tokens.outputTokens ?? 0
@@ -84,8 +110,9 @@ export function tokenSummary(tokens: RunTokens): TokenSummary | undefined {
   const { cacheReadTokens: cacheRead, cacheCreateTokens: cacheWrite } = tokens
   if (cacheRead != null) parts.push(`${exact(cacheRead)} cache read`)
   if (cacheWrite != null) parts.push(`${exact(cacheWrite)} cache write`)
-  if (cacheRead != null && input + cacheRead > 0) {
-    parts.push(`${Math.round((cacheRead / (input + cacheRead)) * 100)}% cache hit rate`)
+  const promptDenom = cacheRead != null ? promptTokensForCacheRate(tokens) : 0
+  if (cacheRead != null && promptDenom > 0) {
+    parts.push(`${Math.round((cacheRead / promptDenom) * 100)}% cache hit rate`)
   }
   return {
     label: `${formatTokens(input)} / ${formatTokens(output)}`,

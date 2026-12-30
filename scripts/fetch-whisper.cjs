@@ -154,11 +154,15 @@ async function fetchWindowsPrebuilt(arch, work) {
 
   console.log('→ extracting')
   if (process.platform === 'win32') {
-    run('powershell.exe', [
-      '-NoProfile',
-      '-Command',
-      `Expand-Archive -Path '${zip}' -DestinationPath '${work}' -Force`
-    ])
+    try {
+      run('tar.exe', ['-xf', zip, '-C', work])
+    } catch {
+      run('powershell.exe', [
+        '-NoProfile',
+        '-Command',
+        `Import-Module Microsoft.PowerShell.Archive; Expand-Archive -Path '${zip}' -DestinationPath '${work}' -Force`
+      ])
+    }
   } else {
     run('tar', ['-xf', zip, '-C', work])
   }
