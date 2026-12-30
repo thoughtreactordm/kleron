@@ -307,12 +307,14 @@ function readTailMessages(
 ): PersistedChatMessage[] {
   const collected: PersistedChatMessage[] = []
   let beforeSortOrder: number | undefined
+  let beforeRowId: number | undefined
 
   while (collected.length < tailCount) {
     const needed = tailCount - collected.length
     const page = getMessagesByConversation(dbKey, conversationId, {
       limit: needed + 6,
       beforeSortOrder,
+      beforeRowId,
       unfinished: true
     })
     if (page.messages.length === 0) break
@@ -322,6 +324,7 @@ function readTailMessages(
 
     if (!page.hasMore || page.nextBeforeSortOrder === null) break
     beforeSortOrder = page.nextBeforeSortOrder
+    beforeRowId = page.nextBeforeRowId ?? undefined
   }
 
   return collected.length > tailCount ? collected.slice(-tailCount) : collected

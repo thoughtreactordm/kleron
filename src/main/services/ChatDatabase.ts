@@ -950,6 +950,12 @@ interface MessageRow {
   unfinished: number
 }
 
+/** Where a row stands in its chat. Older databases can hold rows that share a sortOrder. */
+interface RowPosition {
+  sortOrder: number
+  rowId: number
+}
+
 interface MessagePartRow {
   messageId: string
   partIndex: number
@@ -986,7 +992,7 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
 const PREVIEW_SQL = `(
   SELECT content FROM messages WHERE conversationId = @id
     AND content NOT LIKE @marker AND unfinished = 0
-  ORDER BY sortOrder DESC LIMIT 1
+  ORDER BY sortOrder DESC, rowid DESC LIMIT 1
 )`
 
 function insertMessageRow(
@@ -1044,22 +1050,25 @@ function claimSortOrder(
   conversationId: string,
   before: readonly string[] = []
 ): number {
-  const { slot, last } = stmt(
+  const next = stmt(
     db,
-    `SELECT
-       (SELECT MIN(sortOrder) FROM messages
-         WHERE conversationId = @id AND id IN (SELECT value FROM json_each(@before))) AS slot,
-       (SELECT MAX(sortOrder) FROM messages WHERE conversationId = @id) AS last`
-  ).get({ id: conversationId, before: JSON.stringify(before) }) as {
-    slot: number | null
-    last: number | null
+    `SELECT sortOrder, rowid AS rowId FROM messages
+     WHERE conversationId = ? AND id IN (SELECT value FROM json_each(?))
+     ORDER BY sortOrder, rowid LIMIT 1`
+  ).get(conversationId, JSON.stringify(before)) as RowPosition | undefined
+  if (!next) {
+    const { last } = stmt(
+      db,
+      'SELECT MAX(sortOrder) AS last FROM messages WHERE conversationId = ?'
+    ).get(conversationId) as { last: number | null }
+    return last === null ? 0 : last + 1
   }
-  if (slot === null) return last === null ? 0 : last + 1
   stmt(
     db,
-    'UPDATE messages SET sortOrder = sortOrder + 1 WHERE conversationId = ? AND sortOrder >= ?'
-  ).run(conversationId, slot)
-  return slot
+    `UPDATE messages SET sortOrder = sortOrder + 1
+     WHERE conversationId = ? AND (sortOrder, rowid) >= (?, ?)`
+  ).run(conversationId, next.sortOrder, next.rowId)
+  return next.sortOrder
 }
 
 export function createMessage(
@@ -1261,7 +1270,7 @@ export function getMessagesByConversation(
 
   const messageRows = stmt(
     db,
-    'SELECT * FROM messages WHERE conversationId = ? AND unfinished = 0 ORDER BY sortOrder ASC'
+    'SELECT * FROM messages WHERE conversationId = ? AND unfinished = 0 ORDER BY sortOrder, rowid'
   ).all(conversationId) as MessageRow[]
 
   if (messageRows.length === 0) return []
@@ -1288,9 +1297,9 @@ export function getMessagesByConversation(
 }
 
 /**
- * Cursor-paged read: walks `(conversationId, sortOrder)` descending from the newest, with
- * `beforeSortOrder` as an EXCLUSIVE upper bound, then reverses to ascending. Fetches limit+1 rows
- * so `hasMore` needs no second query, and bounds the parts load to the page's message ids.
+ * Cursor-paged read: walks `(sortOrder, rowid)` descending from the newest, with the cursor as an
+ * EXCLUSIVE upper bound, then reverses to ascending. Fetches limit+1 rows so `hasMore` needs no
+ * second query, and bounds the parts load to the page's message ids.
  */
 function getMessagesPage(
   db: Database.Database,
@@ -1298,27 +1307,31 @@ function getMessagesPage(
   options: ChatMessagesPageOptions
 ): ChatMessagesPage {
   const limit = Math.max(1, Math.floor(options.limit ?? CHAT_MESSAGES_PAGE_SIZE))
-  const beforeSortOrder = options.beforeSortOrder
+  // Row ids start at 1, so 0 leaves out every row at that position.
+  const { beforeSortOrder, beforeRowId = 0 } = options
   const unfinished = options.unfinished ? 1 : 0
 
   const probeRows = (
     beforeSortOrder !== undefined
       ? stmt(
           db,
-          'SELECT * FROM messages WHERE conversationId = ? AND unfinished <= ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
-        ).all(conversationId, unfinished, beforeSortOrder, limit + 1)
+          `SELECT rowid AS rowId, * FROM messages
+           WHERE conversationId = ? AND unfinished <= ? AND (sortOrder, rowid) < (?, ?)
+           ORDER BY sortOrder DESC, rowid DESC LIMIT ?`
+        ).all(conversationId, unfinished, beforeSortOrder, beforeRowId, limit + 1)
       : stmt(
           db,
-          'SELECT * FROM messages WHERE conversationId = ? AND unfinished <= ? ORDER BY sortOrder DESC LIMIT ?'
+          `SELECT rowid AS rowId, * FROM messages WHERE conversationId = ? AND unfinished <= ?
+           ORDER BY sortOrder DESC, rowid DESC LIMIT ?`
         ).all(conversationId, unfinished, limit + 1)
-  ) as MessageRow[]
+  ) as (MessageRow & RowPosition)[]
 
   const hasMore = probeRows.length > limit
   // Descending → the first `limit` rows are the page; reverse to ascending.
   const messageRows = probeRows.slice(0, limit).reverse()
 
   if (messageRows.length === 0) {
-    return { messages: [], hasMore: false, nextBeforeSortOrder: null }
+    return { messages: [], hasMore: false, nextBeforeSortOrder: null, nextBeforeRowId: null }
   }
 
   const partRows = stmt(
@@ -1342,7 +1355,8 @@ function getMessagesPage(
       messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
     ),
     hasMore,
-    nextBeforeSortOrder: messageRows[0].sortOrder
+    nextBeforeSortOrder: messageRows[0].sortOrder,
+    nextBeforeRowId: messageRows[0].rowId
   }
 }
 
