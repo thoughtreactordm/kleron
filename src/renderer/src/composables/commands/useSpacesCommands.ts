@@ -1,6 +1,7 @@
 import { watch } from 'vue'
 import { useCommandRegistry } from '../useCommandRegistry'
 import { useHubNewProject } from '../useHubNewProject'
+import { useHubSideChat } from '../useHubSideChat'
 import { useSpacesStrip } from '../useSpacesStrip'
 import { saveCurrentSpaceAsBlueprint } from '../useSaveSpaceAsBlueprint'
 import {
@@ -28,7 +29,9 @@ const ICONS: Partial<Record<SpacesMenuItemKind, string>> = {
 export function useSpacesCommands(): void {
   const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
   const strip = useSpacesStrip()
+  const sideChat = useHubSideChat()
 
+  registerAction('hub:open-needs-you-queue', () => sideChat.openQueue())
   registerAction('space:save-as-blueprint', () => void saveCurrentSpaceAsBlueprint())
   registerAction('hub:new-project', () => {
     strip.goHub()

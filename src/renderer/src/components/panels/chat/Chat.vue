@@ -620,6 +620,11 @@
               class="mb-2"
             />
 
+            <MidChatNeedsBar
+              v-if="embedded && !popover"
+              :exclude-conversation-id="effectiveConvId"
+            />
+
             <UChatPrompt
               ref="promptRef"
               v-model="input"
@@ -830,6 +835,7 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
 import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
+import MidChatNeedsBar from '@renderer/components/hub/MidChatNeedsBar.vue'
 import type { ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'

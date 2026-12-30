@@ -1682,6 +1682,12 @@ const HUB_SEEDS: CommandSeed[] = [
     label: 'Hub: New Project from Blueprint',
     category: 'Hub',
     icon: 'i-tabler-folder-plus'
+  },
+  {
+    id: 'hub:open-needs-you-queue',
+    label: 'Hub: Open Needs-You Queue',
+    category: 'Hub',
+    icon: 'i-tabler-inbox'
   }
 ]
 

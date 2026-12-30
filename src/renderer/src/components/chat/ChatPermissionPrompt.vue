@@ -13,6 +13,7 @@
         :file-path="planFilePath(req)"
         status="pending"
         :disabled="false"
+        :show-hotkeys="showOptionHotkeys"
         @approve="approvePlan(req)"
         @reject="rejectPlan(req)"
         @open-markdown="openPlanMarkdown(req)"
@@ -22,7 +23,7 @@
         v-else-if="req.toolName === 'AskUserQuestion'"
         tabindex="-1"
         class="fx-card rounded-lg border border-primary/40 bg-elevated/40"
-        @keydown.esc="dismissQuestion(req)"
+        @keydown.esc="!background && dismissQuestion(req)"
       >
         <div class="flex items-center gap-2 px-3 py-2">
           <UIcon
@@ -85,11 +86,11 @@
               class="flex flex-col gap-1"
             >
               <button
-                v-for="opt in currentQuestion(req).options"
+                v-for="(opt, oi) in currentQuestion(req).options"
                 :key="opt.label"
                 type="button"
                 :aria-pressed="isSelected(req.requestId, currentQuestionIndex(req), opt.label)"
-                class="flex flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors"
+                class="flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors"
                 :class="
                   isSelected(req.requestId, currentQuestionIndex(req), opt.label)
                     ? 'border-primary bg-primary/10 text-highlighted'
@@ -104,12 +105,21 @@
                   )
                 "
               >
-                <span class="type-item-title">{{ opt.label }}</span>
-                <span
-                  v-if="opt.description"
-                  class="text-xs text-muted"
-                  >{{ opt.description }}</span
-                >
+                <UKbd
+                  v-if="showOptionHotkeys && oi < 4"
+                  :value="String(oi + 1)"
+                  size="sm"
+                  class="mt-0.5 shrink-0"
+                  data-option-hotkey
+                />
+                <span class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+                  <span class="type-item-title">{{ opt.label }}</span>
+                  <span
+                    v-if="opt.description"
+                    class="text-xs text-muted"
+                    >{{ opt.description }}</span
+                  >
+                </span>
               </button>
             </div>
             <UTextarea
@@ -316,19 +326,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { reactive } from 'vue'
 import type { PermissionRequest } from '@shared/streamEvents'
-import { useChatStore } from '@renderer/stores/chat'
+import {
+  useInlinePermissionResolve,
+  type QuestionShape
+} from '@renderer/composables/useInlinePermissionResolve'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
-import { notifyError } from '@renderer/utils/notifyError'
 import ChatPlanCard from './ChatPlanCard.vue'
-import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
-import { permissionCardActions, toolResumeText, type PermissionCardActions } from './permissionCard'
+import { permissionCardActions, type PermissionCardActions } from './permissionCard'
 
-const props = defineProps<{
-  requests: PermissionRequest[]
-  conversationId: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    requests: PermissionRequest[]
+    conversationId: string | null
+    /** Force non-sticky permission mode updates (background spaces / Hub). */
+    background?: boolean
+    /** Render 1–4 hotkey badges on question options and 1–2 on plan cards (Queue mode). */
+    showOptionHotkeys?: boolean
+  }>(),
+  { background: false, showOptionHotkeys: false }
+)
 
 const emit = defineEmits<{
   /**
@@ -341,19 +359,13 @@ const emit = defineEmits<{
   lost: [text: string]
 }>()
 
-const store = useChatStore()
-
-// The store keys queues by conversation id; a live permission request can only
-// originate from a real (non-draft) stream session. Kept reactive so a focus
-// switch mid-prompt routes the decision to the right conversation.
-const convKey = computed(() => props.conversationId ?? '')
-
-interface QuestionShape {
-  question: string
-  header?: string
-  multiSelect?: boolean
-  options: { label: string; description?: string }[]
-}
+const resolver = useInlinePermissionResolve({
+  get background() {
+    return props.background
+  },
+  onResume: (_convId, text) => emit('resume', text),
+  onLost: (_convId, text) => emit('lost', text)
+})
 
 function questions(req: PermissionRequest): QuestionShape[] {
   return (req.toolInput.questions as QuestionShape[] | undefined) ?? []
@@ -365,39 +377,12 @@ function planContent(req: PermissionRequest): string {
 function planFilePath(req: PermissionRequest): string | undefined {
   return req.toolInput.planFilePath as string | undefined
 }
-const APPROVE_PLAN_TEXT = 'Approved — proceed with the plan.'
-const REJECT_PLAN_TEXT = 'Rejected — please revise the plan. Do not execute yet.'
 
 async function approvePlan(req: PermissionRequest): Promise<void> {
-  // Allowing ExitPlanMode releases the agent from plan mode; switching to Auto
-  // (acceptEdits) keeps the toggle in sync and stops the execution that follows
-  // from prompting on every edit.
-  const delivery = await store.allowPermission(convKey.value, req.requestId)
-  store.setPermissionModeFor(props.conversationId, 'auto')
-  if (delivery === 'resume') emit('resume', APPROVE_PLAN_TEXT)
-  else if (delivery === 'lost') reportLost(APPROVE_PLAN_TEXT)
-  else store.recordPermissionDecision(convKey.value, APPROVE_PLAN_TEXT, 'approved')
+  await resolver.approvePlan(props.conversationId, req)
 }
 async function rejectPlan(req: PermissionRequest): Promise<void> {
-  // Deny keeps the session in plan mode so the agent revises and re-presents.
-  const delivery = await store.denyPermission(
-    convKey.value,
-    req.requestId,
-    'The user rejected this plan. Revise it and present an updated plan — do not execute yet.'
-  )
-  store.setPermissionModeFor(props.conversationId, 'plan')
-  if (delivery === 'resume') emit('resume', REJECT_PLAN_TEXT)
-  else if (delivery === 'lost') reportLost(REJECT_PLAN_TEXT)
-  else store.recordPermissionDecision(convKey.value, REJECT_PLAN_TEXT, 'rejected')
-}
-
-function reportLost(text: string): void {
-  emit('lost', text)
-  notifyError({
-    title: "Your answer didn't reach the agent",
-    description:
-      "The agent's session has ended. Your answer is in the composer: send it to start the agent again."
-  })
+  await resolver.rejectPlan(props.conversationId, req)
 }
 
 function openPlanMarkdown(req: PermissionRequest): void {
@@ -474,45 +459,13 @@ function allAnswered(req: PermissionRequest): boolean {
 }
 async function submitAnswers(req: PermissionRequest): Promise<void> {
   try {
-    const sel = selFor(req.requestId)
-    const reqNotes = notesFor(req.requestId)
-    const answers: Record<string, string> = {}
-    const annotations: Record<string, { notes?: string }> = {}
-    questions(req).forEach((q, qi) => {
-      const labels = sel[qi] ?? []
-      const note = reqNotes[qi]?.trim()
-      answers[q.question] = labels.length ? labels.join(', ') : (note ?? '')
-      if (note) annotations[q.question] = { notes: note }
-    })
-    console.log('[PermissionPrompt] submitAnswers', {
-      convKey: convKey.value,
-      requestId: req.requestId,
-      answers,
-      annotations
-    })
-    // Snapshot the summary before the per-request selection state is cleared —
-    // both the echo and the resume prompt are built from it.
-    const summary = answerSummary(req)
-    const resumeText = resumePrompt(req)
-    const delivery = await store.answerQuestions(
-      convKey.value,
-      req.requestId,
-      answers,
-      Object.keys(annotations).length ? annotations : undefined
+    await resolver.submitQuestionAnswers(
+      props.conversationId,
+      req,
+      questions(req),
+      selFor(req.requestId),
+      notesFor(req.requestId)
     )
-    if (delivery === 'resume') {
-      // The tool call is gone (MCP client 60s timeout), so the answers have to
-      // travel as a user turn. That send writes its own transcript message —
-      // echoing here too would duplicate it.
-      emit('resume', resumeText)
-    } else if (delivery === 'lost') {
-      reportLost(resumeText)
-    } else {
-      // Delivered in-band: the agent is mid-turn and nothing else will render
-      // the answer, so echo it or the submit appears to hang on the prior
-      // loading line.
-      store.recordPermissionDecision(convKey.value, summary)
-    }
     delete selections[req.requestId]
     delete notes[req.requestId]
     delete stepIndex[req.requestId]
@@ -523,69 +476,19 @@ async function submitAnswers(req: PermissionRequest): Promise<void> {
 
 async function dismissQuestion(req: PermissionRequest): Promise<void> {
   try {
-    const plan = planQuestionDismiss(questions(req), notesFor(req.requestId))
-    if (plan.kind === 'answer') {
-      const summary = answerSummary(req)
-      const resumeText = resumePrompt(req)
-      const delivery = await store.answerQuestions(
-        convKey.value,
-        req.requestId,
-        plan.answers,
-        plan.annotations
-      )
-      if (delivery === 'resume') emit('resume', resumeText)
-      else if (delivery === 'lost') reportLost(resumeText)
-      else store.recordPermissionDecision(convKey.value, summary)
-    } else {
-      const delivery = await store.denyPermission(convKey.value, req.requestId, plan.message)
-      if (delivery === 'resume') emit('resume', DISMISS_RESUME_TEXT)
-      else if (delivery !== 'lost')
-        store.recordPermissionDecision(convKey.value, 'Dismissed the question without answering.')
-    }
+    await resolver.dismissQuestion(
+      props.conversationId,
+      req,
+      questions(req),
+      selFor(req.requestId),
+      notesFor(req.requestId)
+    )
     delete selections[req.requestId]
     delete notes[req.requestId]
     delete stepIndex[req.requestId]
   } catch (err) {
     console.error('[PermissionPrompt] dismissQuestion error:', err)
   }
-}
-
-/** Build a readable markdown summary of the user's selections for a question set. */
-function answerSummary(req: PermissionRequest): string {
-  const sel = selFor(req.requestId)
-  const reqNotes = notesFor(req.requestId)
-  return questions(req)
-    .map((q, qi) => {
-      const labels = sel[qi] ?? []
-      const note = reqNotes[qi]?.trim()
-      const label = q.header || q.question
-      const value = labels.length ? labels.join(', ') : (note ?? '')
-      let line = `**${label}:** ${value}`
-      // If options were picked AND a note added, surface the note on its own line.
-      if (labels.length && note) line += `\n\n_${note}_`
-      return line
-    })
-    .join('\n\n')
-}
-
-/**
- * The answers as a user turn, for when the agent's tool call has already been released. Unlike the
- * transcript echo it spells out each full question, since the model reads it cold and a bare
- * `Stack: Vue 3` header line is ambiguous out of context.
- */
-function resumePrompt(req: PermissionRequest): string {
-  const sel = selFor(req.requestId)
-  const reqNotes = notesFor(req.requestId)
-  const body = questions(req)
-    .map((q, qi) => {
-      const labels = sel[qi] ?? []
-      const note = reqNotes[qi]?.trim()
-      const value = labels.length ? labels.join(', ') : (note ?? '')
-      const line = `**${q.question}**\n${value}`
-      return labels.length && note ? `${line}\n\n_${note}_` : line
-    })
-    .join('\n\n')
-  return `Answers to your questions:\n\n${body}`
 }
 
 /** The raw shell command for shell-ish tools, or null when absent. */
@@ -660,30 +563,44 @@ async function decideTool(
   allow: boolean,
   optionId?: string
 ): Promise<void> {
-  const delivery = optionId
-    ? await store.choosePermissionOption(convKey.value, req.requestId, optionId)
-    : allow
-      ? await store.allowPermission(convKey.value, req.requestId)
-      : await store.denyPermission(convKey.value, req.requestId)
-  if (delivery === 'resume') emit('resume', toolResumeText(req.toolName, allow))
-  else if (delivery === 'lost' && !req.policyDenied) {
-    // A policy card's agent already has its answer, so dismissing one always reads as lost.
-    notifyError({
-      title: `Couldn't ${allow ? 'allow' : 'deny'} ${req.toolName}`,
-      description: "The agent's session has ended. Send a message to start it again."
-    })
-  }
+  await resolver.decideTool(props.conversationId, req, allow, optionId)
 }
 
 async function allowAlways(req: PermissionRequest): Promise<void> {
-  await decideTool(req, true)
-  // Kleron domain tools (kleron_*) are remembered per tool in agents.mcp.alwaysAllow, so they
-  // auto-approve without flipping the thread to Auto. HTTP-agentic brands (Ollama/OpenRouter/Kimi)
-  // have no Auto mode, so all their tools use that list. Everything else switches to Auto.
-  if (req.toolName.startsWith('kleron_') || store.isHttpAgenticConv(convKey.value)) {
-    store.addAlwaysAllowTool(req.toolName)
-  } else {
-    store.setPermissionModeFor(props.conversationId, 'auto')
-  }
+  await resolver.allowAlways(props.conversationId, req)
 }
+
+/**
+ * Queue-mode numeric hotkey (`1`–`4`) handler. Intentionally limited to `AskUserQuestion` options
+ * and `ExitPlanMode` choices so a stray number key can never auto-grant a gated shell/tool call.
+ */
+function triggerHotkey(digit: 1 | 2 | 3 | 4): boolean {
+  const req = props.requests[0]
+  if (!req) return false
+  if (req.toolName === 'AskUserQuestion') {
+    const q = currentQuestion(req)
+    const qi = currentQuestionIndex(req)
+    const opt = q?.options[digit - 1]
+    if (!opt) return false
+    toggleOption(req, qi, opt.label, q.multiSelect)
+    if (!q.multiSelect) {
+      if (isMultiStep(req) && !isLastStep(req)) nextStep(req)
+      else void submitAnswers(req)
+    }
+    return true
+  }
+  if (req.toolName === 'ExitPlanMode') {
+    if (digit === 1) {
+      void approvePlan(req)
+      return true
+    }
+    if (digit === 2) {
+      void rejectPlan(req)
+      return true
+    }
+  }
+  return false
+}
+
+defineExpose({ triggerHotkey })
 </script>

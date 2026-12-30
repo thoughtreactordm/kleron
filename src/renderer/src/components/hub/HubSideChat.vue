@@ -59,8 +59,17 @@ const ariaLabel = computed(() => {
   return 'Needs you queue'
 })
 
+function isEditableTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false
+  const tag = el.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (el.isContentEditable) return true
+  return !!el.closest('[contenteditable="true"], [contenteditable=""]')
+}
+
 function onEscape(e: KeyboardEvent): void {
   if (e.defaultPrevented) return
+  if (target.value?.kind === 'queue' && isEditableTarget(e.target)) return
   e.preventDefault()
   sideChat.close()
 }
