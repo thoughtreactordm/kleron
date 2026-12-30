@@ -52,7 +52,7 @@
               :space="row.space"
               :current="row.entry.id === liveId"
               :here="false"
-              hint="Click the card to switch"
+              hint="Click to open side chat · double-click to enter"
               :disabled="
                 renamingId === row.entry.id || menuId === row.entry.id || !strip.atHub.value
               "
@@ -71,17 +71,21 @@
                   :as="renamingId === row.entry.id ? 'div' : 'button'"
                   color="neutral"
                   variant="ghost"
-                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-[color,background-color,border-color,border-radius,box-shadow] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
+                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-14 text-start transition-[color,background-color,border-color,border-radius,box-shadow] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
                   :class="[
                     peeking
                       ? ''
-                      : row.space.attention.length
-                        ? 'ring-warning/40'
-                        : 'ring-default hover:ring-accented',
+                      : isSideChatSpace(row.entry.id)
+                        ? 'ring-primary/50'
+                        : row.space.attention.length
+                          ? 'ring-warning/40'
+                          : 'ring-default hover:ring-accented',
                     tabClass
                   ]"
                   :aria-current="row.entry.id === liveId ? 'true' : undefined"
-                  @click="onCardClick(row, dismiss)"
+                  :data-live-space-card="row.entry.id"
+                  @click="onLiveCardClick(row, dismiss)"
+                  @dblclick="onLiveCardDblClick(row, dismiss)"
                 >
                   <span class="flex items-center gap-2">
                     <SpaceMark
@@ -169,21 +173,35 @@
                 </UButton>
               </template>
             </SpacePeekPopover>
-            <UDropdownMenu
-              :items="menuItems(row)"
-              :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
-              size="sm"
-              @update:open="onCardMenu(row.entry.id, $event)"
-            >
-              <UButton
-                icon="i-tabler-dots"
-                :aria-label="`Actions for ${row.entry.name}`"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                class="absolute end-1.5 bottom-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-              />
-            </UDropdownMenu>
+            <div class="absolute end-1.5 bottom-1.5 flex items-center gap-0.5">
+              <UTooltip :text="`Go to ${row.entry.name}`">
+                <UButton
+                  icon="i-tabler-arrow-up-right"
+                  :aria-label="`Go to ${row.entry.name}`"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                  :data-live-space-enter="row.entry.id"
+                  @click.stop="open(row)"
+                />
+              </UTooltip>
+              <UDropdownMenu
+                :items="menuItems(row)"
+                :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
+                size="sm"
+                @update:open="onCardMenu(row.entry.id, $event)"
+              >
+                <UButton
+                  icon="i-tabler-dots"
+                  :aria-label="`Actions for ${row.entry.name}`"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                />
+              </UDropdownMenu>
+            </div>
           </div>
         </UContextMenu>
       </section>
@@ -326,6 +344,7 @@ import {
   useSpacesStrip,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { useSpaceMenu } from '@renderer/composables/useSpaceMenu'
 import { dropPin, pinnedIds, type FamiliarsSkip } from '@shared/spaces'
 import { sameLocalPath } from '@shared/platform'
@@ -337,6 +356,7 @@ import { timeAgo } from '@renderer/utils/timeAgo'
 const emit = defineEmits<{ enter: [id: string] }>()
 
 const strip = useSpacesStrip()
+const sideChat = useHubSideChat()
 const registry = strip.registry
 const spaceMenu = useSpaceMenu()
 const appStore = useAppStore()
@@ -378,7 +398,17 @@ const filteredInactive = computed(() => {
   return q ? inactive.value.filter((r) => r.entry.name.toLowerCase().includes(q)) : inactive.value
 })
 
-function onCardClick(row: SpaceRowData, dismiss: () => void): Promise<void> {
+function isSideChatSpace(id: string): boolean {
+  return sideChat.target.value?.kind === 'space' && sideChat.target.value.spaceId === id
+}
+
+function onLiveCardClick(row: SpaceRowData, dismiss: () => void): void {
+  if (renamingId.value === row.entry.id) return
+  dismiss()
+  sideChat.openSpace(row.entry.id, row.space.agents[0]?.conversationId ?? null)
+}
+
+function onLiveCardDblClick(row: SpaceRowData, dismiss: () => void): Promise<void> {
   dismiss()
   return open(row)
 }

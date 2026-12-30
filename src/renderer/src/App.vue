@@ -48,6 +48,10 @@
               :inert="id !== shownSpaceId"
             />
           </main>
+          <HubSideChat
+            v-if="!spacesStrip.atHub.value"
+            mode="floating"
+          />
         </div>
 
         <!-- The Hub is mounted only while home, so its chat never runs beside the space's. Its leave
@@ -169,6 +173,7 @@ import TopMenu from './components/TopMenu.vue'
 import SpacesStripShell from './components/hub/SpacesStripShell.vue'
 import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'
 import HubBackdrop from './components/hub/HubBackdrop.vue'
+import HubSideChat from './components/hub/HubSideChat.vue'
 import Hub from './views/Hub.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import SpaceVeil from './components/hub/SpaceVeil.vue'

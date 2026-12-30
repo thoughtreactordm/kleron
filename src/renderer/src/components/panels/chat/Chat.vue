@@ -310,6 +310,8 @@
                   <HubChatWelcome
                     v-else-if="embedded"
                     @pick="applySuggestion"
+                    @start-mission="onStartMission"
+                    @start-project="onStartProject"
                   />
                   <div
                     v-else
@@ -1011,6 +1013,19 @@ const showHubWelcome = computed(
 // A Hub starter fills the composer; the user can edit before sending.
 function applySuggestion(prompt: string): void {
   input.value = prompt
+  void nextTick(() => promptRef.value?.textareaRef?.focus())
+}
+
+// Mission mode starter hook (WS73-9 upgrades this to toggle the Mission chip & placeholder).
+function onStartMission(): void {
+  applySuggestion("Start a mission: what should be true when it's done?")
+}
+
+// Conversational New Project starter hook (WS73-12 upgrades this to Blueprint creation).
+function onStartProject(): void {
+  applySuggestion(
+    "Help me start a new project. Ask what I'm building, recommend a blueprint, and create it with kleron_create_project."
+  )
 }
 
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
