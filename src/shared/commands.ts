@@ -1678,6 +1678,12 @@ const BUG_REPORT_SEEDS: CommandSeed[] = [
 
 const HUB_SEEDS: CommandSeed[] = [
   {
+    id: 'hub:start-mission',
+    label: 'Hub: Start a Mission',
+    category: 'Hub',
+    icon: 'i-tabler-target-arrow'
+  },
+  {
     id: 'hub:new-project',
     label: 'Hub: New Project from Blueprint',
     category: 'Hub',

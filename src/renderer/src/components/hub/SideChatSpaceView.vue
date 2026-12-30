@@ -45,6 +45,26 @@
     </header>
 
     <div
+      v-if="
+        missionMilestone &&
+        (missionMilestone.milestone.worktreePath || missionMilestone.milestone.settlementStatus)
+      "
+      data-sidechat-mission-settlement
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-default bg-elevated/30 px-3 py-1.5"
+    >
+      <span class="truncate text-xs text-muted">
+        {{ missionMilestone.mission.title }}
+      </span>
+      <MissionSettlementBadge
+        :status="missionMilestone.milestone.settlementStatus"
+        :has-worktree="Boolean(missionMilestone.milestone.worktreePath)"
+        :show-actions="Boolean(missionMilestone.milestone.worktreePath)"
+        :busy-mode="missionsStore.settlingByMilestone[missionMilestone.milestone.id] ?? null"
+        @settle="onSettleMilestone"
+      />
+    </div>
+
+    <div
       ref="scrollerRef"
       class="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3"
     >
@@ -124,8 +144,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import SpaceMark from './SpaceMark.vue'
+import MissionSettlementBadge from './MissionSettlementBadge.vue'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
+import type { MissionSettlementMode } from '@shared/missions'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatSend } from '@renderer/composables/useChatSend'
@@ -134,6 +156,7 @@ import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
+import { useMissionsStore } from '@renderer/stores/missions'
 import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
@@ -148,6 +171,8 @@ const strip = useSpacesStrip()
 const needsYou = useNeedsYou()
 const chatStore = useChatStore()
 const appStore = useAppStore()
+const missionsStore = useMissionsStore()
+missionsStore.ensureLoaded()
 const { sendOrQueue } = useChatSend()
 
 const space = computed(() => strip.spaces.value.find((s) => s.id === props.spaceId) ?? null)
@@ -168,6 +193,28 @@ const activeConvId = computed<string | null>(() => {
   if (waitingItem?.target.kind === 'conversation') return waitingItem.target.conversationId
   return chatStore.spaceConversationIdFor(props.spaceId)
 })
+
+const missionMilestone = computed(() => missionsStore.missionForChildChat(activeConvId.value))
+
+async function onSettleMilestone(mode: MissionSettlementMode): Promise<void> {
+  const link = missionMilestone.value
+  if (!link) return
+  try {
+    const res = await missionsStore.settleMilestone({
+      missionId: link.mission.id,
+      milestoneId: link.milestone.id,
+      mode
+    })
+    if (res && !res.ok && res.error) {
+      notifyError({
+        title: `Couldn't settle "${link.milestone.title}"`,
+        description: res.error
+      })
+    }
+  } catch (err) {
+    notifyError({ title: `Couldn't settle "${link.milestone.title}"`, error: err })
+  }
+}
 
 provideChatConversation(activeConvId)
 

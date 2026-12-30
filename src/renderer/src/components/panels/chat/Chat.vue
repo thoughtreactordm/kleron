@@ -109,10 +109,24 @@
         </UChip>
       </DefineSidebarTrigger>
 
+      <!-- Pinned hairline Mission top bar for active Hub Mission threads and pending drafts. -->
+      <MissionTopBar
+        v-if="showMissionTopBar"
+        :mission="activeMission"
+        :pending-draft="activeMissionDraft"
+      >
+        <template
+          v-if="showSidebar"
+          #leading
+        >
+          <ReuseSidebarTrigger :integrated="true" />
+        </template>
+      </MissionTopBar>
+
       <!-- A Familiar's Hub thread owns its full-width tab/action bar and identity strip, hosting the
            Chats trigger on the leading edge of the tab bar. -->
       <SquadThreadHeader
-        v-if="hasSquadThreadHeader && threadFamiliar"
+        v-else-if="hasSquadThreadHeader && threadFamiliar"
         :key="threadFamiliar.id"
         v-model:tab="threadTab"
         :familiar="threadFamiliar"
@@ -163,6 +177,28 @@
             v-else-if="spinOffParent"
             :parent="spinOffParent"
           />
+          <!-- Quiet 1-line backlink when an In-Space chat belongs to a Hub Mission. -->
+          <div
+            v-else-if="inSpaceMissionLink"
+            data-mission-inspace-header
+            class="flex min-w-0 items-center gap-1.5 px-4 py-1.5"
+          >
+            <UIcon
+              name="i-tabler-target-arrow"
+              class="size-3.5 shrink-0 text-primary"
+            />
+            <UButton
+              :label="`Part of Mission: ${inSpaceMissionLink.title}`"
+              trailing-icon="i-tabler-arrow-up-right"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              class="min-w-0"
+              :ui="{ label: 'truncate' }"
+              data-mission-backlink
+              @click="openHubMission(inSpaceMissionLink.conversationId)"
+            />
+          </div>
         </div>
       </div>
 
@@ -308,13 +344,13 @@
                     </p>
                   </div>
                   <HubChatWelcome
-                    v-else-if="embedded"
+                    v-else-if="embedded && !activeMissionDraft && !activeMission"
                     @pick="applySuggestion"
                     @start-mission="onStartMission"
                     @start-project="onStartProject"
                   />
                   <div
-                    v-else
+                    v-else-if="!embedded"
                     class="flex flex-1 flex-col items-center justify-center py-16 text-center"
                   >
                     <UIcon
@@ -345,6 +381,37 @@
                   />
                 </template>
               </UChatMessages>
+              <!-- Mission pre-start confirmation gate and live collapsible milestone JobRows. -->
+              <div
+                v-if="activeMissionDraft || (activeMission && activeMission.milestones.length > 0)"
+                class="mx-auto w-full max-w-3xl px-8 pb-4"
+              >
+                <MissionDraftGate
+                  v-if="activeMissionDraft"
+                  :draft="activeMissionDraft"
+                  :starting="startingMission"
+                  @confirm="onConfirmStartMission"
+                  @cancel="onCancelMissionDraft"
+                />
+                <template v-if="activeMission && activeMission.milestones.length > 0">
+                  <USeparator
+                    :label="missionStreamLabel"
+                    class="my-4"
+                    data-mission-stream-separator
+                  />
+                  <div
+                    class="divide-y divide-default overflow-hidden rounded-xl border border-default bg-default"
+                    data-mission-job-list
+                  >
+                    <MissionJobRow
+                      v-for="ms in activeMission.milestones"
+                      :key="ms.id"
+                      :mission="activeMission"
+                      :milestone="ms"
+                    />
+                  </div>
+                </template>
+              </div>
               <!-- A stuck job ends with its ways out. -->
               <SquadJobStuck
                 v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
@@ -623,6 +690,7 @@
             <MidChatNeedsBar
               v-if="embedded && !popover"
               :exclude-conversation-id="effectiveConvId"
+              :exclude-conversation-ids="missionChildChatIds"
             />
 
             <UChatPrompt
@@ -635,10 +703,45 @@
               aria-label="Message"
               variant="subtle"
               class="w-full"
+              :class="isMissionDraftActive && 'border-primary/45'"
               :disabled="convReadOnly"
               @submit="onSubmit()"
               @keydown="onPromptKeydown"
             >
+              <template
+                v-if="isMissionDraftActive"
+                #header
+              >
+                <div
+                  data-mission-composer-chip
+                  class="flex flex-wrap items-center gap-2"
+                >
+                  <span
+                    class="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-xs font-medium text-primary"
+                  >
+                    <UIcon
+                      name="i-tabler-target-arrow"
+                      class="size-3.5 shrink-0"
+                    />
+                    <span>Mission</span>
+                    <button
+                      type="button"
+                      aria-label="Cancel Mission mode"
+                      data-mission-cancel-mode
+                      class="ms-0.5 inline-flex size-4 items-center justify-center rounded-full hover:bg-primary/15 cursor-pointer"
+                      @click="missionsStore.cancelMissionDraftMode()"
+                    >
+                      <UIcon
+                        name="i-tabler-x"
+                        class="size-3"
+                      />
+                    </button>
+                  </span>
+                  <span class="text-xs text-muted">
+                    Nothing starts until you approve the plan.
+                  </span>
+                </div>
+              </template>
               <template #footer>
                 <div class="flex w-full flex-col gap-1.5">
                   <div
@@ -798,6 +901,8 @@ import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/Familiar
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { atHub } from '@renderer/composables/hubState'
 import { useHubNewProject } from '@renderer/composables/useHubNewProject'
+import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { buildMissionKickoffPrompt, useMissionsStore } from '@renderer/stores/missions'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
@@ -836,6 +941,9 @@ import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
 import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
 import MidChatNeedsBar from '@renderer/components/hub/MidChatNeedsBar.vue'
+import MissionDraftGate from '@renderer/components/hub/MissionDraftGate.vue'
+import MissionJobRow from '@renderer/components/hub/MissionJobRow.vue'
+import MissionTopBar from '@renderer/components/hub/MissionTopBar.vue'
 import type { ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { isCustomCardHint, resolveCardHint } from '@shared/contextCards'
@@ -860,6 +968,8 @@ const endMountSpan = firstChatMountSpanRecorded
 
 const chatStore = useChatStore()
 const squadStatus = useSquadStatusStore()
+const missionsStore = useMissionsStore()
+missionsStore.ensureLoaded()
 const layoutStore = useLayoutStore()
 const { workspaceMode } = storeToRefs(layoutStore)
 const contextCardsStore = useContextCardsStore()
@@ -1012,9 +1122,65 @@ if (import.meta.env.DEV) {
 // streaming?', not the focused one's. Provided once here; injected where needed.
 provideChatConversation(effectiveConvId)
 
+const activeMission = computed(() =>
+  embedded && !popover && effectiveConvId.value
+    ? missionsStore.missionForConversation(effectiveConvId.value)
+    : null
+)
+const activeMissionDraft = computed(() =>
+  embedded && !popover ? missionsStore.pendingDraftFor(effectiveConvId.value) : null
+)
+const isMissionDraftActive = computed(() =>
+  Boolean(embedded && !popover && missionsStore.missionDraftMode)
+)
+const showMissionTopBar = computed(() =>
+  Boolean(embedded && !popover && (activeMission.value || activeMissionDraft.value))
+)
+const missionChildChatIds = computed(() =>
+  activeMission.value
+    ? activeMission.value.milestones
+        .map((ms) => ms.childChatId)
+        .filter((id): id is string => Boolean(id))
+    : []
+)
+const missionStreamLabel = computed(() => {
+  const m = activeMission.value
+  if (!m) return ''
+  const done = m.milestones.filter((ms) => ms.status === 'done').length
+  return `Milestones · ${done} of ${m.milestones.length} complete`
+})
+const inSpaceMissionLink = computed<{
+  missionId: string
+  conversationId: string
+  title: string
+} | null>(() => {
+  if (embedded) return null
+  const origin = hydratingSummary.value?.origin
+  if (origin?.kind === 'hub' && origin.missionId) {
+    const mission = missionsStore.missionById(origin.missionId)
+    return {
+      missionId: origin.missionId,
+      conversationId: mission?.conversationId ?? origin.conversationId,
+      title: mission?.title ?? 'Mission'
+    }
+  }
+  const child = missionsStore.missionForChildChat(effectiveConvId.value)
+  if (!child) return null
+  return {
+    missionId: child.mission.id,
+    conversationId: child.mission.conversationId,
+    title: child.mission.title
+  }
+})
+
 // The Hub chat's empty state fills the thread so it can sit against the composer.
 const showHubWelcome = computed(
-  () => embedded && convMessages.value.length === 0 && !convIsHydrating.value
+  () =>
+    embedded &&
+    convMessages.value.length === 0 &&
+    !convIsHydrating.value &&
+    !activeMissionDraft.value &&
+    !activeMission.value
 )
 
 // A Hub starter fills the composer; the user can edit before sending.
@@ -1023,9 +1189,41 @@ function applySuggestion(prompt: string): void {
   void nextTick(() => promptRef.value?.textareaRef?.focus())
 }
 
-// Mission mode starter hook (WS73-9 upgrades this to toggle the Mission chip & placeholder).
 function onStartMission(): void {
-  applySuggestion("Start a mission: what should be true when it's done?")
+  missionsStore.enterMissionDraftMode()
+  void nextTick(() => promptRef.value?.textareaRef?.focus())
+}
+
+const startingMission = ref(false)
+async function onConfirmStartMission(): Promise<void> {
+  const draft = activeMissionDraft.value
+  if (!draft || startingMission.value) return
+  startingMission.value = true
+  try {
+    const convId = effectiveConvId.value ?? (await chatStore.ensureConversation(draft.goal))
+    const mission = await missionsStore.confirmStartMission({
+      ...draft,
+      conversationId: convId
+    })
+    if (!mission) return
+    await onSubmit(buildMissionKickoffPrompt(mission))
+  } catch (err) {
+    notifyError({ title: "Couldn't start the Mission", error: err })
+  } finally {
+    startingMission.value = false
+  }
+}
+
+function onCancelMissionDraft(): void {
+  missionsStore.dismissMissionDraft()
+}
+
+function openHubMission(conversationId: string): void {
+  useSpacesStrip().goHub()
+  useHubNewProject().close()
+  chatStore
+    .switchConversation(conversationId)
+    .catch((err) => notifyError({ title: "Couldn't open the Mission thread", error: err }))
 }
 
 function onStartProject(): void {
@@ -1073,12 +1271,20 @@ const { parentOf } = useChatSpinOff()
 const spinOffParent = computed(() => parentOf(hydratingSummary.value ?? undefined))
 const hasCustomHeader = computed(
   () =>
-    hasSquadThreadHeader.value || !!jobChat.value || hasTintedHeader.value || !!spinOffParent.value
+    showMissionTopBar.value ||
+    hasSquadThreadHeader.value ||
+    !!jobChat.value ||
+    hasTintedHeader.value ||
+    !!spinOffParent.value ||
+    !!inSpaceMissionLink.value
 )
 
 // A spin-off (or anything else) can ask this panel's composer for focus.
 // Immediate: a freshly opened panel takes the request made as it opened.
 const promptRef = ref<{ textareaRef?: HTMLTextAreaElement | null } | null>(null)
+watch(isMissionDraftActive, (active) => {
+  if (active) void nextTick(() => promptRef.value?.textareaRef?.focus())
+})
 watch(
   () => chatStore.composerFocusRequest,
   (req) => {
@@ -1197,6 +1403,7 @@ const canSubmit = computed(
 )
 const promptPlaceholder = computed(() => {
   if (convReadOnly.value) return 'This chat is read-only (project closed)...'
+  if (isMissionDraftActive.value) return "What should be true when it's done?"
   if (threadFamiliar.value && !convIsStreaming.value) {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
     return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
@@ -2016,6 +2223,15 @@ async function onSubmit(reply?: string): Promise<void> {
     }
     if (!reply) input.value = ''
     void chatStore.renameConversation(effectiveConvId.value, title)
+    return
+  }
+
+  // Mission draft mode: capture the goal into the confirmation gate first so nothing runs until
+  // the user explicitly approves.
+  if (!reply && isMissionDraftActive.value) {
+    if (!text) return
+    input.value = ''
+    missionsStore.submitMissionDraft(effectiveConvId.value ?? '', text)
     return
   }
 

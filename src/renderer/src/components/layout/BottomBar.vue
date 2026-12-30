@@ -7,6 +7,23 @@
     <!-- Left: always-visible plan usage per signed-in provider. -->
     <BottomBarPlanUsage />
     <div class="ml-auto" />
+    <!-- Active Mission targeting this space: opens floating SideChat on its milestone or jumps to Hub. -->
+    <UTooltip
+      v-if="primarySpaceMission"
+      :text="`Active Mission: ${primarySpaceMission.title}`"
+    >
+      <UButton
+        icon="i-tabler-target-arrow"
+        :label="`Mission · ${primarySpaceMission.title}`"
+        size="2xs"
+        variant="ghost"
+        color="primary"
+        class="max-w-52"
+        :ui="{ label: 'truncate' }"
+        data-bottom-bar-mission-chip
+        @click="openSpaceMission(primarySpaceMission)"
+      />
+    </UTooltip>
     <!-- The active repo's newest check run; opens Checks. -->
     <CheckRunChip
       v-if="checks.activeRepoRun"
@@ -91,8 +108,15 @@
 import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { isMilestoneActiveInSpace, useMissionsStore } from '@renderer/stores/missions'
 import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { useHubNewProject } from '@renderer/composables/useHubNewProject'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
+import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
+import { notifyError } from '@renderer/utils/notifyError'
+import type { MissionWithMilestones } from '@shared/missions'
 import WidgetHost from './WidgetHost.vue'
 import BottomBarPlanUsage from './BottomBarPlanUsage.vue'
 import CheckRunChip from '@renderer/components/shared/CheckRunChip.vue'
@@ -102,6 +126,29 @@ const checks = useChecksStore()
 
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
+const missionsStore = useMissionsStore()
+missionsStore.ensureLoaded()
+const sideChat = useHubSideChat()
+const spacesStrip = useSpacesStrip()
+
+const spaceMissions = computed(() => missionsStore.activeMissionsForSpace(shownSpaceId.value))
+const primarySpaceMission = computed(() => spaceMissions.value[0] ?? null)
+
+function openSpaceMission(mission: MissionWithMilestones): void {
+  const spaceId = shownSpaceId.value
+  const milestone = spaceId
+    ? mission.milestones.find((ms) => isMilestoneActiveInSpace(ms, spaceId))
+    : null
+  if (spaceId && milestone) {
+    sideChat.openSpace(spaceId, milestone.childChatId)
+    return
+  }
+  spacesStrip.goHub()
+  useHubNewProject().close()
+  chatStore
+    .switchConversation(mission.conversationId)
+    .catch((err) => notifyError({ title: "Couldn't open the Mission thread", error: err }))
+}
 const needsInputCount = computed(() => chatStore.conversationsNeedingInput.length)
 function focusNeedsInput(): void {
   const id = chatStore.conversationsNeedingInput[0]

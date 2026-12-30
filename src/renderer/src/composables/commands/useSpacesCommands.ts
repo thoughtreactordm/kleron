@@ -4,6 +4,7 @@ import { useHubNewProject } from '../useHubNewProject'
 import { useHubSideChat } from '../useHubSideChat'
 import { useSpacesStrip } from '../useSpacesStrip'
 import { saveCurrentSpaceAsBlueprint } from '../useSaveSpaceAsBlueprint'
+import { useMissionsStore } from '@renderer/stores/missions'
 import {
   spacesPaletteCommands,
   type SpacesMenuItemKind,
@@ -36,6 +37,11 @@ export function useSpacesCommands(): void {
   registerAction('hub:new-project', () => {
     strip.goHub()
     useHubNewProject().open()
+  })
+  registerAction('hub:start-mission', () => {
+    strip.goHub()
+    useHubNewProject().close()
+    useMissionsStore().enterMissionDraftMode()
   })
 
   let registered = new Set<string>()

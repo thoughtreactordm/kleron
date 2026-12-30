@@ -16,6 +16,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useMissionsStore } from '@renderer/stores/missions'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -377,6 +378,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       squadThreads.install()
       useAgentRunsStore().init()
       useBackgroundTasksStore().init()
+      useMissionsStore().init()
       useUsageStore().init()
       useSignInAlerts()
       unsubscribers.push(
@@ -463,6 +465,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     destroyStdoutParser()
     useAgentRunsStore().destroy()
     useBackgroundTasksStore().destroy()
+    useMissionsStore().destroy()
     wellbeingStore.dispose()
     for (const unsubscribe of unsubscribers.splice(0)) unsubscribe()
     taskBindingsStore.teardown()
