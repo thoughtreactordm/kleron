@@ -8,6 +8,63 @@ export type MilestoneStatus = 'queued' | 'running' | 'needs-you' | 'done' | 'fai
 
 export type MilestoneTargetKind = 'space' | 'familiar'
 
+export type MissionSettlementStatus =
+  | 'unsettled'
+  | 'proposed'
+  | 'merging'
+  | 'merged'
+  | 'pr-opened'
+  | 'conflict'
+  | 'discarded'
+  | 'cleaned'
+
+export type MissionSettlementMode = 'inspect' | 'merge' | 'pr' | 'cleanup'
+
+export interface MissionSettlementSummary {
+  milestoneId: string
+  missionId: string
+  spaceId: string | null
+  branchName: string
+  worktreePath: string | null
+  targetBranch: string
+  commitCount: number
+  filesChanged: number
+  insertions: number
+  deletions: number
+  dirtyActiveCheckout: boolean
+  canFastForward: boolean
+  conflictFiles?: string[]
+  prUrl?: string
+  status: MissionSettlementStatus
+  message?: string
+}
+
+export interface MissionSettlementConflict {
+  files: string[]
+  reason: string
+  activeCheckoutUntouched: true
+}
+
+export interface MissionSettlementResult {
+  ok: boolean
+  mode: MissionSettlementMode
+  status: MissionSettlementStatus
+  summary?: MissionSettlementSummary
+  prUrl?: string
+  conflict?: MissionSettlementConflict
+  cleanedUp?: boolean
+  error?: string
+}
+
+export interface MissionSettlementRequest {
+  missionId: string
+  milestoneId: string
+  mode: MissionSettlementMode
+  targetBranch?: string
+  prTitle?: string
+  prBody?: string
+}
+
 export type MissionPauseReason =
   'child-failed' | 'app-restart' | 'max-auto-turns' | 'user' | (string & {})
 
@@ -37,7 +94,7 @@ export interface MissionMilestoneRecord {
   worktreePath: string | null
   branchName: string | null
   cardId: string | null
-  settlementStatus: string | null
+  settlementStatus: MissionSettlementStatus | null
   summary: string | null
   error: string | null
   createdAt: number
@@ -103,7 +160,7 @@ export interface AddMilestoneInput {
   worktreePath?: string | null
   branchName?: string | null
   cardId?: string | null
-  settlementStatus?: string | null
+  settlementStatus?: MissionSettlementStatus | null
   summary?: string | null
   error?: string | null
 }
@@ -119,7 +176,7 @@ export interface UpdateMilestoneInput {
   worktreePath?: string | null
   branchName?: string | null
   cardId?: string | null
-  settlementStatus?: string | null
+  settlementStatus?: MissionSettlementStatus | null
   summary?: string | null
   error?: string | null
 }

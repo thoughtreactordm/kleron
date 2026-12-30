@@ -19,11 +19,15 @@ import {
   type SpaceStatusReport
 } from '../../shared/spaces'
 import type { Conversation, ConversationOrigin } from '../../shared/chatDb'
-import { buildMissionWorktreeBranch } from '../../shared/missions'
+import {
+  buildMissionWorktreeBranch,
+  type MissionSettlementRequest,
+  type MissionSettlementResult
+} from '../../shared/missions'
 import type { PermissionMode } from '../../shared/adapters/types'
 import type { ReasoningEffort } from '../../shared/modelCapabilities'
 import type { ChatMessagePart, ChatMessageRole } from '../../shared/chat'
-import { defineTool, errMessage, textResult } from './core'
+import { declined, defineTool, errMessage, gateOr, textResult } from './core'
 import { gateHub, gateHubDispatch } from './gate'
 import { listSpaceEntries, resolveHubSpace, spacePmRoot, spaceStatusReport } from './spaces'
 
@@ -233,6 +237,7 @@ export interface MissionDispatchHooks {
     job: { id: string; title: string; state: string; branch: string }
     milestone: { id: string; status: string; childChatId: string | null }
   }>
+  settleMilestone?(input: MissionSettlementRequest): Promise<MissionSettlementResult>
 }
 
 let missionHooks: MissionDispatchHooks | null = null
@@ -479,6 +484,107 @@ export const missionDispatchFamiliar = defineTool({
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(`Couldn't dispatch to Familiar "${familiar}": ${errMessage(err)}`, true)
+    }
+  }
+})
+
+export const missionSettle = defineTool({
+  name: 'kleron_mission_settle',
+  description:
+    'Hub Missions: inspect, merge, open a GitHub PR for, or clean up a Mission milestone worktree. ' +
+    '`mode: "inspect"` is read-only and checks commits, diffstat, active checkout cleanliness, and ' +
+    'potential merge conflicts without touching any files. `mode: "merge"`, `"pr"`, and `"cleanup"` ' +
+    'require explicit user approval via an approval card before mutating git or opening a PR.',
+  inputSchema: {
+    missionId: z.string().min(1).describe('The Mission id'),
+    milestoneId: z.string().min(1).describe('The milestone id whose worktree to settle'),
+    mode: z
+      .enum(['inspect', 'merge', 'pr', 'cleanup'])
+      .describe(
+        'inspect (read-only diff and conflict check), merge (merge into target branch and clean up), ' +
+          'pr (push branch, open GitHub PR, and clean up local worktree), or cleanup (remove worktree and temporary branch)'
+      ),
+    targetBranch: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Target branch to inspect, merge, or target with a PR (defaults to the space active branch)'
+      ),
+    prTitle: z.string().min(1).optional().describe('Pull request title when mode is "pr"'),
+    prBody: z.string().optional().describe('Pull request body when mode is "pr"')
+  },
+  gate: gateHubDispatch,
+  async handler({ missionId, milestoneId, mode, targetBranch, prTitle, prBody }, ctx) {
+    if (!missionHooks?.settleMilestone) {
+      return textResult('Mission settlement is unavailable: the Kleron window is not ready.', true)
+    }
+
+    const request: MissionSettlementRequest = {
+      missionId,
+      milestoneId,
+      mode,
+      ...(targetBranch ? { targetBranch } : {}),
+      ...(prTitle ? { prTitle } : {}),
+      ...(prBody ? { prBody } : {})
+    }
+
+    if (mode !== 'inspect') {
+      // Preview details safely before asking for user approval so the approval card is concrete.
+      const preview =
+        mode === 'merge' || mode === 'pr'
+          ? await missionHooks
+              .settleMilestone({
+                missionId,
+                milestoneId,
+                mode: 'inspect',
+                ...(targetBranch ? { targetBranch } : {})
+              })
+              .catch(() => null)
+          : null
+
+      const summary = preview?.summary
+      const branchDesc = summary ? `"${summary.branchName}"` : `milestone ${milestoneId}`
+      const targetDesc = summary?.targetBranch
+        ? `"${summary.targetBranch}"`
+        : targetBranch
+          ? `"${targetBranch}"`
+          : 'the target branch'
+      const statsDesc = summary
+        ? ` (${summary.commitCount} commit${summary.commitCount === 1 ? '' : 's'}, ${summary.filesChanged} file${summary.filesChanged === 1 ? '' : 's'} changed)`
+        : ''
+      const actionMessage =
+        mode === 'merge'
+          ? `Merge Mission worktree ${branchDesc} into ${targetDesc}${statsDesc} and clean up the worktree?`
+          : mode === 'pr'
+            ? `Push Mission worktree ${branchDesc}, open a pull request targeting ${targetDesc}${statsDesc}, and clean up the local worktree?`
+            : `Remove Mission worktree and temporary branch for ${branchDesc}?`
+
+      const gate = await gateOr(
+        ctx,
+        'kleron_mission_settle',
+        {
+          missionId,
+          milestoneId,
+          mode,
+          ...(targetBranch ? { targetBranch } : {}),
+          ...(summary
+            ? { branchName: summary.branchName, targetBranch: summary.targetBranch }
+            : {}),
+          ...(prTitle ? { prTitle } : {})
+        },
+        actionMessage
+      )
+      if ('error' in gate) return gate.error
+      if (!gate.allowed) return declined(`settle milestone (${mode})`, gate.message)
+    }
+
+    try {
+      const result = await missionHooks.settleMilestone(request)
+      return textResult(JSON.stringify(result), !result.ok)
+    } catch (err) {
+      // surfaced: becomes the tool's error result
+      return textResult(`Couldn't settle milestone (${mode}): ${errMessage(err)}`, true)
     }
   }
 })
