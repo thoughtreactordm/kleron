@@ -2,10 +2,10 @@
   <section class="flex min-h-0 flex-col gap-2">
     <div
       v-if="needs.length"
-      class="max-h-[45%] shrink-0 overflow-auto rounded-xl border border-warning/35 bg-default"
+      class="max-h-[47%] shrink-0 overflow-auto rounded-xl border border-warning/35 bg-default"
     >
       <header
-        class="sticky top-0 z-10 flex items-center gap-2 bg-default px-3 pt-3 pb-2 text-warning"
+        class="sticky top-0 z-10 flex items-center gap-2 bg-default px-3 pt-3 pb-1 text-warning"
       >
         <UIcon
           name="i-tabler-alert-circle"
@@ -20,252 +20,233 @@
         />
       </header>
       <div
-        v-for="job in needs"
-        :key="job.id"
-        class="border-b border-default px-3 pb-3 last:border-0"
+        v-for="task in needs"
+        :key="task.id"
+        class="border-b border-default px-3 py-2.5 last:border-0"
       >
-        <UButton
-          block
-          variant="link"
-          color="neutral"
-          class="justify-between px-0 text-left"
-          @click="expanded = expanded === job.id ? -1 : job.id"
-        >
-          <span class="type-supporting text-muted"
-            >{{ spaces[job.space].name }} · {{ job.who }} · {{ job.time }}</span
-          >
-          <UIcon :name="expanded === job.id ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'" />
-        </UButton>
-        <p class="type-item-title text-highlighted">{{ job.question }}</p>
+        <p class="type-supporting text-muted">
+          {{ source(task) }} · {{ task.who }} · {{ task.time }}
+        </p>
+        <p class="type-item-title mt-1 text-highlighted">{{ task.question }}</p>
         <p
-          v-if="expanded === job.id"
+          v-if="task.options"
           class="type-supporting mt-1 leading-5 text-muted"
         >
-          {{ job.detail }}
+          {{ task.detail }}
         </p>
         <div class="mt-2 flex flex-wrap gap-1">
           <UButton
-            v-for="(choice, i) in job.options"
+            v-if="!task.options"
+            icon="i-tabler-file-description"
+            label="Review in chat"
+            size="xs"
+            variant="soft"
+            color="warning"
+            @click="emit('reply', task)"
+          />
+          <UButton
+            v-for="(choice, i) in task.options"
             :key="choice"
             size="xs"
             :color="i ? 'neutral' : 'warning'"
             :variant="i ? 'outline' : 'soft'"
             :label="choice"
-            @click="emit('answer', job.id, choice)"
+            @click="emit('answer', task.id, choice)"
           />
         </div>
       </div>
     </div>
     <div class="min-h-0 flex-1 overflow-auto rounded-xl border border-default bg-default">
-      <header class="flex items-center gap-2 px-3 pt-4 pb-2">
+      <header class="flex items-center gap-2 px-3 pt-3 pb-2">
         <UIcon
-          :name="['i-tabler-activity', 'i-tabler-layout-grid', 'i-tabler-route'][view]"
-          class="size-4 text-primary"
+          :name="quiet && !needs.length ? 'i-tabler-circle-check' : 'i-tabler-activity'"
+          class="size-4"
+          :class="quiet && !needs.length ? 'text-success' : 'text-primary'"
         />
         <h2 class="type-panel-title flex-1 text-highlighted">
-          {{ ['Activity', 'Spaces', 'Plans'][view] }}
+          {{ quiet && !needs.length ? 'All clear' : 'Activity' }}
         </h2>
         <span class="type-supporting text-muted">{{
-          running.length ? running.length + ' running' : needs.length ? 'Waiting' : 'All clear'
+          quiet ? done.length + ' finished' : running.length + ' running'
         }}</span>
       </header>
-      <div
-        v-for="group in groups"
-        :key="group.name"
-        class="mx-2 border-default py-1"
-        :class="view === 1 ? 'my-2 rounded-xl border bg-muted/40 p-1' : 'border-b last:border-0'"
-      >
-        <UButton
-          color="neutral"
-          variant="ghost"
-          block
-          class="gap-2 text-left"
-          :aria-expanded="!folded[group.name]"
-          @click="folded[group.name] = !folded[group.name]"
+      <div class="px-2 pb-2">
+        <UFieldGroup
+          v-if="!quiet || !recap"
+          size="xs"
+          class="mb-2 flex px-1"
         >
-          <UIcon
-            v-if="view === 1"
-            :name="spaces[group.index].icon"
-            :class="spaces[group.index].color"
+          <UButton
+            v-for="option in ['All', 'Hub', 'Spaces', 'Familiars']"
+            :key="option"
+            :label="option"
+            :color="filter === option ? 'primary' : 'neutral'"
+            :variant="filter === option ? 'soft' : 'outline'"
+            class="flex-1 justify-center"
+            @click="filter = option"
           />
-          <span class="type-item-title flex-1 text-highlighted">{{ group.name }}</span>
-          <span class="type-supporting text-muted tabular-nums">{{ group.count }}</span>
-          <UIcon
-            :name="folded[group.name] ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
-            class="size-3 text-muted"
-          />
-        </UButton>
+        </UFieldGroup>
+        <p
+          v-else
+          class="type-supporting px-1 pb-3 text-muted"
+        >
+          Since your last visit
+        </p>
         <div
-          v-if="view === 1 && folded[group.name]"
-          class="mx-2 mb-2 space-y-1"
+          v-for="group in groups"
+          :key="group.name"
+          class="border-t border-default py-1"
         >
-          <p class="type-supporting flex items-center gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            block
+            class="gap-2 text-left"
+            :aria-expanded="isOpen(group.name)"
+            @click="folded[group.name] = isOpen(group.name)"
+          >
             <UIcon
-              :name="group.list[0].state === 'done' ? 'i-tabler-circle-check' : 'i-tabler-activity'"
-              :class="
-                group.list[0].state === 'done'
-                  ? 'text-success'
-                  : group.list[0].state === 'waiting'
-                    ? 'text-warning'
-                    : 'text-info'
-              "
+              v-if="recap"
+              :name="'icon' in group ? group.icon : 'i-tabler-messages'"
+              class="size-4 text-muted"
             />
-            {{
-              group.list[0].state === 'done'
-                ? group.list[0].result
-                : group.list[0].who + ' · ' + group.list[0].title
-            }}
-          </p>
-          <p class="type-supporting text-muted">
-            {{ group.list.filter((t) => t.state === 'done').length }} finished · Updated
-            {{ group.list[0].time }} ago
-          </p>
-        </div>
-        <div
-          v-if="view === 2"
-          class="mx-2 mb-2 flex gap-1"
-          :aria-label="group.count"
-        >
-          <span
-            v-for="task in group.list"
-            :key="task.id"
-            class="h-1 flex-1 rounded-full"
-            :class="
-              task.state === 'done'
-                ? 'bg-success'
-                : task.state === 'waiting'
-                  ? 'bg-warning'
-                  : 'bg-info/50'
-            "
-          />
-        </div>
-        <div
-          v-if="view === 2"
-          class="mx-2 mb-2 rounded-lg bg-elevated/60 p-2"
-        >
-          <p class="type-supporting mb-1 flex items-center gap-2 text-primary">
+            <span class="type-item-title flex-1 text-highlighted">{{ group.name }}</span>
+            <span class="type-supporting text-muted tabular-nums">{{ group.list.length }}</span>
             <UIcon
-              name="i-tabler-arrow-forward-up"
-              class="size-4"
+              :name="isOpen(group.name) ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
+              class="size-3 text-muted"
             />
-            {{ nextStep(group.index, group.list) }}
-          </p>
+          </UButton>
           <p
-            v-if="group.index === 0"
-            class="type-supporting text-muted"
+            v-if="'summary' in group"
+            class="type-supporting mx-2 mb-3 leading-5 text-muted"
           >
-            Ask before publishing
+            {{ group.summary }}
           </p>
-        </div>
-        <template v-if="!folded[group.name]">
-          <div
-            v-for="task in group.list"
-            :key="task.id"
-            class="rounded-lg"
-            :class="selected === task.id && 'bg-elevated/60'"
-          >
-            <UButton
-              color="neutral"
-              variant="ghost"
-              block
-              class="items-start gap-2 py-2 text-left"
-              :aria-expanded="selected === task.id"
-              @click="selected = selected === task.id ? -1 : task.id"
-            >
-              <UIcon
-                v-if="task.state === 'done'"
-                name="i-tabler-circle-check"
-                class="mt-0.5 size-4 text-success"
-              />
-              <UIcon
-                v-else-if="task.state === 'waiting'"
-                name="i-tabler-alert-circle"
-                class="mt-0.5 size-4 text-warning"
-              />
-              <UIcon
-                v-else
-                name="i-tabler-loader-2"
-                class="mt-0.5 size-4 text-info motion-safe:animate-[spin_4s_linear_infinite]"
-              />
-              <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span class="type-item-title">{{ task.title }}</span>
-                <span class="type-supporting text-muted"
-                  >{{ view === 1 ? '' : spaces[task.space].name + ' · ' }}{{ task.who
-                  }}{{ task.state === 'waiting' ? ' · Needs you' : '' }}</span
-                >
-              </span>
-              <span class="type-supporting text-muted tabular-nums">{{ task.time }}</span>
-            </UButton>
+          <template v-if="isOpen(group.name)">
             <div
-              v-if="selected === task.id"
-              class="ps-8 pe-2 pb-2"
+              v-for="task in group.list"
+              :key="task.id"
+              class="rounded-lg"
+              :class="expanded(task.id) && !quiet && 'bg-elevated/60'"
             >
-              <p class="type-supporting mb-1 leading-5">
-                {{
-                  task.state === 'done'
-                    ? task.result
-                    : task.answer
-                      ? 'Sent “' + task.answer + '” to ' + task.who + '.'
-                      : task.detail
-                }}
-              </p>
               <UButton
-                size="xs"
-                label="Reply"
-                variant="soft"
-                icon="i-tabler-arrow-back-up"
-                @click="emit('reply', task)"
-              />
+                color="neutral"
+                variant="ghost"
+                block
+                class="items-start gap-2 py-2 text-left"
+                :aria-expanded="expanded(task.id)"
+                @click="selected[task.id] = !expanded(task.id)"
+              >
+                <UIcon
+                  :name="task.state === 'done' ? 'i-tabler-circle-check' : 'i-tabler-loader-2'"
+                  class="mt-0.5 size-4"
+                  :class="
+                    task.state === 'done'
+                      ? 'text-success'
+                      : 'text-info motion-safe:animate-[spin_4s_linear_infinite]'
+                  "
+                />
+                <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span class="type-item-title">{{ task.title }}</span>
+                  <span class="type-supporting text-muted"
+                    ><span :class="task.space === null && 'text-primary'">{{ source(task) }}</span>
+                    · {{ task.who }}{{ isFamiliar(task) ? ' · Familiar' : '' }}</span
+                  >
+                </span>
+                <span class="type-supporting text-muted tabular-nums">{{ task.time }}</span>
+              </UButton>
+              <div
+                v-if="expanded(task.id)"
+                class="ps-8 pe-2 pb-2"
+              >
+                <p class="type-supporting mb-1 leading-5">
+                  {{
+                    task.state === 'done'
+                      ? task.result
+                      : task.answer
+                        ? 'Sent “' + task.answer + '” to ' + task.who + '.'
+                        : task.detail
+                  }}
+                </p>
+                <UButton
+                  size="xs"
+                  :label="task.space === null ? 'Open chat' : 'Reply'"
+                  variant="soft"
+                  icon="i-tabler-arrow-back-up"
+                  @click="emit('reply', task)"
+                />
+              </div>
             </div>
-          </div>
-        </template>
+          </template>
+        </div>
+        <p
+          v-if="!groups.length"
+          class="type-supporting p-3 text-muted"
+        >
+          No matching activity.
+        </p>
       </div>
     </div>
   </section>
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { spaces, plans, type Work } from './fixtures'
-const props = defineProps<{ view: number; work: Work[] }>()
+import { familiars, source, type Work } from './fixtures'
+const props = defineProps<{ work: Work[]; quiet: boolean; recap: boolean }>()
 const emit = defineEmits<{ answer: [id: number, choice: string]; reply: [task: Work] }>()
-const expanded = ref(0)
-const selected = ref(-1)
-const folded = reactive<Record<string, boolean>>({
-  ...Object.fromEntries(spaces.map((s) => [s.name, true])),
-  [plans[1]]: true
-})
-function nextStep(index: number, list: Work[]): string {
-  if (list.some((t) => t.state === 'waiting'))
-    return index ? 'Waiting on link review' : 'Waiting on your decision'
-  if (list.every((t) => t.state === 'done'))
-    return index ? 'Review the audit' : 'Ready for sign-off'
-  return index ? 'Next · Draft fixes after review' : 'Auto · Run preview after checks'
+const filter = ref('All')
+const selected = reactive<Record<number, boolean>>({})
+function expanded(id: number): boolean {
+  return selected[id] ?? (props.quiet && !props.recap)
+}
+const folded = reactive<Record<string, boolean>>({})
+function isOpen(name: string): boolean {
+  return !(folded[name] ?? props.recap)
+}
+function isFamiliar(task: Work): boolean {
+  return familiars.some((f) => f.name === task.who)
 }
 const needs = computed(() => props.work.filter((t) => t.state === 'waiting'))
-const running = computed(() => props.work.filter((t) => t.state === 'running'))
+const visible = computed(() =>
+  props.work.filter(
+    (t) =>
+      filter.value === 'All' ||
+      (filter.value === 'Hub'
+        ? t.space === null
+        : filter.value === 'Spaces'
+          ? t.space !== null
+          : isFamiliar(t))
+  )
+)
+const running = computed(() => visible.value.filter((t) => t.state === 'running'))
+const done = computed(() => visible.value.filter((t) => t.state === 'done'))
 const groups = computed(() => {
-  const done = props.work.filter((t) => t.state === 'done')
-  if (props.view === 0)
-    return [running.value, done]
-      .map((list, index) => ({
-        name: index ? 'Recent results' : 'Running',
-        index,
-        list,
-        count: String(list.length)
-      }))
-      .filter((g) => g.list.length)
-  const bySpace = props.view === 1
-  return (bySpace ? spaces.map((s) => s.name) : plans)
-    .map((name, index) => {
-      const list = props.work.filter((t) => (bySpace ? t.space : t.plan) === index)
-      const finished = list.filter((t) => t.state === 'done').length
-      const count = bySpace
-        ? finished === list.length
-          ? 'Done'
-          : list.length - finished + ' open'
-        : finished + ' / ' + list.length + ' done'
-      return { name, index, list, count }
-    })
-    .filter((group) => group.list.length)
+  const all = props.recap
+    ? [
+        {
+          name: 'Friday demo',
+          icon: 'i-tabler-link',
+          summary: 'The demo build is ready. All 24 API checks and both layouts passed.',
+          list: done.value.filter((t) => t.linked)
+        },
+        {
+          name: 'Hub conversations',
+          icon: 'i-tabler-messages',
+          summary: 'Three names shortlisted and five launch checklists compared.',
+          list: done.value.filter((t) => t.space === null)
+        },
+        {
+          name: 'Documentation',
+          icon: 'i-tabler-notebook',
+          summary: 'Pip and Rydia flagged two outdated links across 46 pages.',
+          list: done.value.filter((t) => t.space === 2)
+        }
+      ]
+    : [
+        { name: 'Running', list: running.value },
+        { name: 'Recent results', list: done.value }
+      ]
+  return all.filter((group) => group.list.length)
 })
 </script>
