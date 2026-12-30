@@ -146,6 +146,21 @@ vi.mock('@renderer/composables/useSpacesStrip', async (importOriginal) => {
 
 import HubThreadsSection from '../HubThreadsSection.vue'
 import HubSpacesColumn from '../HubSpacesColumn.vue'
+import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
+
+const mockRoster = ref<SquadRosterEntry[]>([])
+const mockStatuses = ref<SquadFamiliarStatus[]>([])
+
+vi.mock('@renderer/composables/useSquadThreads', () => ({
+  useSquadThreads: () => ({
+    roster: mockRoster,
+    entry: (id: string) => mockRoster.value.find((f) => f.id === id),
+    nameOf: (id: string) => mockRoster.value.find((f) => f.id === id)?.name ?? id,
+    ensureThread: vi.fn(async (id: string) => `thread-${id}`),
+    openThread: vi.fn(),
+    openJobChat: vi.fn()
+  })
+}))
 
 function makeConv(
   over: Partial<ConversationSummary> & { id: string; title: string }
@@ -224,11 +239,19 @@ describe('HubThreadsSection (WS73-2 Unified Left Strip)', () => {
     mockConversationsNeedingInput.value = []
     mockSpaces.value = []
     mockEntries.value = []
+    mockRoster.value = []
+    mockStatuses.value = []
     stubWindowApi({
       spacesList: vi.fn(async () => []),
       chatListConversationSummaries: vi.fn(async () => []),
       chatListGroups: vi.fn(async () => []),
-      missionList: vi.fn(async () => [])
+      missionList: vi.fn(async () => []),
+      squadStatus: vi.fn(async () => mockStatuses.value),
+      squadAsks: vi.fn(async () => []),
+      squadListParked: vi.fn(async () => []),
+      squadSummary: vi.fn(async () => null),
+      squadList: vi.fn(async () => ({ familiars: [], skipped: [] })),
+      squadLibraryList: vi.fn(async () => [])
     })
   })
 
@@ -240,14 +263,21 @@ describe('HubThreadsSection (WS73-2 Unified Left Strip)', () => {
     document.body.innerHTML = ''
   })
 
-  it('handles New chat, New project, and Needs you quick actions while keeping SideChat user-controlled', async () => {
+  it('handles New chat, New project, and Needs you quick actions in HubSpacesColumn while keeping SideChat user-controlled', async () => {
     const newProject = useHubNewProject()
     const sideChat = useHubSideChat()
     mockHubConvId.value = 'conv-1'
     mockMissionDraftMode.value = true
     sideChat.openSpace('space-a')
 
-    ;({ wrapper } = mountInApp(HubThreadsSection))
+    ;({ wrapper } = mountInApp(HubSpacesColumn, {
+      global: {
+        stubs: {
+          UsageStrip: true,
+          SquadActivateModal: true
+        }
+      }
+    }))
     await settle()
 
     // Needs you is hidden when empty
@@ -355,7 +385,7 @@ describe('HubThreadsSection (WS73-2 Unified Left Strip)', () => {
     expect(mockSwitchConversation).toHaveBeenCalledWith('conv-m1')
   })
 
-  it('renders Hub chat groups, caps ungrouped chats at 5 with Show more, filters via search, and selects chats', async () => {
+  it('renders Hub chat groups, caps ungrouped chats at 5 with Show more, filters via query prop, and selects chats', async () => {
     const newProject = useHubNewProject()
     newProject.open()
 
@@ -374,8 +404,13 @@ describe('HubThreadsSection (WS73-2 Unified Left Strip)', () => {
       makeConv({ id: 'c-u6', title: 'Older shader experiment', updatedAt: 300 })
     ]
 
-    ;({ wrapper } = mountInApp(HubThreadsSection))
+    const threadsProps = reactive({ query: '' })
+    ;({ wrapper } = mountInApp(HubThreadsSection, { props: threadsProps }))
     await settle()
+
+    // Duplicate local search controls are gone (driven by universal sidebar search)
+    expect(wrapper.find('[data-hub-chats-search-toggle]').exists()).toBe(false)
+    expect(wrapper.find('[data-hub-chats-search]').exists()).toBe(false)
 
     // Group 1 expanded, Group 2 collapsed
     expect(wrapper.find('[data-hub-chat-group="grp-1"]').exists()).toBe(true)
@@ -398,12 +433,8 @@ describe('HubThreadsSection (WS73-2 Unified Left Strip)', () => {
     await settle()
     expect(wrapper.find('[data-hub-chat-row="c-u6"]').exists()).toBe(false)
 
-    // Toggle search and filter across collapsed groups + beyond ungrouped cap
-    await wrapper.find('[data-hub-chats-search-toggle]').trigger('click')
-    await settle()
-    const searchInput = wrapper.find('input[data-hub-chats-search]')
-    expect(searchInput.exists()).toBe(true)
-    await searchInput.setValue('shader')
+    // Passing query prop filters across collapsed groups + beyond ungrouped cap
+    threadsProps.query = 'shader'
     await settle()
 
     expect(wrapper.find('[data-hub-chat-row="c-grp-2"]').exists()).toBe(true)
@@ -415,6 +446,11 @@ describe('HubThreadsSection (WS73-2 Unified Left Strip)', () => {
     await settle()
     expect(newProject.isOpen.value).toBe(false)
     expect(mockSwitchConversation).toHaveBeenCalledWith('c-u6')
+
+    // Hides cleanly when query matches zero missions and zero chats
+    threadsProps.query = 'zzzz-no-match'
+    await settle()
+    expect(wrapper.find('[data-hub-threads-section]').exists()).toBe(false)
   })
 })
 
@@ -536,7 +572,7 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     document.body.innerHTML = ''
   })
 
-  it('keeps the column borderless over HubBackdrop with tactile fx-card live spaces and collapses inactive spaces', async () => {
+  it('keeps the column borderless, orders Spaces before Chats before Familiars, and collapses inactive spaces without a duplicate filter', async () => {
     const sideChat = useHubSideChat()
     ;({ wrapper } = mountInApp(HubSpacesColumn, {
       global: {
@@ -551,9 +587,21 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     const nav = wrapper.find('[data-hub-spaces-column]')
     expect(nav.classes()).not.toContain('hub-strip-scrim')
 
-    // Threads section + Familiars section both sit inside the unified scrollable area
-    expect(wrapper.find('[data-hub-threads-section]').exists()).toBe(true)
-    expect(wrapper.find('[data-hub-familiars-section]').exists()).toBe(true)
+    // Spaces -> Chats -> Familiars DOM order inside the unified scrollable area
+    const spacesSection = wrapper.find('[data-hub-spaces-section]')
+    const threadsSection = wrapper.find('[data-hub-threads-section]')
+    const familiarsSection = wrapper.find('[data-hub-familiars-section]')
+    expect(spacesSection.exists()).toBe(true)
+    expect(threadsSection.exists()).toBe(true)
+    expect(familiarsSection.exists()).toBe(true)
+    expect(
+      spacesSection.element.compareDocumentPosition(threadsSection.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      threadsSection.element.compareDocumentPosition(familiarsSection.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
 
     const kleronRow = wrapper.find('[data-live-space-card="space-a"]')
     const oscineRow = wrapper.find('[data-live-space-card="space-b"]')
@@ -583,7 +631,8 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     const colComp = wrapper.findComponent(HubSpacesColumn)
     expect(colComp.emitted('enter')).toEqual([['space-a']])
 
-    // Inactive spaces start collapsed when live spaces exist, and expand on toggle
+    // Inactive spaces sit inside the unified floating card, start collapsed, and have NO separate filter input
+    expect(wrapper.find('[data-hub-spaces-list-card]').exists()).toBe(true)
     const inactiveToggle = wrapper.find('[data-hub-inactive-toggle]')
     expect(inactiveToggle.exists()).toBe(true)
     expect(inactiveToggle.text()).toContain('Inactive · 1')
@@ -592,7 +641,131 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
 
     await inactiveToggle.trigger('click')
     await settle()
-    expect(wrapper.find('[data-hub-inactive-filter]').exists()).toBe(true)
+    expect(wrapper.find('[data-hub-inactive-filter]').exists()).toBe(false)
     expect(wrapper.text()).toContain('legacy-tool')
+  })
+
+  it('filters live/pinned/inactive spaces, missions, chats, and familiars from one top universal fuzzy search bar', async () => {
+    const now = Date.now()
+    mockSettings['familiar.enabled'] = true
+    mockEntries.value.push({
+      id: 'space-pinned',
+      kind: 'project',
+      name: 'synth-kit',
+      location: { type: 'local', path: '/repos/synth-kit' },
+      pinned: true,
+      lastOpened: new Date(now - 3600_000).toISOString()
+    })
+    mockSpaces.value.push({
+      id: 'space-pinned',
+      name: 'synth-kit',
+      location: 'Local',
+      branch: null,
+      pinned: true,
+      live: false,
+      suspended: false,
+      familiarsSkip: null,
+      openedAt: 0,
+      lastOpened: now - 3600_000,
+      attention: [],
+      agents: [],
+      devServers: [],
+      board: null,
+      path: '/repos/synth-kit'
+    })
+    mockMissions.value = [
+      makeMission({
+        id: 'm-1',
+        conversationId: 'conv-m1',
+        title: 'Docs migration',
+        goal: 'Move wiki to markdown'
+      })
+    ]
+    mockHubChatGroups.value = [makeGroup({ id: 'grp-1', name: 'Shaders', collapsed: true })]
+    mockHubConversations.value = [
+      makeConv({ id: 'c-1', title: 'Bloom pass tuning', groupId: 'grp-1', updatedAt: 900 }),
+      makeConv({ id: 'c-2', title: 'Release notes', updatedAt: 800 })
+    ]
+    mockRoster.value = [
+      {
+        id: 'vivi',
+        name: 'Vivi',
+        avatar: { species: 'cat', color: 'slate' },
+        outcome: 'Keep documentation crisp',
+        on: true,
+        agent: null
+      }
+    ]
+    stubWindowApi({
+      spacesList: vi.fn(async () => mockEntries.value),
+      chatListConversationSummaries: vi.fn(async () => mockHubConversations.value),
+      chatListGroups: vi.fn(async () => mockHubChatGroups.value),
+      missionList: vi.fn(async () => mockMissions.value),
+      squadStatus: vi.fn(async () => []),
+      squadAsks: vi.fn(async () => []),
+      squadListParked: vi.fn(async () => []),
+      squadSummary: vi.fn(async () => null),
+      squadList: vi.fn(async () => ({ familiars: [], skipped: [] })),
+      squadLibraryList: vi.fn(async () => [])
+    })
+
+    ;({ wrapper } = mountInApp(HubSpacesColumn, {
+      global: {
+        stubs: {
+          FamiliarAvatar: true,
+          UsageStrip: true,
+          SquadActivateModal: true
+        }
+      }
+    }))
+    await settle(4)
+
+    const searchInput = wrapper.find('input[data-hub-sidebar-search]')
+    expect(searchInput.exists()).toBe(true)
+
+    // Matches live space by branch
+    await searchInput.setValue('ws73')
+    await settle()
+    expect(wrapper.find('[data-live-space-card="space-a"]').exists()).toBe(true)
+    expect(wrapper.find('[data-live-space-card="space-b"]').exists()).toBe(false)
+    expect(wrapper.find('[data-hub-threads-section]').exists()).toBe(false)
+    expect(wrapper.find('[data-hub-familiars-section]').exists()).toBe(false)
+
+    // Matches inactive space and auto-expands Inactive without manual toggle
+    await searchInput.setValue('legacy')
+    await settle()
+    expect(wrapper.text()).toContain('legacy-tool')
+    expect(wrapper.find('[data-live-space-card="space-a"]').exists()).toBe(false)
+
+    // Matches pinned space
+    await searchInput.setValue('synth')
+    await settle()
+    expect(wrapper.find('[data-hub-pinned-spaces]').text()).toContain('synth-kit')
+
+    // Matches mission by goal + familiar by outcome simultaneously
+    await searchInput.setValue('doc')
+    await settle()
+    expect(wrapper.find('[data-hub-mission-row="m-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-familiar-row="vivi"]').exists()).toBe(true)
+
+    // Matches chat inside collapsed group
+    await searchInput.setValue('bloom')
+    await settle()
+    expect(wrapper.find('[data-hub-chat-row="c-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-hub-chat-row="c-2"]').exists()).toBe(false)
+
+    // Shows unified empty search message when nothing matches
+    await searchInput.setValue('nonexistent-xyz-999')
+    await settle()
+    const emptyMsg = wrapper.find('[data-hub-sidebar-empty-search]')
+    expect(emptyMsg.exists()).toBe(true)
+    expect(emptyMsg.text()).toContain('No matches for “nonexistent-xyz-999”')
+
+    // Escape clears search and restores everything
+    await searchInput.trigger('keydown.escape')
+    await settle()
+    expect(wrapper.find('[data-hub-sidebar-empty-search]').exists()).toBe(false)
+    expect(wrapper.find('[data-live-space-card="space-a"]').exists()).toBe(true)
+    expect(wrapper.find('[data-familiar-row="vivi"]').exists()).toBe(true)
   })
 })

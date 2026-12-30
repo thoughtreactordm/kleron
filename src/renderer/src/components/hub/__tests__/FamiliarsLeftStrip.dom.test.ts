@@ -206,14 +206,15 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders expanded Left Strip Familiar rows with live status and opens HubSideChat on click', async () => {
+  it('renders expanded Left Strip Familiar fx-cards with large gazing avatars and opens HubSideChat on click', async () => {
     const sideChat = useHubSideChat()
     ;({ wrapper } = mountInApp(HubSpacesColumn, {
       global: {
         stubs: {
           FamiliarAvatar: {
-            props: ['expression', 'size'],
-            template: '<span data-stub-avatar :data-expr="expression" :data-size="size" />'
+            props: ['expression', 'size', 'gaze'],
+            template:
+              '<span data-stub-avatar :data-expr="expression" :data-size="size" :data-gaze="gaze" />'
           },
           UsageStrip: true,
           SquadActivateModal: true
@@ -222,17 +223,29 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
     }))
     await settle(4)
 
-    expect(wrapper.find('[data-hub-familiars-section]').exists()).toBe(true)
+    const familiarsSection = wrapper.find('[data-hub-familiars-section]')
+    expect(familiarsSection.exists()).toBe(true)
+    expect(familiarsSection.find('.fx-divider-h').exists()).toBe(false)
 
     const viviRow = wrapper.find('[data-familiar-row="vivi"]')
     const orinRow = wrapper.find('[data-familiar-row="orin"]')
     expect(viviRow.exists()).toBe(true)
     expect(orinRow.exists()).toBe(true)
 
-    // Unified presentFamiliarStatus copy + live expressions
+    // Pin 1: tactile fx-card + bg-default surface for seamless TabJoinSeam peeks
+    expect(viviRow.classes()).toContain('fx-card')
+    expect(viviRow.classes()).toContain('bg-default')
+    expect(viviRow.classes()).toContain('ring')
+
+    // Unified presentFamiliarStatus copy + bigger live avatars (>= 44px) with wide cursor gaze (>= 400px)
     expect(viviRow.find('[data-familiar-row-status="vivi"]').text()).toBe('Needs you (2)')
     expect(viviRow.find('[data-stub-avatar]').attributes('data-expr')).toBe('needs')
-    expect(viviRow.find('[data-stub-avatar]').attributes('data-size')).toBe('28')
+    expect(
+      Number(viviRow.find('[data-stub-avatar]').attributes('data-size'))
+    ).toBeGreaterThanOrEqual(44)
+    expect(
+      Number(viviRow.find('[data-stub-avatar]').attributes('data-gaze'))
+    ).toBeGreaterThanOrEqual(400)
     expect(orinRow.find('[data-familiar-row-status="orin"]').text()).toBe('Fix flaky vitest run')
     expect(orinRow.find('[data-stub-avatar]').attributes('data-expr')).toBe('working')
 
@@ -325,7 +338,7 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
     expect(wrapper.find('[data-stub-activate-modal]').exists()).toBe(true)
   })
 
-  it('renders pure FamiliarAvatar tiles in folded strip without duplicate global pause and routes clicks to HubSideChat', async () => {
+  it('renders pure FamiliarAvatar tiles in folded strip with bg-default ring + wide gaze and routes clicks to HubSideChat', async () => {
     mockAtHub.value = false
     mockSummary.value = {
       ...mockSummary.value!,
@@ -336,8 +349,9 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
       global: {
         stubs: {
           FamiliarAvatar: {
-            props: ['expression'],
-            template: '<span data-stub-tile-avatar :data-expr="expression" />'
+            props: ['expression', 'size', 'gaze'],
+            template:
+              '<span data-stub-tile-avatar :data-expr="expression" :data-size="size" :data-gaze="gaze" />'
           }
         }
       }
@@ -350,6 +364,14 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
 
     const orinTile = wrapper.find('[data-familiar-tile="orin"]')
     expect(orinTile.exists()).toBe(true)
+    expect(orinTile.classes()).toContain('bg-default')
+    expect(orinTile.classes()).toContain('ring')
+    expect(
+      Number(orinTile.find('[data-stub-tile-avatar]').attributes('data-size'))
+    ).toBeGreaterThanOrEqual(44)
+    expect(
+      Number(orinTile.find('[data-stub-tile-avatar]').attributes('data-gaze'))
+    ).toBeGreaterThanOrEqual(400)
     await orinTile.trigger('click')
     await settle()
 

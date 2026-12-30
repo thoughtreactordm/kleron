@@ -211,7 +211,13 @@ describe('SpacePeek clickable rows & Hub UsageStrip (WS73-2)', () => {
     ;({ wrapper } = mountInApp(UsageStrip))
     await settle()
 
-    expect(wrapper.find('[data-hub-usage-strip]').exists()).toBe(true)
+    const usageStrip = wrapper.find('[data-hub-usage-strip]')
+    expect(usageStrip.exists()).toBe(true)
+    expect(usageStrip.classes()).toContain('rounded-xl')
+    expect(usageStrip.classes()).toContain('ring-1')
+    // Pin 4: no duplicate fx-divider-h or double border-t rule inside UsageStrip
+    expect(usageStrip.find('.fx-divider-h').exists()).toBe(false)
+    expect(usageStrip.find('.border-t').exists()).toBe(false)
     expect(wrapper.text()).toContain('Usage')
 
     const claudeRow = wrapper.find('[data-usage-strip-row="claude"]')
@@ -235,5 +241,14 @@ describe('SpacePeek clickable rows & Hub UsageStrip (WS73-2)', () => {
     mockSettings['hub.showUsageInStrip'] = false
     await settle()
     expect(wrapper.find('[data-hub-usage-strip]').exists()).toBe(false)
+  })
+
+  it('renders nothing in UsageStrip when there are zero usage chips (no ghost border)', async () => {
+    mockSettings['hub.showUsageInStrip'] = true
+    ;({ wrapper } = mountInApp(UsageStrip))
+    await settle()
+
+    expect(wrapper.find('[data-hub-usage-strip]').exists()).toBe(false)
+    expect(wrapper.find('.fx-divider-h').exists()).toBe(false)
   })
 })

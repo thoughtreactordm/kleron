@@ -17,17 +17,23 @@
       :align="side === 'top' ? 'start' : 'end'"
       @peek="onPeek"
     >
-      <template #default="{ triggerRef, tabClass, dismiss }">
+      <template #default="{ triggerRef, tabClass, open: peeking, dismiss }">
         <UButton
           :ref="triggerRef"
           :aria-label="label"
           color="neutral"
           variant="ghost"
-          class="fx-raised size-12 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity]"
+          class="fx-raised size-12 justify-center rounded-xl ring bg-default p-0 transition-[color,background-color,border-color,border-radius,box-shadow,opacity] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
           :class="[
+            peeking
+              ? ''
+              : active
+                ? 'ring-primary/50'
+                : presented.hasAsks
+                  ? 'ring-warning/40'
+                  : 'ring-default hover:ring-accented',
             tabClass,
-            active && 'ring-1 ring-primary/50',
-            asleep && !open && 'opacity-50',
+            asleep && !peeking && 'opacity-50',
             over && 'bg-primary/10 ring-2 ring-primary/50'
           ]"
           :data-familiar-tile="familiar.id"
@@ -40,9 +46,9 @@
           <FamiliarAvatar
             :look="look"
             :expression="expression"
-            :size="44"
+            :size="46"
             :badge="false"
-            :gaze="160"
+            :gaze="440"
             :seed="familiar.id"
           />
         </UButton>

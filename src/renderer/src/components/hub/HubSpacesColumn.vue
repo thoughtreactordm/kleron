@@ -4,15 +4,96 @@
        so fx-card rings, focus rings, and TabJoinSeam popovers align cleanly. -->
   <nav
     aria-label="Spaces"
-    class="flex w-75 flex-col gap-3 px-1 py-3 select-none"
+    class="flex w-75 flex-col gap-2.5 px-1 py-3 select-none"
     data-hub-spaces-column
   >
-    <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2">
-      <HubThreadsSection />
+    <!-- Universal fuzzy search across spaces, missions, chats, and familiars -->
+    <div class="px-2">
+      <UInput
+        v-model="sidebarQuery"
+        aria-label="Search spaces, chats, familiars"
+        icon="i-tabler-search"
+        placeholder="Search spaces, chats, familiars…"
+        size="sm"
+        class="w-full"
+        data-hub-sidebar-search
+        :ui="{ trailing: 'pointer-events-auto' }"
+        @keydown.escape="clearSidebarQuery"
+      >
+        <template
+          v-if="sidebarQuery"
+          #trailing
+        >
+          <UButton
+            icon="i-tabler-x"
+            size="2xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Clear search"
+            data-hub-sidebar-search-clear
+            @click="sidebarQuery = ''"
+          />
+        </template>
+      </UInput>
+    </div>
 
-      <!-- Spaces: tactile fx-card rows for live spaces (matching Kleron's TabJoinSeam peek sheet),
-           compact rows for pinned and collapsible inactive spaces. -->
+    <!-- Compact 2-up Quick Actions + conditional Needs you queue trigger -->
+    <div
+      class="flex flex-col gap-1.5 px-2"
+      data-hub-quick-actions
+    >
+      <div class="grid grid-cols-2 gap-1.5">
+        <UButton
+          variant="subtle"
+          color="neutral"
+          size="xs"
+          icon="i-tabler-edit"
+          label="New chat"
+          block
+          data-hub-action="new-chat"
+          :class="isNewChatActive && 'bg-elevated/80 text-highlighted ring-primary/40'"
+          @click="onNewChat"
+        />
+        <UButton
+          variant="subtle"
+          color="neutral"
+          size="xs"
+          icon="i-tabler-plus"
+          label="New project"
+          block
+          data-hub-action="new-project"
+          :class="newProject.isOpen.value && 'bg-elevated/80 text-highlighted ring-primary/40'"
+          @click="onNewProject"
+        />
+      </div>
+      <UButton
+        v-if="needsYou.length > 0"
+        variant="soft"
+        color="warning"
+        size="xs"
+        icon="i-tabler-inbox"
+        block
+        data-hub-action="needs-you"
+        class="justify-start"
+        :class="sideChat.target.value?.kind === 'queue' && 'ring-1 ring-warning/50'"
+        @click="sideChat.openQueue()"
+      >
+        <span class="min-w-0 flex-1 truncate text-start">Needs you</span>
+        <template #trailing>
+          <span
+            class="ms-auto font-mono text-xs tabular-nums"
+            data-hub-needs-you-count
+            >{{ needsYou.length }}</span
+          >
+        </template>
+      </UButton>
+    </div>
+
+    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2">
+      <!-- 1. Spaces: tactile fx-card rows for live spaces (matching Kleron's TabJoinSeam peek sheet),
+           and a unified floating surface for pinned + collapsible inactive spaces. -->
       <section
+        v-if="!isSearching || spacesHasMatches"
         aria-label="Spaces"
         class="flex flex-col gap-2"
         data-hub-spaces-section
@@ -35,12 +116,12 @@
              The outer ring holds in resting and peeking states so the card's top edge and inset
              Sheen rim stay pixel-aligned with the TabJoinSeam bridge and SpacePeekPopover. -->
         <div
-          v-if="active.length"
+          v-if="filteredActive.length"
           class="flex flex-col gap-2"
           data-hub-live-spaces
         >
           <UContextMenu
-            v-for="row in active"
+            v-for="row in filteredActive"
             :key="row.entry.id"
             :items="menuItems(row)"
             :content="{ onCloseAutoFocus: keepEditFocus }"
@@ -172,86 +253,83 @@
           </UContextMenu>
         </div>
 
-        <!-- Pinned but not live: their order is the strip's slot order. -->
+        <!-- Pinned & Inactive spaces in one unified floating surface for legibility over HubBackdrop -->
         <div
-          v-if="pinned.length"
-          class="flex flex-col gap-0.5 pt-1"
-          data-hub-pinned-spaces
+          v-if="filteredPinned.length || filteredInactive.length"
+          class="flex flex-col gap-1.5 rounded-xl bg-default/80 p-1.5 ring-1 ring-default/70 backdrop-blur-sm"
+          data-hub-spaces-list-card
         >
-          <p class="type-section-label px-2 text-dimmed">Pinned</p>
+          <!-- Pinned but not live: their order is the strip's slot order. -->
           <div
-            class="flex flex-col"
-            role="list"
+            v-if="filteredPinned.length"
+            class="flex flex-col gap-0.5"
+            data-hub-pinned-spaces
           >
-            <UContextMenu
-              v-for="row in pinned"
-              :key="row.entry.id"
-              :items="menuItems(row)"
-              :content="{ onCloseAutoFocus: keepEditFocus }"
+            <p class="type-section-label px-2 pt-0.5 text-dimmed">Pinned</p>
+            <div
+              class="flex flex-col"
+              role="list"
             >
-              <div
-                role="listitem"
-                class="group relative rounded-lg"
-                :class="[
-                  dropTargetId === row.entry.id && 'ring-1 ring-primary',
-                  renamingId !== row.entry.id && 'cursor-grab active:cursor-grabbing'
-                ]"
-                :draggable="renamingId !== row.entry.id"
-                @dragstart="onDragStart($event, row.entry.id)"
-                @dragover="onDragOver($event, row.entry.id)"
-                @dragleave="dropTargetId = null"
-                @drop="onDrop($event, row.entry.id)"
-                @dragend="endDrag"
+              <UContextMenu
+                v-for="row in filteredPinned"
+                :key="row.entry.id"
+                :items="menuItems(row)"
+                :content="{ onCloseAutoFocus: keepEditFocus }"
               >
-                <SpaceRow
-                  v-model:draft="renameDraft"
-                  :row="row"
-                  :renaming="renamingId === row.entry.id"
-                  :items="menuItems(row)"
-                  :keep-focus="keepEditFocus"
-                  @open="open(row)"
-                  @commit="commitRename"
-                  @cancel="cancelRename"
-                />
-              </div>
-            </UContextMenu>
-          </div>
-        </div>
-
-        <!-- Collapsible Inactive subsection -->
-        <div
-          v-if="inactive.length"
-          class="flex flex-col gap-1 pt-1"
-          data-hub-inactive-spaces
-        >
-          <button
-            type="button"
-            :aria-expanded="inactiveExpanded"
-            data-hub-inactive-toggle
-            class="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
-            @click="toggleInactive"
-          >
-            <UIcon
-              :name="inactiveExpanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
-              class="size-3.5 shrink-0 text-dimmed"
-              aria-hidden="true"
-            />
-            <span class="type-section-label">Inactive · {{ inactive.length }}</span>
-          </button>
-
-          <template v-if="inactiveExpanded">
-            <div class="px-1">
-              <UInput
-                v-model="filter"
-                aria-label="Filter spaces"
-                icon="i-tabler-search"
-                placeholder="Filter spaces…"
-                size="xs"
-                variant="soft"
-                data-hub-inactive-filter
-              />
+                <div
+                  role="listitem"
+                  class="group relative rounded-lg"
+                  :class="[
+                    dropTargetId === row.entry.id && 'ring-1 ring-primary',
+                    renamingId !== row.entry.id && 'cursor-grab active:cursor-grabbing'
+                  ]"
+                  :draggable="renamingId !== row.entry.id"
+                  @dragstart="onDragStart($event, row.entry.id)"
+                  @dragover="onDragOver($event, row.entry.id)"
+                  @dragleave="dropTargetId = null"
+                  @drop="onDrop($event, row.entry.id)"
+                  @dragend="endDrag"
+                >
+                  <SpaceRow
+                    v-model:draft="renameDraft"
+                    :row="row"
+                    :renaming="renamingId === row.entry.id"
+                    :items="menuItems(row)"
+                    :keep-focus="keepEditFocus"
+                    @open="open(row)"
+                    @commit="commitRename"
+                    @cancel="cancelRename"
+                  />
+                </div>
+              </UContextMenu>
             </div>
-            <div class="flex flex-col">
+          </div>
+
+          <!-- Collapsible Inactive subsection (auto-expands when universal search matches) -->
+          <div
+            v-if="filteredInactive.length"
+            class="flex flex-col gap-0.5"
+            data-hub-inactive-spaces
+          >
+            <button
+              type="button"
+              :aria-expanded="inactiveExpanded"
+              data-hub-inactive-toggle
+              class="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
+              @click="toggleInactive"
+            >
+              <UIcon
+                :name="inactiveExpanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
+                class="size-3.5 shrink-0 text-dimmed"
+                aria-hidden="true"
+              />
+              <span class="type-section-label">Inactive · {{ filteredInactive.length }}</span>
+            </button>
+
+            <div
+              v-if="inactiveExpanded"
+              class="flex flex-col"
+            >
               <UContextMenu
                 v-for="row in filteredInactive"
                 :key="row.entry.id"
@@ -271,18 +349,12 @@
                   />
                 </div>
               </UContextMenu>
-              <p
-                v-if="filter && !filteredInactive.length"
-                class="px-2 py-1 text-xs text-dimmed"
-              >
-                No matches
-              </p>
             </div>
-          </template>
+          </div>
         </div>
 
         <UEmpty
-          v-if="!rows.length"
+          v-if="!isSearching && !rows.length"
           icon="i-tabler-folder-open"
           title="No spaces yet"
           description="Open a folder to make it a space. It stays here until you remove it."
@@ -292,15 +364,33 @@
         />
       </section>
 
-      <HubFamiliarsSection />
+      <!-- 2. Missions & Chats -->
+      <HubThreadsSection
+        ref="threadsRef"
+        :query="sidebarQuery"
+      />
+
+      <!-- 3. Familiars -->
+      <HubFamiliarsSection
+        ref="familiarsRef"
+        :query="sidebarQuery"
+      />
+
+      <!-- Universal empty search state -->
+      <p
+        v-if="noSearchMatches"
+        class="rounded-xl bg-default/80 px-3 py-4 text-center text-xs text-muted ring-1 ring-default/70 backdrop-blur-sm"
+        data-hub-sidebar-empty-search
+      >
+        No matches for “{{ trimmedQuery }}”
+      </p>
     </div>
 
-    <div
+    <!-- 4. Usage footer: UsageStrip renders its own floating card only when chips exist -->
+    <UsageStrip
       v-if="showUsageInStrip"
-      class="fx-divider-h mx-2 mt-1 shrink-0 border-t border-default/70 pt-2.5"
-    >
-      <UsageStrip />
-    </div>
+      class="mx-2 shrink-0"
+    />
   </nav>
 </template>
 
@@ -315,8 +405,11 @@ import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'
 import UsageStrip from './UsageStrip.vue'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useAppStore } from '@renderer/stores/app'
+import { useChatStore } from '@renderer/stores/chat'
+import { useMissionsStore } from '@renderer/stores/missions'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useDialog } from '@renderer/composables/useDialog'
+import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import {
   openWorkspaceFromDialog,
   workspacesEnabled
@@ -335,6 +428,7 @@ import { useSpaceMenu } from '@renderer/composables/useSpaceMenu'
 import { dropPin, pinnedIds } from '@shared/spaces'
 import { sameLocalPath } from '@shared/platform'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -344,12 +438,41 @@ const emit = defineEmits<{ enter: [id: string] }>()
 const strip = useSpacesStrip()
 const newProject = useHubNewProject()
 const sideChat = useHubSideChat()
+const needsYou = useNeedsYou()
 const registry = strip.registry
 const spaceMenu = useSpaceMenu()
 const appStore = useAppStore()
+const chatStore = useChatStore()
+const missionsStore = useMissionsStore()
 const settingsStore = useSettingsStore()
 const dialog = useDialog()
 const showUsageInStrip = computed(() => settingsStore.get('hub.showUsageInStrip') as boolean)
+
+const sidebarQuery = ref('')
+const trimmedQuery = computed(() => sidebarQuery.value.trim())
+const isSearching = computed(() => trimmedQuery.value.length > 0)
+
+function clearSidebarQuery(e: KeyboardEvent): void {
+  if (!sidebarQuery.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  sidebarQuery.value = ''
+}
+
+const isNewChatActive = computed(
+  () => !newProject.isOpen.value && !chatStore.hubConversationId && !missionsStore.missionDraftMode
+)
+
+function onNewChat(): void {
+  newProject.close()
+  missionsStore.cancelMissionDraftMode()
+  chatStore.setSidebarOpen(false)
+  chatStore.startNewChat()
+}
+
+function onNewProject(): void {
+  newProject.open()
+}
 
 /** The space behind the Hub: the last one shown. */
 const liveId = registry.liveId
@@ -381,19 +504,55 @@ const pinned = computed(() => {
 
 const inactive = computed(() => rows.value.filter((r) => !r.space.live && !r.entry.pinned))
 
+function matchesLiveSpace(row: SpaceRowData, q: string): boolean {
+  if (!q) return true
+  if (fuzzyScore(q, row.entry.name) > 0) return true
+  if (row.space.branch && fuzzyScore(q, row.space.branch) > 0) return true
+  const sub = subline(row.space)?.text
+  return sub ? fuzzyScore(q, sub) > 0 : false
+}
+
+const filteredActive = computed(() => {
+  const q = trimmedQuery.value
+  return q ? active.value.filter((r) => matchesLiveSpace(r, q)) : active.value
+})
+
+const filteredPinned = computed(() => {
+  const q = trimmedQuery.value
+  return q ? pinned.value.filter((r) => fuzzyScore(q, r.entry.name) > 0) : pinned.value
+})
+
+const filteredInactive = computed(() => {
+  const q = trimmedQuery.value
+  return q ? inactive.value.filter((r) => fuzzyScore(q, r.entry.name) > 0) : inactive.value
+})
+
+const spacesHasMatches = computed(
+  () =>
+    filteredActive.value.length > 0 ||
+    filteredPinned.value.length > 0 ||
+    filteredInactive.value.length > 0
+)
+
 const inactiveToggle = ref<boolean | null>(null)
 const inactiveExpanded = computed(
-  () => inactiveToggle.value ?? (active.value.length === 0 && pinned.value.length === 0)
+  () =>
+    isSearching.value ||
+    (inactiveToggle.value ?? (active.value.length === 0 && pinned.value.length === 0))
 )
 
 function toggleInactive(): void {
   inactiveToggle.value = !inactiveExpanded.value
 }
 
-const filter = ref('')
-const filteredInactive = computed(() => {
-  const q = filter.value.trim().toLowerCase()
-  return q ? inactive.value.filter((r) => r.entry.name.toLowerCase().includes(q)) : inactive.value
+const threadsRef = ref<InstanceType<typeof HubThreadsSection> | null>(null)
+const familiarsRef = ref<InstanceType<typeof HubFamiliarsSection> | null>(null)
+
+const noSearchMatches = computed(() => {
+  if (!isSearching.value) return false
+  const threadsMatch = threadsRef.value?.hasMatches ?? false
+  const familiarsMatch = familiarsRef.value?.hasMatches ?? false
+  return !spacesHasMatches.value && !threadsMatch && !familiarsMatch
 })
 
 function isSideChatSpace(id: string): boolean {
