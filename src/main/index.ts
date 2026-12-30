@@ -6,6 +6,7 @@ import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
 import { findSpaceNameByPath, getSpaceEntry, registerSpaceHandlers } from './ipc/spaceHandlers'
+import { registerBlueprintHandlers } from './ipc/blueprintHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerThemeHandlers, stopThemeWatchers } from './ipc/themeHandlers'
@@ -255,6 +256,7 @@ app.whenReady().then(() => {
 
   registerStoreHandlers()
   registerSpaceHandlers()
+  registerBlueprintHandlers()
   registerStorageHandlers()
   registerGitHandlers()
   registerWorktreeHandlers()

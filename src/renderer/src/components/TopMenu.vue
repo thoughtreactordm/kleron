@@ -923,6 +923,7 @@ const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = 
   idle: 'i-tabler-circle',
   pinned: 'i-tabler-pin',
   suspended: 'i-tabler-circle-pause',
+  'save-blueprint': 'i-tabler-bookmark-plus',
   suspend: 'i-tabler-player-pause',
   close: 'i-tabler-power'
 }

@@ -12,6 +12,7 @@ export type SpacesMenuAction =
   | 'spaces:hub'
   | 'spaces:back'
   | 'spaces:toggle-strip'
+  | 'space:save-as-blueprint'
   | 'spaces:suspend'
   | 'spaces:close'
   | `spaces:enter:${string}`
@@ -20,6 +21,7 @@ const FIXED_ACTIONS: ReadonlySet<string> = new Set([
   'spaces:hub',
   'spaces:back',
   'spaces:toggle-strip',
+  'space:save-as-blueprint',
   'spaces:suspend',
   'spaces:close'
 ])
@@ -51,6 +53,7 @@ export type SpacesMenuItemKind =
   | 'idle'
   | 'pinned'
   | 'suspended'
+  | 'save-blueprint'
   | 'suspend'
   | 'close'
 
@@ -98,7 +101,7 @@ export const SPACES_BACK_COMMAND_ID = 'spaces:back'
 export function spacesPaletteCommands(model: SpacesMenuModel): SpacesPaletteCommand[] {
   return model.sections.flatMap((section) =>
     section.items.flatMap((item): SpacesPaletteCommand[] => {
-      if (item.kind === 'current') return []
+      if (item.kind === 'current' || item.kind === 'save-blueprint') return []
       const base = { action: item.action, kind: item.kind }
       if (item.kind === 'back') return [{ ...base, id: SPACES_BACK_COMMAND_ID, label: item.label }]
       if (FIXED_ACTIONS.has(item.action)) {

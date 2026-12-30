@@ -3,6 +3,7 @@ import { previewApi } from './preview'
 import { invokeIpc, sendSyncIpc } from './ipc'
 import { agentsApi } from './domains/agents'
 import { artifactsApi } from './domains/artifacts'
+import { blueprintsApi } from './domains/blueprints'
 import { chatApi } from './domains/chat'
 import { editorApi } from './domains/editor'
 import { fsApi } from './domains/fs'
@@ -66,6 +67,7 @@ const api = {
   ...settingsApi,
   ...themesApi,
   ...artifactsApi,
+  ...blueprintsApi,
   ...speechApi,
   ...widgetsApi,
   ...modelApi,

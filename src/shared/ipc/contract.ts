@@ -19,6 +19,7 @@ import type {
   ArtifactVersionContent,
   ArtifactVersionRef
 } from '../artifacts'
+import type { BlueprintDefinition, SaveSpaceAsBlueprintInput } from '../blueprints'
 import type {
   BugReportBundle,
   BugReportCaptureInput,
@@ -1175,6 +1176,13 @@ export interface IpcInvokeMap {
   'themes:import': () => ThemeImportResult
   'themes:export': (req: ThemeExportRequest) => ThemeExportResult
   'themes:open-css-in-editor': (req?: ThemeOpenCssRequest) => ThemeOpenCssResult
+
+  'blueprint:list': () => BlueprintDefinition[]
+  'blueprint:get': (id: string) => BlueprintDefinition | null
+  'blueprint:saveFromSpace': (
+    input: SaveSpaceAsBlueprintInput
+  ) => { ok: true; blueprint: BlueprintDefinition } | { ok: false; error: string }
+  'blueprint:delete': (id: string) => { ok: boolean; error?: string }
 }
 
 export interface IpcSendMap {
@@ -1228,6 +1236,7 @@ export interface IpcEventMap {
   'hub:dispatch': (request: HubDispatchRequest) => void
   'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
   'spaces:changed': () => void
+  'blueprints:changed': () => void
   'space:live-changed': (spaces: LiveSpace[]) => void
   'workspace:changed': () => void
   'squad:changed': () => void

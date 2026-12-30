@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMMAND_SHORTCUT_MAP } from '../commands'
+import { COMMAND_SEED, COMMAND_SHORTCUT_MAP } from '../commands'
 import { SHORTCUT_DEFAULTS, getDefaultShortcut, type ShortcutAction } from '../shortcuts'
 import {
   enterSpaceAction,
@@ -130,5 +130,31 @@ describe('spacesPaletteCommands', () => {
       { id: 'spaces:toggle-strip', label: 'Fold Spaces Column' }
     ])
     expect(isSpacesMenuAction('spaces:back')).toBe(true)
+  })
+
+  it('recognizes space:save-as-blueprint as a menu action and keeps it seeded once in COMMAND_SEED', () => {
+    expect(isSpacesMenuAction('space:save-as-blueprint')).toBe(true)
+    const seeded = COMMAND_SEED.find((c) => c.id === 'space:save-as-blueprint')
+    expect(seeded).toEqual({
+      id: 'space:save-as-blueprint',
+      label: 'Space: Save Current Space as Blueprint',
+      category: 'Spaces',
+      icon: 'i-tabler-bookmark-plus'
+    })
+    const model: SpacesMenuModel = {
+      count: 0,
+      sections: [
+        {
+          items: [
+            {
+              label: 'Save Space as Blueprint',
+              action: 'space:save-as-blueprint',
+              kind: 'save-blueprint'
+            }
+          ]
+        }
+      ]
+    }
+    expect(spacesPaletteCommands(model)).toEqual([])
   })
 })
