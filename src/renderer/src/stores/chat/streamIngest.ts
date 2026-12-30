@@ -1019,7 +1019,11 @@ export function createStreamIngest(c: StreamIngestContext) {
       }
       case 'agent:warning':
         // Same card as an error, but the turn is still live — don't complete it.
-        appendPart(terminalId, { type: 'error', text: event.message })
+        appendPart(terminalId, {
+          type: 'error',
+          text: event.message,
+          ...(event.warningAction && { action: event.warningAction })
+        })
         break
       case 'turn:end':
         noteSessionEntry(terminalId, event.sessionEntry)

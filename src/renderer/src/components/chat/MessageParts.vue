@@ -166,6 +166,16 @@
             @click="spinOffError(seg.part.text)"
           />
         </div>
+        <div
+          v-if="seg.part.action && conversationId"
+          class="mt-2 pl-6"
+        >
+          <MuseTrustAction
+            :conversation-id="conversationId"
+            :folder="seg.part.action.folder"
+            :disabled="convIsStreaming"
+          />
+        </div>
       </div>
 
       <ChatDiffCard
@@ -309,6 +319,7 @@ import RoundPart from './RoundPart.vue'
 import RoundCardList from './RoundCardList.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
+import MuseTrustAction from './MuseTrustAction.vue'
 import ChatArtifactCard from './ChatArtifactCard.vue'
 import CompactionDividerRow from './CompactionDividerRow.vue'
 import type {

@@ -185,6 +185,8 @@ interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
 
   mcpWarned: boolean
 
+  mcpNoticePending: boolean
+
   modeSteerSent: string | undefined
   /** Drops the card of a native question the last turn ended on (agy `ask_question`). */
   turnQuestion: AbortController | null
@@ -314,6 +316,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       planWarned: false,
       modelWarned: false,
       mcpWarned: false,
+      mcpNoticePending: false,
       modeSteerSent: undefined,
       turnQuestion: null,
       dead: false,
@@ -336,6 +339,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
       if (this.sessions.get(conversationId) !== entry) throw new Error(message)
       entry.dead = true
+      this.deps.onSessionEnd?.(conversationId)
       this.sessions.delete(conversationId)
       this.emit(entry, { type: 'agent:error', message })
       throw new Error(message)
@@ -471,6 +475,39 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   isAlive(conversationId: string): boolean {
     return this.sessions.isAlive(conversationId)
+  }
+
+  cwdOf(conversationId: string): string | undefined {
+    return this.sessions.get(conversationId)?.cwd
+  }
+
+  isBusy(conversationId: string): boolean {
+    const entry = this.sessions.get(conversationId)
+    return !!entry && this.entryBusy(entry)
+  }
+
+  /**
+   * Ends the idle processes running in matching folders. The chats stay open: the next message
+   * starts a new process that resumes the session, and can warn about missing tools again.
+   */
+  restartIdle(matches: (cwd: string) => boolean): void {
+    for (const conversationId of this.sessions.ids()) {
+      const entry = this.sessions.get(conversationId)
+      if (!entry || this.entryBusy(entry) || !matches(entry.cwd)) continue
+      entry.idle.clear()
+      entry.mcpWarned = false
+      entry.mcpNoticePending = false
+      if (entry.link) this.closeLink(entry, entry.link, 'restart')
+    }
+  }
+
+  private entryBusy(entry: AcpEntry<P>): boolean {
+    return (
+      !!entry.turn ||
+      !!entry.connecting ||
+      (entry.link?.clientRequestsInFlight ?? 0) > 0 ||
+      this.hasLiveBackgroundCalls(entry)
+    )
   }
 
   lostResume(conversationId: string): boolean {
@@ -833,8 +870,23 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   private noticeMcpDeclared(entry: AcpEntry<P>, link: AcpLink<P>): void {
     const notice = this.profile.mcpDeclaredNotice
     if (!notice || !link.mcp || entry.mcpWarned) return
+    if (this.profile.mcpNoticeDeferred) {
+      entry.mcpNoticePending = true
+      return
+    }
     entry.mcpWarned = true
     this.emit(entry, { type: 'agent:warning', message: notice })
+  }
+
+  private fireDeferredMcpNotice(entry: AcpEntry<P>): void {
+    if (!entry.mcpNoticePending) return
+    entry.mcpNoticePending = false
+    entry.mcpWarned = true
+    if (this.deps.mcpContacted?.(entry.conversationId) === true) return
+    const notice = this.deps.mcpNoticeText?.(entry.conversationId) ?? this.profile.mcpDeclaredNotice
+    if (!notice) return
+    const warning = typeof notice === 'string' ? { message: notice } : notice
+    this.emit(entry, { type: 'agent:warning', ...warning })
   }
 
   private attachedMcpServerNames(mcp: AcpMcpAttachment | null): string[] | undefined {
@@ -850,6 +902,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     this.log('mcp-status', entry.conversationId, { status, ...(error ? { error } : {}) })
     if (status !== 'failed' || entry.mcpWarned) return
     entry.mcpWarned = true
+    entry.mcpNoticePending = false
     this.emit(entry, {
       type: 'agent:warning',
       message:
@@ -1509,6 +1562,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
     for (const event of settleAcpTurn(entry.events, ctx)) this.emit(entry, event)
     this.finishTurn(entry, turn)
+    // An interrupted turn may have been too short to connect, so the next one decides.
+    if (message !== 'interrupted') this.fireDeferredMcpNotice(entry)
     const card = turn.stallMessage ?? warning
     if (card) this.emit(entry, { type: 'agent:warning', message: card })
     this.emit(entry, { type: 'turn:end', message })
@@ -1587,11 +1642,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       timeoutMs: () => this.deps.idleTimeoutMs(),
       busy: () => {
         const entry = current()
-        return (
-          !!entry?.turn ||
-          (entry?.link?.clientRequestsInFlight ?? 0) > 0 ||
-          (entry ? this.hasLiveBackgroundCalls(entry) : false)
-        )
+        return !!entry && this.entryBusy(entry)
       },
       onExpire: () => {
         const entry = current()

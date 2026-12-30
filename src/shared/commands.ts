@@ -644,6 +644,18 @@ const AGENT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-refresh'
   },
   {
+    id: 'muse:trust-folder',
+    label: "Muse: Trust This Chat's Folder",
+    category: 'Agent',
+    icon: 'i-tabler-shield-check'
+  },
+  {
+    id: 'muse:open-trusted-folders',
+    label: 'Muse: Show Trusted Folders',
+    category: 'Agent',
+    icon: 'i-tabler-folder-cog'
+  },
+  {
     id: 'agents:clear-run-history',
     label: 'Agents: Clear Run History',
     category: 'Agent',

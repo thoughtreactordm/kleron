@@ -158,11 +158,16 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
    */
   rejectionEndsTurn?: boolean
   /**
-   * Shown once per opened session as an agent:warning when a Kleron MCP bridge was declared but
-   * this agent is known not to consume ACP mcpServers declarations (Muse: live probe saw zero
-   * connection attempts). Absent: no notice.
+   * Shown once per session as an `agent:warning` when a Kleron MCP bridge was declared
+   * but this agent may not consume ACP `mcpServers` (Muse: only 1.5.4+ in trusted folders).
    */
   mcpDeclaredNotice?: string
+  /**
+   * Hold `mcpDeclaredNotice` until the first turn ends, then show it only
+   * when the agent never contacted the bridge during that turn (the
+   * `mcpContacted` dep). Absent: warn as soon as the session opens.
+   */
+  mcpNoticeDeferred?: boolean
 }
 
 export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
@@ -210,6 +215,16 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
     /** The PM root the session's Kleron tools are bound to; unset → the open project. */
     projectRoot?: string
   }): Promise<AcpMcpAttachment | null>
+  /** Whether the agent has contacted its MCP bridge yet (deferred notice check). */
+  mcpContacted?(conversationId: string): boolean
+  /**
+   * The deferred notice text for a bridge the agent never contacted, called
+   * once at the first turn's end. Unset or undefined: the profile's static
+   * `mcpDeclaredNotice`. May flip app-side guidance state for the next turn.
+   */
+  mcpNoticeText?(
+    conversationId: string
+  ): string | Pick<StreamEvent, 'message' | 'warningAction'> | undefined
   /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
   modeSteer?(
     cwd: string,
