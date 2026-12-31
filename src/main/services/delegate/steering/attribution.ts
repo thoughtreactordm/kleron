@@ -60,7 +60,7 @@ interface Trace {
 
 const UNTRACED: Trace = { jobIds: [], certain: false }
 
-const samePath = (a: string, b: string): boolean =>
+export const samePath = (a: string, b: string): boolean =>
   process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 
 const linesOf = (text: string): string[] => text.split(/\r?\n/).map((l) => l.trim())

@@ -94,6 +94,22 @@ export function nearestPrettierConfig(filePath: string): Record<string, unknown>
   }
 }
 
+/** Whether the project chose Prettier: a config, or a dependency its own package.json names. */
+export function usesPrettier(filePath: string): boolean {
+  const root = projectPrettier(filePath)?.root
+  if (!root) return false
+  for (let dir = path.dirname(filePath); ; dir = path.dirname(dir)) {
+    const names = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+    if (names.some((n) => /^(\.prettierrc(\..+)?|prettier\.config\..+)$/.test(n))) return true
+    const pkg = names.includes('package.json') && readYaml(path.join(dir, 'package.json'))
+    if (pkg && typeof pkg === 'object') {
+      const { prettier, dependencies, devDependencies } = pkg as Record<string, object | undefined>
+      if (prettier || 'prettier' in { ...dependencies, ...devDependencies }) return true
+    }
+    if (dir === root) return false
+  }
+}
+
 function readYaml(file: string): unknown {
   try {
     return yaml.load(fs.readFileSync(file, 'utf-8'))

@@ -2,8 +2,8 @@
 // call, since Kleron cannot wake a CLI orchestrator. Concurrency is capped per conversation (FIFO
 // queue). Electron-free: the runner is injected. Every terminal job goes to onFinished.
 
-import { randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, writeFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
@@ -19,7 +19,14 @@ import {
 } from '../../../shared/delegate/steering'
 import { isWriteTool, toolTarget } from '../../../shared/delegate/writtenFiles'
 import type { AwakeHolder } from '../../platform/keepAwake'
-import { fileChangedAt, readTag, type GateJob, type TaggedWrite } from './steering/attribution'
+import {
+  fileChangedAt,
+  readTag,
+  samePath,
+  type GateJob,
+  type TaggedWrite
+} from './steering/attribution'
+import type { WrittenFile } from './formatWrites'
 import {
   GateScheduler,
   type DelegateActivity,
@@ -173,6 +180,14 @@ export interface OwedCheck extends GateJob {
   calls: number
 }
 
+/** Formats what a job wrote before anyone reads it, injected as the checks are. */
+export interface DelegateFormatOptions {
+  /** The formatted text, or undefined when the file must stay as it is. */
+  format(file: WrittenFile): Promise<string | undefined>
+  /** Whether a file's text from before the job held changes that weren't committed. */
+  hasUncommittedChanges(path: string, text: string): Promise<boolean>
+}
+
 /** The post-write checks, injected so the service stays electron-free. */
 export interface DelegateCheckOptions {
   run: DelegateGatesFn
@@ -184,6 +199,16 @@ export interface DelegateCheckOptions {
   onState?: (owed: OwedCheck, checks: DelegateChecks) => void
   quietMs?: number
   maxWaitMs?: number
+}
+
+interface JobWrite {
+  before: string | null
+  changedAt?: number
+  /** The job's first write to the file, while it is under way. */
+  callId?: string
+  /** The latest write to it, and the text that write left. Unset when it wasn't seen. */
+  lastCallId?: string
+  after?: string | null
 }
 
 interface DelegateJob {
@@ -206,7 +231,7 @@ interface DelegateJob {
   /** Resolves when post-write checks reported; set while they are owed. */
   checked?: Promise<void>
   /** Files its tools wrote, by path, with the text from before its first write. */
-  writes: Map<string, { before: string | null; changedAt?: number; callId?: string }>
+  writes: Map<string, JobWrite>
   controller: AbortController
   /** Runner inputs, retained so a queued job can start when a slot frees. */
   params: DelegateJobParams
@@ -271,8 +296,14 @@ const UNREAD_TEXT_KEPT = 5_000_000
 /** Unread jobs remembered per conversation, with or without their text. */
 const UNREAD_JOBS_KEPT = 1000
 const DEFAULT_JOB_TIMEOUT_MS = 120_000
+/** Files remembered as holding only committed and delegated text. */
+const DELEGATED_FILES_KEPT = 1000
+/** Formatting past this is given up, so a hanging Prettier can't hold the result back for long. */
+const FORMAT_BUDGET_MS = 30_000
 /** Unread check verdicts kept per conversation. */
 const REPORTS_PER_CONVERSATION = 20
+
+const hashOf = (text: string): string => createHash('sha1').update(text).digest('hex')
 
 function promptHead(prompt: string): string {
   const oneLine = prompt.replace(/\s+/g, ' ').trim()
@@ -327,7 +358,8 @@ export class DelegateJobService {
     private readonly onFinished?: DelegateJobFinished,
     private readonly exclusiveKey?: (model: string) => string | undefined,
     private readonly checks?: DelegateCheckOptions,
-    private readonly awake?: AwakeHolder
+    private readonly awake?: AwakeHolder,
+    private readonly formatter?: DelegateFormatOptions
   ) {
     if (!checks) return
     this.gates = new GateScheduler(checks.run, () => this.activity(), {
@@ -344,6 +376,8 @@ export class DelegateJobService {
   }
 
   private readonly gates?: GateScheduler
+  /** Hashes of files as a job left them, where nothing in them was the user's uncommitted work. */
+  private readonly delegated = new Map<string, string>()
   /** Finished jobs whose checks haven't reported, whether or not their chat is still open. */
   private readonly owed = new Map<string, OwedCheck>()
   /** Verdicts the conversation's agent hasn't been told, by job. */
@@ -827,16 +861,20 @@ export class DelegateJobService {
       const target = isWriteTool(step.toolName) && toolTarget(step.toolInput)
       if (!target) return
       const path = this.resolveWrite(job, target)
-      if (!job.writes.has(path)) {
+      const earlier = job.writes.get(path)
+      if (earlier) {
+        earlier.lastCallId = step.callId
+      } else {
         const changedAt = fileChangedAt(path)
         job.writes.set(path, {
           before: readTag(path),
           ...(changedAt !== undefined && { changedAt }),
-          ...(step.callId && { callId: step.callId })
+          ...(step.callId && { callId: step.callId, lastCallId: step.callId })
         })
       }
     } else if (step.kind === 'tool-result' && step.callId) {
       for (const [path, write] of job.writes) {
+        if (write.lastCallId === step.callId && !step.isError) write.after = readTag(path)
         if (write.callId !== step.callId) continue
         // A refused or failed call changed nothing; a later one is tagged afresh.
         if (step.isError) job.writes.delete(path)
@@ -853,6 +891,45 @@ export class DelegateJobService {
       after: readTag(path),
       ...(changedAt !== undefined && { changedAt })
     }))
+  }
+
+  /**
+   * Format the files the job wrote. A file is left alone when anyone else may have text in it: it
+   * held uncommitted changes before the job, it changed since the job's last write, or another job
+   * is still writing it.
+   */
+  private async formatWrites(job: DelegateJob): Promise<void> {
+    const { formatter } = this
+    if (!formatter) return
+    const giveUpAt = Date.now() + FORMAT_BUDGET_MS
+    for (const [path, write] of job.writes) {
+      const { before, after, changedAt } = write
+      // A file that was there but too large to tag also has no `before`.
+      if (typeof after !== 'string' || (before === null && changedAt !== undefined)) continue
+      const untouched = (): boolean => readTag(path) === after && !this.writtenByOther(job, path)
+      const known = before !== null && this.delegated.get(path) === hashOf(before)
+      if (!untouched()) continue
+      if (!known && before !== null && (await formatter.hasUncommittedChanges(path, before))) {
+        continue
+      }
+      const late = Date.now() > giveUpAt
+      const formatted = late ? undefined : await formatter.format({ path, before, after })
+      if (job.controller.signal.aborted) return
+      if (!untouched()) continue
+      if (formatted !== undefined && formatted !== after) writeFileSync(path, formatted)
+      this.delegated.delete(path)
+      this.delegated.set(path, hashOf(formatted ?? after))
+      if (this.delegated.size > DELEGATED_FILES_KEPT) {
+        this.delegated.delete([...this.delegated.keys()][0])
+      }
+    }
+  }
+
+  private writtenByOther(job: DelegateJob, path: string): boolean {
+    return [...this.jobs.values()].some(
+      (other) =>
+        other !== job && !other.result && [...other.writes.keys()].some((p) => samePath(p, path))
+    )
   }
 
   private async callRunner(job: DelegateJob): Promise<DelegateRunResult> {
@@ -1010,6 +1087,16 @@ export class DelegateJobService {
           costUsd: (first.costUsd ?? 0) + (result.costUsd ?? 0)
         }),
         ...((first.costUnknown || result.costUnknown) && { costUnknown: true })
+      }
+    }
+
+    if (job.writes.size > 0 && !job.controller.signal.aborted) {
+      // The model is done, so the next job for it needn't wait for this.
+      this.releaseKey(job)
+      try {
+        await this.formatWrites(job)
+      } catch (err) {
+        console.warn(`[delegate] formatting what ${job.jobId} wrote failed:`, err)
       }
     }
 

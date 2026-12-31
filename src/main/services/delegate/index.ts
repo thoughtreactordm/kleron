@@ -66,6 +66,7 @@ import {
 } from './DelegateJobService'
 import { gatesPerJob } from './steering/attribution'
 import type { DelegateGatesFn } from './steering/gateScheduler'
+import { formatWritten, hasUncommittedChanges } from './formatWrites'
 import { buildRouteRow, finishedJobData, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
 import { delegateAvailability, routeDeps } from './roster'
@@ -1239,7 +1240,8 @@ export const delegateJobService = new DelegateJobService(
     onVerdict: (jobId, verdict) => routeLogStore().setVerdict(jobId, verdict),
     onState: trackChecks
   },
-  keepAwakeGate
+  keepAwakeGate,
+  { format: formatWritten, hasUncommittedChanges }
 )
 
 export interface HostCompletionOptions {
