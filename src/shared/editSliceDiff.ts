@@ -54,77 +54,99 @@ function splitSides(before: string, after: string): [string[], string[]] {
   return [split(before), split(after)]
 }
 
-/**
- * Line-oriented LCS diff. Returns unified hunk body lines (no file headers).
- * Falls back to a full replace hunk when either side exceeds MAX_DIFF_LINES.
- */
-function lineDiff(before: string, after: string): string[] {
+/** Both texts as one list of ` `, `-` and `+` lines, or null when they are too long to compare. */
+function diffLines(before: string, after: string): string[] | null {
   const [a, b] = splitSides(before, after)
+  // Only what lies between the lines both sides start and end with needs comparing.
+  let head = 0
+  while (head < a.length && head < b.length && a[head] === b[head]) head++
+  let tail = 0
+  const shorter = Math.min(a.length, b.length) - head
+  while (tail < shorter && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++
 
-  if (a.length === 0 && b.length === 0) return []
-
-  if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) {
-    return hunkFromReplacement(before, after)
-  }
-
-  const n = a.length
-  const m = b.length
-  // dp[i][j] = LCS length of a[0..i) × b[0..j)
+  const n = a.length - head - tail
+  const m = b.length - head - tail
+  if (n > MAX_DIFF_LINES || m > MAX_DIFF_LINES) return null
+  const oldLine = (i: number): string => a[head + i - 1]
+  const newLine = (j: number): string => b[head + j - 1]
+  // dp[i][j] = LCS length of the first i old lines and the first j new ones
   const dp: Int32Array[] = Array.from({ length: n + 1 }, () => new Int32Array(m + 1))
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
-      dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1])
+      dp[i][j] =
+        oldLine(i) === newLine(j) ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1])
     }
   }
 
-  const body: string[] = []
+  const middle: string[] = []
   let i = n
   let j = m
   while (i > 0 && j > 0) {
-    if (a[i - 1] === b[j - 1]) {
-      body.push(` ${a[i - 1]}`)
+    if (oldLine(i) === newLine(j)) {
+      middle.push(` ${oldLine(i)}`)
       i--
       j--
     } else if (dp[i - 1][j] > dp[i][j - 1]) {
-      body.push(`-${a[i - 1]}`)
-      i--
+      middle.push(`-${oldLine(i--)}`)
     } else {
-      body.push(`+${b[j - 1]}`)
-      j--
+      middle.push(`+${newLine(j--)}`)
     }
   }
-  while (i > 0) body.push(`-${a[--i]}`)
-  while (j > 0) body.push(`+${b[--j]}`)
-  body.reverse()
-
-  if (!body.some((l) => l.startsWith('+') || l.startsWith('-'))) return []
-
-  // Trim leading/trailing pure context for a tighter slice preview.
-  let start = 0
-  let end = body.length
-  while (start < end && body[start].startsWith(' ')) start++
-  while (end > start && body[end - 1].startsWith(' ')) end--
-  const CONTEXT = 2
-  start = Math.max(0, start - CONTEXT)
-  end = Math.min(body.length, end + CONTEXT)
-  const sliced = body.slice(start, end)
-
-  let oldStart = 1
-  let newStart = 1
-  for (let k = 0; k < start; k++) {
-    const l = body[k]
-    if (l.startsWith(' ') || l.startsWith('-')) oldStart++
-    if (l.startsWith(' ') || l.startsWith('+')) newStart++
-  }
-  let oldCount = 0
-  let newCount = 0
-  for (const l of sliced) {
-    if (l.startsWith(' ') || l.startsWith('-')) oldCount++
-    if (l.startsWith(' ') || l.startsWith('+')) newCount++
-  }
-
-  return [formatHunk(oldStart, oldCount || 1, newStart, newCount || 1), ...sliced]
+  while (i > 0) middle.push(`-${oldLine(i--)}`)
+  while (j > 0) middle.push(`+${newLine(j--)}`)
+  const same = (lines: string[]): string[] => lines.map((line) => ` ${line}`)
+  return [...same(a.slice(0, head)), ...middle.reverse(), ...same(tail > 0 ? a.slice(-tail) : [])]
 }
+
+const isChange = (line: string): boolean => !line.startsWith(' ')
+
+/**
+ * The changes between two texts as unified hunks (no file headers), each with `context` lines
+ * around it. Changes more than `mergeWithin` lines apart get a hunk of their own. Texts too long to
+ * compare come back as one hunk that replaces everything.
+ */
+export function unifiedHunks(
+  before: string,
+  after: string,
+  context = 3,
+  mergeWithin = context * 2
+): string[] {
+  const body = diffLines(before, after)
+  if (!body) return hunkFromReplacement(before, after)
+  const out: string[] = []
+  let oldLine = 1
+  let newLine = 1
+  let done = 0
+  const skipTo = (end: number): void => {
+    for (; done < end; done++) {
+      if (!body[done].startsWith('+')) oldLine++
+      if (!body[done].startsWith('-')) newLine++
+    }
+  }
+  for (let at = body.findIndex(isChange); at !== -1;) {
+    let last = at
+    let next = -1
+    for (let k = at + 1; k < body.length; k++) {
+      if (!isChange(body[k])) continue
+      if (k - last - 1 > mergeWithin) {
+        next = k
+        break
+      }
+      last = k
+    }
+    const lines = body.slice(Math.max(0, at - context), last + 1 + context)
+    skipTo(Math.max(0, at - context))
+    const oldCount = lines.filter((l) => !l.startsWith('+')).length
+    const newCount = lines.filter((l) => !l.startsWith('-')).length
+    out.push(formatHunk(oldLine, oldCount || 1, newLine, newCount || 1), ...lines)
+    at = next
+  }
+  return out
+}
+
+/** The one hunk a chat card shows for an edit, from its first change to its last. */
+const cardHunk = (before: string, after: string): string[] =>
+  unifiedHunks(before, after, 2, Infinity)
 
 function wrapPatch(filePath: string, hunkLines: string[]): EditSliceFile | null {
   if (hunkLines.length === 0) return null
@@ -186,9 +208,9 @@ export function buildEditSliceDiff(
   const beforeContent = asString(toolInput.before_content)
   if (hasBeforeKey) {
     // null/absent string → new file (all additions); string → true before/after
-    return wrapPatch(filePath, lineDiff(beforeContent ?? '', content))
+    return wrapPatch(filePath, cardHunk(beforeContent ?? '', content))
   }
 
   // No snapshot (e.g. Claude Write) — render as a full-file add
-  return wrapPatch(filePath, lineDiff('', content))
+  return wrapPatch(filePath, cardHunk('', content))
 }

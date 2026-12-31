@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
+import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DelegateRunResult } from '../../services/delegate/runners'
+import type { SubagentStep } from '../../../shared/streamEvents'
 
 // kleron_delegate_await against a real DelegateJobService (the runner is a manually settled fake):
 // every reply names the job it is about.
@@ -14,15 +17,17 @@ vi.mock('../../services/SettingsService', () => ({
 }))
 
 const h = vi.hoisted(() => ({
-  resolvers: [] as Array<(r: DelegateRunResult) => void>
+  resolvers: [] as Array<(r: DelegateRunResult) => void>,
+  onStep: undefined as ((step: SubagentStep) => void) | undefined
 }))
 
 vi.mock('../../services/delegate', async () => {
   const { DelegateJobService } = await import('../../services/delegate/DelegateJobService')
   return {
     delegateJobService: new DelegateJobService(
-      () =>
+      ({ onStep }) =>
         new Promise<DelegateRunResult>((resolve) => {
+          h.onStep = onStep
           h.resolvers.push(resolve)
         })
     )
@@ -63,6 +68,36 @@ describe('kleron_delegate_await', () => {
     h.resolvers[0]({ success: true, text: 'answer', model: 'm', durationMs: 1 })
 
     expect(await awaitJob(c, jobId)).toMatchObject({ jobId, success: true, result: 'answer' })
+  })
+
+  it('returns the diff of a job that wrote files, and asks for it to be read', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'kleron-await-'))
+    writeFileSync(join(cwd, 'a.ts'), 'one\n')
+    const c = conv()
+    const jobId = delegateJobService.start({
+      conversationId: c,
+      emit: () => {},
+      model: 'ollama:m',
+      prompt: 'p',
+      writable: true,
+      cwd
+    })
+    await vi.waitFor(() => expect(h.resolvers).toHaveLength(1))
+    const step = { timestamp: 0, callId: 'c1' }
+    h.onStep?.({
+      ...step,
+      kind: 'tool-use',
+      toolName: 'edit_file',
+      toolInput: { path: 'a.ts' }
+    })
+    writeFileSync(join(cwd, 'a.ts'), 'two\n')
+    h.onStep?.({ ...step, kind: 'tool-result', text: '' })
+    h.resolvers[0]({ success: true, text: 'done', model: 'm', durationMs: 1 })
+
+    const reply = await awaitJob(c, jobId)
+    expect(reply.diff).toBe('--- a.ts\n+++ a.ts\n@@ -1,1 +1,1 @@\n-one\n+two')
+    expect(reply.diffNote).toContain('Passing checks')
+    rmSync(cwd, { recursive: true, force: true })
   })
 
   it('names the job on a failed result', async () => {

@@ -532,13 +532,18 @@ export function delegateAwaitTimeoutSeconds(brand: string, requested?: number): 
   return Math.min(requested ?? 120, 240)
 }
 
+const DIFF_NOTE =
+  'Compare the diff with what you asked for before you use this work. Passing checks only shows ' +
+  'that nothing they cover broke.'
+
 export const delegateAwait = defineTool({
   name: 'kleron_delegate_await',
   description:
     "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
     'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs, perf?, ' +
     'runtime? } or ' +
-    '{ success:false, error }; every reply carries its jobId, and writtenFiles when files changed. ' +
+    '{ success:false, error }; every reply carries its jobId, and writtenFiles plus a size-limited ' +
+    'diff when files changed. ' +
     'Local models add perf: { genTps, promptTps, loadMs, calls, doneReason }; a doneReason of ' +
     '"length" means the output cap or context limit ended the reply. runtime reports the ' +
     'Ollama runtime that applied (resolved numCtx/numPredict/think) when it ran on Ollama. ' +
@@ -552,7 +557,8 @@ export const delegateAwait = defineTool({
     "If the wait ends before the job does, the reply is { jobId, status: 'running' | 'queued', " +
     'elapsedMs, note } with no `success` field, and the caller should await the same jobId again. ' +
     'Call once per jobId after starting the job(s), then fold the ' +
-    'result into your work — you never had to read the source yourself.',
+    'result into your work. For a job that wrote files, read its diff first: passing checks ' +
+    'does not mean the job did what you asked.',
   inputSchema: {
     jobId: z.string().describe('The jobId returned by kleron_delegate'),
     timeoutSeconds: z
@@ -613,6 +619,7 @@ export const delegateAwait = defineTool({
       JSON.stringify({
         jobId: args.jobId,
         ...rest,
+        ...(rest.diff && { diffNote: DIFF_NOTE }),
         result: text,
         ...earlierJobs(ctx),
         ...checkReport(ctx)
@@ -894,7 +901,7 @@ export const delegateStats = defineTool({
   description:
     'How well each delegate model has done here, to help you pick one: finished jobs from every ' +
     'project, grouped by model and jobKind, with how many had project checks, the firstPassRate of ' +
-    `those (null under ${MIN_CHECKED_FOR_RATE} checked jobs, and "${NO_CHECKS_LABEL}" when no project has any), ` +
+    `those (passed checks, not proof of correct work; null under ${MIN_CHECKED_FOR_RATE} checked jobs, and "${NO_CHECKS_LABEL}" when no project has any), ` +
     'median time and tokens, and how many answers hit the output cap (lengthCapped). Read-only; no prompt text.',
   inputSchema: {
     days: z

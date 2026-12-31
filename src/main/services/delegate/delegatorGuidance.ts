@@ -140,7 +140,9 @@ const ROUTER_GUIDANCE =
   'long-context). Pass `model` only when the user asked for a specific one.'
 
 const WRITE_OPT_IN =
-  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
+  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only. " +
+  'Its result then carries a diff: read it against what you asked, because passing checks does ' +
+  'not mean the job did that.'
 
 const JOB_KIND_GUIDANCE =
   'Pass `jobKind` (digest | patch | sweep | greenfield | rework | review) on kleron_delegate ' +

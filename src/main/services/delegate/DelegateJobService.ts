@@ -27,6 +27,7 @@ import {
   type TaggedWrite
 } from './steering/attribution'
 import type { WrittenFile } from './formatWrites'
+import { writtenDiff } from './writtenDiff'
 import {
   GateScheduler,
   type DelegateActivity,
@@ -1106,6 +1107,8 @@ export class DelegateJobService {
       result = { ...result, steering: job.params.steering, ...this.verdict(job) }
     }
     if (!result.success && job.cancelledWhy) result = { ...result, error: job.cancelledWhy }
+    const diff = writtenDiff(this.tagged(job), resolvePath(job.params.cwd ?? ''))
+    if (diff) result = { ...result, diff }
     job.status = result.success ? 'done' : 'failed'
     job.finishedAt = Date.now()
     job.result = result
@@ -1277,7 +1280,11 @@ export class DelegateJobService {
       const details = gates.filter((g) => !g.passed).map((g) => `${g.name}: ${g.summary}`)
       lines.push(`${jobId} ${state}: ${details.join('; ')}`)
     }
-    if (passed.length) lines.push(`passed: ${passed.join(', ')}`)
+    if (passed.length) {
+      lines.push(
+        `passed: ${passed.join(', ')} (this doesn't show a job did what was asked; its diff does)`
+      )
+    }
     return `Project checks on finished delegate jobs:\n${lines.join('\n')}`
   }
 
@@ -1327,7 +1334,7 @@ export class DelegateJobService {
     for (const job of unread) {
       if (job.dropped) continue
       kept++
-      chars += job.result?.text.length ?? 0
+      chars += (job.result?.text.length ?? 0) + (job.result?.diff?.length ?? 0)
       if (kept > UNREAD_RESULTS_KEPT || chars > UNREAD_TEXT_KEPT) this.dropText(job)
     }
     for (const job of [...read.slice(READ_RESULTS_KEPT), ...unread.slice(UNREAD_JOBS_KEPT)]) {
@@ -1345,6 +1352,7 @@ export class DelegateJobService {
       ...job.result,
       text: `This job finished, but its text was dropped to save memory.${files}`
     }
+    delete result.diff
     job.dropped = true
     job.result = result
     // The settled promise holds the full text too.

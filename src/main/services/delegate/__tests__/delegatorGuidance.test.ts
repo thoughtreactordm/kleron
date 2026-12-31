@@ -11,7 +11,9 @@ import {
 } from '../delegatorGuidance'
 
 const WRITE_OPT_IN =
-  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
+  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only. " +
+  'Its result then carries a diff: read it against what you asked, because passing checks does ' +
+  'not mean the job did that.'
 
 // Steering sentence appended after the write opt-in on every assertiveness level.
 const STEERING =

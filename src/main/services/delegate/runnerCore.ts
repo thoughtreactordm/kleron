@@ -44,6 +44,8 @@ export interface DelegateRunResult {
   error?: string
   /** Files the run's write tools changed, in first-write order. Absent when none. */
   writtenFiles?: string[]
+  /** What those writes changed, cut to a readable size. Never logged: it holds file text. */
+  diff?: string
   /** Present when docs were preloaded: what fitted and what did not. */
   preload?: PreloadReport
   /** Present when the provider reports timing or a stop reason (Ollama). */
