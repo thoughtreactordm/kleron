@@ -30,11 +30,11 @@ vi.mock('../../services/delegate', async () => {
 })
 
 import { delegateJobService } from '../../services/delegate'
-import { delegateAwait } from '../delegate'
+import { delegateAwait, delegateAwaitTimeoutSeconds } from '../delegate'
 import type { KleronToolContext } from '../core'
 
-const ctx = (conversationId: string): KleronToolContext =>
-  ({ conversationId, emit: () => {} }) as unknown as KleronToolContext
+const ctx = (conversationId: string, brand = 'claude'): KleronToolContext =>
+  ({ conversationId, brand, emit: () => {} }) as unknown as KleronToolContext
 
 const start = (conversationId: string): string =>
   delegateJobService.start({ conversationId, emit: () => {}, model: 'ollama:m', prompt: 'p' })
@@ -89,6 +89,68 @@ describe('kleron_delegate_await', () => {
 
     h.resolvers[0]({ success: true, text: 'answer', model: 'm', durationMs: 1 })
     expect(await awaitJob(c, jobId)).toMatchObject({ jobId, success: true, result: 'answer' })
+  })
+
+  it('caps the wait at 240s for a Muse caller, other brands uncapped', async () => {
+    expect(delegateAwaitTimeoutSeconds('muse', 9999)).toBe(240)
+    expect(delegateAwaitTimeoutSeconds('muse', undefined)).toBe(120)
+    expect(delegateAwaitTimeoutSeconds('muse', 60)).toBe(60)
+    expect(delegateAwaitTimeoutSeconds('claude', 9999)).toBe(9999)
+    expect(delegateAwaitTimeoutSeconds('claude', undefined)).toBeUndefined()
+  })
+
+  it('ends a Muse wait at 240s with the still-running reply', async () => {
+    vi.useFakeTimers()
+    try {
+      const c = conv()
+      const jobId = start(c)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.resolvers).toHaveLength(1)
+
+      let settled = false
+      const waiting = delegateAwait
+        .handler({ jobId, timeoutSeconds: 9999 }, ctx(c, 'muse'))
+        .then((r) => {
+          settled = true
+          return r
+        })
+      await vi.advanceTimersByTimeAsync(239_000)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1_000)
+      const reply = JSON.parse((await waiting).content) as Record<string, unknown>
+      expect(reply).toMatchObject({ jobId, status: 'running' })
+      expect(reply).not.toHaveProperty('success')
+
+      h.resolvers[0]({ success: true, text: 'answer', model: 'm', durationMs: 1 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not end another brand’s wait at 240s', async () => {
+    vi.useFakeTimers()
+    try {
+      const c = conv()
+      const jobId = start(c)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.resolvers).toHaveLength(1)
+
+      let settled = false
+      const waiting = delegateAwait
+        .handler({ jobId, timeoutSeconds: 9999 }, ctx(c, 'claude'))
+        .then((r) => {
+          settled = true
+          return r
+        })
+      await vi.advanceTimersByTimeAsync(240_000)
+      expect(settled).toBe(false)
+
+      h.resolvers[0]({ success: true, text: 'answer', model: 'm', durationMs: 1 })
+      const reply = JSON.parse((await waiting).content) as Record<string, unknown>
+      expect(reply).toMatchObject({ jobId, success: true, result: 'answer' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("names the job it could not find, including another conversation's", async () => {

@@ -57,6 +57,8 @@ export interface KleronToolContext {
    * is handed over (e.g. MCP HTTP disconnect or protocol cancellation).
    */
   signal?: AbortSignal
+  /** The user started this call, so no agent reads the reply: news for the agent must wait. */
+  startedByUser?: true
   /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
   emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
   /**

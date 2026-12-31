@@ -2138,6 +2138,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'read'
   },
   {
+    key: 'agents.delegator.steering.enabled',
+    label: 'Steering Engine',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Kind-based delegate defaults. Off drops them; explicit choices, warnings and checks still work.',
+    group: 'delegation',
+    agentAccess: 'read',
+    tier: 'ungated' // sub-setting of agents.delegator.enabled
+  },
+  {
+    key: 'agents.delegator.steering.mode',
+    label: 'Steering Mode',
+    valueType: 'string',
+    default: 'enforce',
+    description:
+      "Enforce applies a job kind's defaults. Warn only reports them and leaves the job as the agent asked.",
+    group: 'delegation',
+    agentAccess: 'read',
+    tier: 'ungated', // sub-setting of agents.delegator.steering.enabled
+    enum: ['enforce', 'warn'],
+    uiControl: 'select'
+  },
+  {
     key: 'agents.delegator.commandAllowlist',
     label: 'Allowed Shell Commands',
     valueType: 'string[]',

@@ -243,9 +243,9 @@ function profileOf(profilesRaw: unknown, model: string): OllamaModelProfile {
 }
 
 /**
- * The runtime for one request. Precedence per field: the per-job `override`, then the
- * profile's override for `surface`, then the profile's base value, then the caller's fallback,
- * then unset (the field is not sent and the model's own default applies).
+ * The runtime for one request. Per field the first that is set wins: `override`, the profile's
+ * entry for `surface`, the profile's base value, `defaults`, then the caller's fallback. A field
+ * set nowhere is not sent, so the model's own default applies.
  */
 export function resolveOllamaRuntime(
   model: string,
@@ -253,17 +253,27 @@ export function resolveOllamaRuntime(
   profilesRaw: unknown,
   fallbacks: OllamaRuntimeFallbacks = {},
   facts: OllamaModelFacts = {},
-  override?: OllamaRuntimeOverride
+  override?: OllamaRuntimeOverride,
+  defaults?: OllamaRuntimeOverride
 ): ResolvedOllamaRuntime {
   const profile = profileOf(profilesRaw, model)
 
-  // The override goes through the same normalizer as a stored profile, so a bad value is dropped
-  // and a number is clamped; the gpt-oss level mapping below then applies to it as well.
   const merged: OllamaRuntimeOptions = {
-    ...profile,
-    ...profile.surfaces?.[surface],
-    ...normalizeOllamaRuntimeOptions(override)
+    ...normalizeOllamaRuntimeOptions(defaults)
   }
+  // `default` means inherit, so it never replaces a choice from a layer below.
+  const applyLayer = (layer: OllamaRuntimeOptions | undefined): void => {
+    if (!layer) return
+    for (const [key, value] of Object.entries(layer)) {
+      if (value === undefined) continue
+      if (key === 'think' && value === 'default') continue
+      if (key === 'surfaces' || key === 'placements' || key === 'notes') continue
+      ;(merged as Record<string, unknown>)[key] = value
+    }
+  }
+  applyLayer(profile)
+  applyLayer(profile.surfaces?.[surface])
+  applyLayer(normalizeOllamaRuntimeOptions(override))
 
   let numCtx = merged.numCtx ?? fallbacks.numCtx
   if (typeof fallbacks.minNumCtx === 'number') {
@@ -334,6 +344,11 @@ export function toOllamaWire(rt: ResolvedOllamaRuntime): {
     ...(rt.think !== undefined && { think: rt.think }),
     ...(rt.keepAlive !== undefined && { keep_alive: rt.keepAlive })
   }
+}
+
+/** A context setting in tokens; 0 is stored for automatic and reads as undefined. */
+export function delegateCtxSettingValue(raw: unknown): number | undefined {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined
 }
 
 /** Context sizes the profile editor offers, in tokens. */

@@ -260,6 +260,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.assertiveness': 'insist',
   'agents.delegator.playbookWikiDoc': '',
   'agents.delegator.allowBash': false,
+  'agents.delegator.steering.enabled': true,
+  'agents.delegator.steering.mode': 'enforce',
   'agents.delegator.commandAllowlist': [...DEFAULT_DELEGATE_COMMAND_ALLOWLIST],
   'agents.delegator.timeoutMinutes': 30,
   'agents.delegator.idleTimeoutSeconds': 300,

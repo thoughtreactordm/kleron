@@ -3,6 +3,7 @@ import type { PermissionDecision } from '@shared/permissions'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { SessionStopReason } from '@shared/sessionStop'
 import { delegateJobService } from '../services/delegate'
+import { routeLogStore } from '../services/delegate/routeLogDb'
 import { rerunDelegates } from '../kleron-tools/rerunDelegates'
 import { agentSessionService, type AgentSessionStartOpts } from '../services/AgentSessionService'
 import {
@@ -110,6 +111,10 @@ export function registerClaudeStreamHandlers(): void {
 
   handleIpc('claudeStream:delegateTasks', (_event, conversationId: string) => {
     return delegateJobService.tasks(conversationId)
+  })
+
+  handleIpc('delegate:resultsSummary', () => {
+    return routeLogStore().resultsSummary(Date.now() - 30 * 24 * 60 * 60 * 1000)
   })
 
   handleIpc('claudeStream:rerunDelegates', (_event, conversationId: string, jobIds: string[]) => {

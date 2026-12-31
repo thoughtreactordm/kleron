@@ -748,6 +748,18 @@ describe('DelegateJobService — onFinished', () => {
 })
 
 describe('DelegateJobService per-job runtime', () => {
+  it('leaves runtime out when no layer resolved a value', async () => {
+    const svc = new DelegateJobService(async (o) => ({
+      success: true,
+      text: 'ok',
+      model: o.id,
+      durationMs: 1,
+      runtime: {}
+    }))
+    const jobId = svc.start({ ...params('c1', 'p'), model: 'ollama:m' })
+    expect(await svc.await('c1', jobId)).not.toHaveProperty('runtime')
+  })
+
   const runtime = { think: 'off' as const, numPredict: 2048 }
 
   it('hands the override to the runner and echoes it on the result', async () => {

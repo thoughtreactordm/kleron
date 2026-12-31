@@ -558,7 +558,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
     relatedTopics: ['chat', 'settings', 'squad'],
     buildContent: () =>
       [
-        '- **Delegation** (`agents.delegator.enabled`, Advanced, manual Settings toggle): Exposes `kleron_delegate`, `kleron_delegate_await`, `kleron_delegate_status`, and `kleron_delegate_cancel` so an orchestrator agent can offload read-and-digest, search, or bounded authoring subtasks to cheaper or local models.',
+        '- **Delegation** (`agents.delegator.enabled`, Advanced, manual Settings toggle): Exposes `kleron_delegate`, `kleron_delegate_await`, `kleron_delegate_status`, `kleron_delegate_cancel`, and `kleron_delegate_stats` so an orchestrator agent can offload read-and-digest, search, or bounded authoring subtasks to cheaper or local models.',
         '- **Read-only by default**: Delegates only read/grep/list inside the workspace unless called with `needs: ["write"]`. Shell execution is blocked unless the user manually enables `agents.delegator.allowBash` in Settings → Delegation.',
         '- **Smart Routing** (`agents.delegator.router.enabled`): Automatically selects a model tier (`local`, `cheap`, `standard`, `strong`) based on `taskClass` (`read-digest`, `search`, `codegen`, `review`, `writing`, `reasoning`) and the active Routing Profile (e.g. profiles that exclude local GPU models).',
         '- **Budgets & Caps**: Session/daily USD budgets, iteration limits, and job timeouts live in Settings → Delegation (read-only for agents).'

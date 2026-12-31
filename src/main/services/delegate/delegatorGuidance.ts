@@ -25,6 +25,8 @@ export interface DelegatorGuidanceOptions {
    * lists them so the agent can pass `profile`; one (or none) adds nothing.
    */
   routingProfiles?: RoutingProfileSummary[]
+  /** False when a job kind's defaults are not applied (steering off, or on `warn`). */
+  steeringApplied?: boolean
   /** Optional wiki doc name (verified to exist on disk when wiki is enabled). */
   playbookWikiDoc?: string
 }
@@ -140,6 +142,21 @@ const ROUTER_GUIDANCE =
 const WRITE_OPT_IN =
   "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
 
+const JOB_KIND_GUIDANCE =
+  'Pass `jobKind` (digest | patch | sweep | greenfield | rework | review) on kleron_delegate ' +
+  'when you know the shape — or omit it and Kleron infers the kind. '
+
+const STEERING_GUIDANCE =
+  JOB_KIND_GUIDANCE +
+  'Kleron enforces the rest (toolless digests, shell off unless needs includes ' +
+  "'shell', runtime defaults, prompt clauses, post-write gates)."
+
+/** Steering off or on warn: a kind changes nothing about the job, so the agent has to ask. */
+const UNSTEERED_GUIDANCE =
+  JOB_KIND_GUIDANCE +
+  "The user turned the kind's defaults off, so set `noTools` and `runtime` yourself when a job " +
+  "needs them. Shell still stays off unless needs includes 'shell', and written files are still checked."
+
 function routingProfilesGuidance(profiles: RoutingProfileSummary[]): string {
   const lines = profiles.map((p) => {
     const tag = p.isDefault ? ' (the default)' : ''
@@ -169,11 +186,12 @@ export function delegatorGuidance(
           : FORCE_GUIDANCE_AVAILABLE
   const playbookDoc = normalizePlaybookWikiDoc(opts.playbookWikiDoc)
   const playbookSuffix = playbookDoc ? ` ${delegationPlaybookGuidance(playbookDoc)}` : ''
-  if (!opts.routerEnabled) return `${base} ${WRITE_OPT_IN}${playbookSuffix}`
+  const steering = opts.steeringApplied === false ? UNSTEERED_GUIDANCE : STEERING_GUIDANCE
+  if (!opts.routerEnabled) return `${base} ${WRITE_OPT_IN} ${steering}${playbookSuffix}`
   const profiles = opts.routingProfiles ?? []
   const steered =
     profiles.length > 1
       ? `${base} ${ROUTER_GUIDANCE} ${routingProfilesGuidance(profiles)}`
       : `${base} ${ROUTER_GUIDANCE}`
-  return `${steered} ${WRITE_OPT_IN}${playbookSuffix}`
+  return `${steered} ${WRITE_OPT_IN} ${steering}${playbookSuffix}`
 }

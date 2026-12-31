@@ -25,7 +25,7 @@ import {
   runnerLogger,
   startDeadline
 } from './runnerCore'
-import { composeDelegateMessage } from './promptBuilder'
+import { composeDelegateMessage, withSteeringClauses } from './promptBuilder'
 
 /**
  * The CLI brings its own system prompt, so the shell rules ride the message: without them a job
@@ -38,7 +38,8 @@ function cliShellNote(params: OneShotDelegateParams): string {
 }
 
 export function composeCliMessage(params: OneShotDelegateParams): string {
-  return cliShellNote(params) + composeDelegateMessage(params.preload, params.prompt)
+  const base = cliShellNote(params) + composeDelegateMessage(params.preload, params.prompt)
+  return withSteeringClauses(base, params.steeringClauses, params.microSpec)
 }
 
 /**
@@ -384,6 +385,8 @@ export interface OneShotDelegateParams {
   toolless?: boolean
   /** Forwards each tool call and its result to the job's card. */
   onStep?: (step: SubagentStep) => void
+  steeringClauses?: readonly string[]
+  microSpec?: string
 }
 
 /** Argv + env that attach Kleron's shell-gate hook to one CLI spawn. */

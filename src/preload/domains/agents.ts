@@ -7,6 +7,7 @@ import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import type { ProviderUsageSnapshot } from '@shared/providerUsage'
 
 export const agentsApi = {
+  delegateResultsSummary: () => invokeIpc('delegate:resultsSummary'),
   // Delegator router settings: ladder row status and "Suggest from catalog".
   delegatorLadderStatus: (ladder: TierLadder) => invokeIpc('delegator:ladderStatus', ladder),
   delegatorSuggestLadder: () => invokeIpc('delegator:suggestLadder'),

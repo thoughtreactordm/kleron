@@ -166,4 +166,14 @@ describe('rerunDelegates', () => {
     const [{ jobId }] = await rerunDelegates(conv, ['old-1'])
     expect(delegateJobService.takeEarlierJobs(conv).map((job) => job.jobId)).toEqual([jobId])
   })
+
+  it('leaves the check results the agent has not seen for its next Kleron reply', async () => {
+    const owed = { jobId: 'old-1', conversationId: conv, label: 'x', status: 'done' as const }
+    delegateJobService.restoreChecks([
+      { ...owed, startedAt: 1, finishedAt: 2, cwd: HERE, calls: 1, writes: [] }
+    ])
+    await new Promise(setImmediate)
+    await rerunDelegates(conv, ['old-1'])
+    expect(delegateJobService.takeCheckReport(conv)).toContain('old-1')
+  })
 })

@@ -3,8 +3,14 @@
 // node:sqlite also satisfies, so vitest runs the real SQL. routeLogDb.ts opens the global DB.
 
 import type { CatalogModelPricing } from '../../../shared/httpAgentic'
+import type { DelegateResultsRow } from '../../../shared/delegate/results'
 import type { RouteHop, RouteDecision, Tier } from '../../../shared/delegate/route'
-import type { DelegateJobRecord, DelegateJobRun } from './DelegateJobService'
+import type {
+  DelegateJobRecord,
+  DelegateJobRun,
+  DelegateVerdict,
+  OwedCheck
+} from './DelegateJobService'
 
 export type RouteOutcome = 'success' | 'failed' | 'timeout' | 'cancelled'
 export type RouteLogSource = 'explicit' | 'default' | RouteDecision['source']
@@ -33,6 +39,21 @@ export interface RouteLogRow {
   costUnknown: boolean
   durationMs: number
   promptHead: string
+  /** Steering-engine job kind; null on unsteered jobs. */
+  jobKind: string | null
+  /** First-pass verdict; null when the job was not steered. */
+  firstPass: boolean | null
+  /** True when real post-write gates ran and reported a verdict; null otherwise. */
+  checked: boolean | null
+  /** Whether those gates all passed, whatever else first pass asks for. */
+  checksPassed: boolean | null
+  /** Tool/model calls the job made; null when its runner doesn't count them. */
+  calls: number | null
+  /** Tokens of the run that answered; null when its runner doesn't report them. */
+  inputTokens: number | null
+  outputTokens: number | null
+  /** Whether the output cap or context limit cut the answer off; null when the runner doesn't say. */
+  lengthCapped: boolean | null
 }
 
 /**
@@ -85,8 +106,17 @@ export interface RouteRowEnv {
   pricing: (model: string) => CatalogModelPricing | undefined
 }
 
+/** Only runs on Kleron's own loop count calls; one run that didn't makes the total unknown. */
+function countedCalls(runs: readonly DelegateJobRun[]): number | null {
+  const counts = runs.map((run) => run.result.perf?.calls)
+  return counts.length > 0 && counts.every((n) => n !== undefined)
+    ? counts.reduce((sum: number, n) => sum + (n ?? 0), 0)
+    : null
+}
+
 export function buildRouteRow(record: DelegateJobRecord, env: RouteRowEnv): RouteLogRow {
   const decision = record.params.route
+  const doneReason = record.result.perf?.doneReason
   const profile = decision?.profile
   let costUsd = 0
   let costUnknown = false
@@ -124,7 +154,15 @@ export function buildRouteRow(record: DelegateJobRecord, env: RouteRowEnv): Rout
     costUsd,
     costUnknown,
     durationMs: record.result.durationMs,
-    promptHead: record.promptHead
+    promptHead: record.promptHead,
+    jobKind: record.params.steering?.jobKind ?? null,
+    firstPass: record.firstPass ?? record.result.firstPass ?? null,
+    checked: null,
+    checksPassed: null,
+    calls: countedCalls(record.runs),
+    inputTokens: record.result.inputTokens ?? null,
+    outputTokens: record.result.outputTokens ?? null,
+    lengthCapped: doneReason === undefined ? null : doneReason === 'length'
   }
 }
 
@@ -160,6 +198,14 @@ interface RouteLogDbRow {
   cost_unknown: number
   duration_ms: number
   prompt_head: string
+  job_kind: string | null
+  first_pass: number | null
+  checked: number | null
+  checks_passed: number | null
+  calls: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  length_capped: number | null
 }
 
 function parseList<T>(raw: string | null): T[] {
@@ -196,7 +242,17 @@ function fromDb(r: RouteLogDbRow): RouteLogRow {
     costUsd: r.cost_usd,
     costUnknown: r.cost_unknown === 1,
     durationMs: r.duration_ms,
-    promptHead: r.prompt_head
+    promptHead: r.prompt_head,
+    jobKind: r.job_kind ?? null,
+    firstPass: r.first_pass === null || r.first_pass === undefined ? null : r.first_pass === 1,
+    checked: r.checked === null || r.checked === undefined ? null : r.checked === 1,
+    checksPassed:
+      r.checks_passed === null || r.checks_passed === undefined ? null : r.checks_passed === 1,
+    calls: r.calls ?? null,
+    inputTokens: r.input_tokens ?? null,
+    outputTokens: r.output_tokens ?? null,
+    lengthCapped:
+      r.length_capped === null || r.length_capped === undefined ? null : r.length_capped === 1
   }
 }
 
@@ -210,12 +266,14 @@ export class RouteLogStore {
           id, created_at, project_id, conv_id, job_id, source,
           decision_transport, decision_ms, decision_cost_usd,
           task_class, complexity, flags, confidence, base_tier, final_tier, model, hops,
-          outcome, cost_usd, cost_unknown, duration_ms, prompt_head
+          outcome, cost_usd, cost_unknown, duration_ms, prompt_head, job_kind, first_pass,
+          checked, checks_passed, calls, input_tokens, output_tokens, length_capped
         ) VALUES (
           @id, @created_at, @project_id, @conv_id, @job_id, @source,
           @decision_transport, @decision_ms, @decision_cost_usd,
           @task_class, @complexity, @flags, @confidence, @base_tier, @final_tier, @model, @hops,
-          @outcome, @cost_usd, @cost_unknown, @duration_ms, @prompt_head
+          @outcome, @cost_usd, @cost_unknown, @duration_ms, @prompt_head, @job_kind, @first_pass,
+          @checked, @checks_passed, @calls, @input_tokens, @output_tokens, @length_capped
         )`
       )
       .run({
@@ -240,8 +298,43 @@ export class RouteLogStore {
         cost_usd: row.costUsd,
         cost_unknown: row.costUnknown ? 1 : 0,
         duration_ms: row.durationMs,
-        prompt_head: row.promptHead
+        prompt_head: row.promptHead,
+        job_kind: row.jobKind,
+        first_pass: row.firstPass === null ? null : row.firstPass ? 1 : 0,
+        checked: row.checked === null ? null : row.checked ? 1 : 0,
+        checks_passed: row.checksPassed === null ? null : row.checksPassed ? 1 : 0,
+        calls: row.calls,
+        input_tokens: row.inputTokens,
+        output_tokens: row.outputTokens,
+        length_capped: row.lengthCapped === null ? null : row.lengthCapped ? 1 : 0
       })
+  }
+
+  /** Post-write checks finish after the row is written; add their verdict. */
+  setVerdict(jobId: string, verdict: DelegateVerdict): void {
+    this.db
+      .prepare(
+        'UPDATE delegate_routes SET first_pass = ?, checked = 1, checks_passed = ? WHERE job_id = ?'
+      )
+      .run(verdict.firstPass ? 1 : 0, verdict.checksPassed ? 1 : 0, jobId)
+  }
+
+  /** Keep checks a finished job is owed, so they survive a restart. */
+  saveOwedCheck(owed: OwedCheck): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO delegate_owed_checks (job_id, data) VALUES (?, ?)')
+      .run(owed.jobId, JSON.stringify(owed))
+  }
+
+  removeOwedCheck(jobId: string): void {
+    this.db.prepare('DELETE FROM delegate_owed_checks WHERE job_id = ?').run(jobId)
+  }
+
+  owedChecks(): OwedCheck[] {
+    const rows = this.db.prepare('SELECT data FROM delegate_owed_checks').all() as {
+      data: string
+    }[]
+    return rows.map((r) => JSON.parse(r.data) as OwedCheck)
   }
 
   /** Newest first. */
@@ -253,6 +346,98 @@ export class RouteLogStore {
     ).map(fromDb)
   }
 
+  /** Per-model-and-kind aggregates since `since` (epoch ms), for the results table and the agent. */
+  resultsSummary(
+    since: number,
+    only: { model?: string; jobKind?: string } = {}
+  ): DelegateResultsRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT model, job_kind, outcome, COALESCE(checks_passed, first_pass) AS checks_passed,
+                checked, first_pass, duration_ms, calls, input_tokens, output_tokens, length_capped
+         FROM delegate_routes
+         WHERE created_at >= @since
+           AND (@model IS NULL OR model = @model)
+           AND (@job_kind IS NULL OR job_kind = @job_kind)`
+      )
+      .all({
+        since,
+        model: only.model ?? null,
+        job_kind: only.jobKind ?? null
+      }) as Array<{
+      model: string
+      job_kind: string | null
+      outcome: string
+      checks_passed: number | null
+      checked: number | null
+      first_pass: number | null
+      duration_ms: number
+      calls: number | null
+      input_tokens: number | null
+      output_tokens: number | null
+      length_capped: number | null
+    }>
+    const groups = new Map<
+      string,
+      DelegateResultsRow & Record<'durations' | 'callsList' | 'inputs' | 'outputs', number[]>
+    >()
+    for (const r of rows) {
+      const key = `${r.model}\u0000${r.job_kind ?? ''}`
+      let g = groups.get(key)
+      if (!g) {
+        g = {
+          model: r.model,
+          jobKind: r.job_kind,
+          jobs: 0,
+          finishedCleanly: 0,
+          checksPassed: 0,
+          checksRun: 0,
+          firstPasses: 0,
+          lengthCapped: 0,
+          medianDurationMs: null,
+          medianCalls: null,
+          medianInputTokens: null,
+          medianOutputTokens: null,
+          durations: [],
+          callsList: [],
+          inputs: [],
+          outputs: []
+        }
+        groups.set(key, g)
+      }
+      g.jobs++
+      if (r.outcome === 'success') g.finishedCleanly++
+      if (r.checked === 1) {
+        g.checksRun++
+        if (r.checks_passed === 1) g.checksPassed++
+        if (r.first_pass === 1) g.firstPasses++
+      }
+      if (r.length_capped === 1) g.lengthCapped++
+      g.durations.push(r.duration_ms)
+      if (r.calls !== null) g.callsList.push(r.calls)
+      if (r.input_tokens !== null) g.inputs.push(r.input_tokens)
+      if (r.output_tokens !== null) g.outputs.push(r.output_tokens)
+    }
+    const median = (values: number[]): number | null => {
+      if (values.length === 0) return null
+      const sorted = [...values].sort((a, b) => a - b)
+      const mid = Math.floor(sorted.length / 2)
+      return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+    }
+    return [...groups.values()]
+      .sort(
+        (a, b) => a.model.localeCompare(b.model) || (a.jobKind ?? '').localeCompare(b.jobKind ?? '')
+      )
+      .map(({ durations, callsList, inputs, outputs, ...row }) => ({
+        ...row,
+        medianDurationMs: median(durations),
+        medianCalls: median(callsList),
+        medianInputTokens: median(inputs),
+        medianOutputTokens: median(outputs)
+      }))
+  }
+
+  /** Run + decision spend in USD, optionally since a time and/or for one conversation. */
   spend(filter: { since?: number; convId?: string }): number {
     const row = this.db
       .prepare(

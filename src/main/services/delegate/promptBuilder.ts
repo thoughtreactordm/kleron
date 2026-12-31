@@ -2,13 +2,14 @@
 // the prompt. Electron-free.
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, governedShellSummary } from './commandPolicy'
 import { DELEGATE_DEFAULTS, type PreloadDoc, type PreloadReport } from './runnerCore'
+import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
+import { KLERON_TEST_MICRO_SPEC } from './steering/testMicroSpec'
 
 interface PreloadLayout {
   text: string
   truncated: string[]
   omitted: string[]
 }
-import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 
 /**
  * Tokens of a fixed context window held back from the preload for the system prompt, tool catalog,
@@ -38,17 +39,28 @@ export function preloadBudgetBytes(numCtx?: number): number {
   return Math.max(0, Math.min(DELEGATE_DEFAULTS.maxPreloadBytes, fits))
 }
 
+export function withSteeringClauses(
+  base: string,
+  clauses?: readonly string[],
+  microSpec?: string
+): string {
+  const parts = [...(clauses ?? [])]
+  if (microSpec === 'kleron-tests') parts.push(KLERON_TEST_MICRO_SPEC)
+  if (parts.length === 0) return base
+  return `${base} ${parts.join(' ')}`
+}
+
 /**
- * File writes ride `writable` (off unless the call passed `needs: ['write']`) and shell access
- * rides `allowBash`. The prompt states both so the model does not burn iterations on a refused
- * tool. Tool-less models (`useMarkers`) get the core marker grammar, with write verbs omitted when
- * read-only.
+ * States file-write (`writable`) and shell (`allowBash`) limits up front so the model doesn't
+ * burn rounds on refused tools; tool-less models (`useMarkers`) get the marker grammar.
  */
 export function delegateSystemPrompt(
   allowBash: boolean,
   useMarkers = false,
   allowlist: readonly string[] = DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
-  writable = false
+  writable = false,
+  steeringClauses?: readonly string[],
+  microSpec?: string
 ): string {
   const files = writable
     ? 'You may read, create and edit files, but only inside the project directory — paths ' +
@@ -68,8 +80,9 @@ export function delegateSystemPrompt(
       ? governedShellSummary(allowlist)
       : 'You cannot run shell commands — do not attempt it.') +
     closing
-  if (!useMarkers) return base
-  return [base, '', ...coreMarkerGrammarLines({ bash: allowBash, writable })].join('\n')
+  const withClauses = withSteeringClauses(base, steeringClauses, microSpec)
+  if (!useMarkers) return withClauses
+  return [withClauses, '', ...coreMarkerGrammarLines({ bash: allowBash, writable })].join('\n')
 }
 
 /**
@@ -80,11 +93,31 @@ export const TOOLLESS_SYSTEM_PROMPT =
   'You are a delegate handling one bounded writing task for another agent. You have no ' +
   'tools: answer from the text in the request alone, as a single concise reply.'
 
+/** System preamble for a delegate run: toolless completion or full tool-governed prompt. */
+export function delegatePreamble(opts: {
+  toolless: boolean
+  allowBash: boolean
+  useMarkers?: boolean
+  allowlist: readonly string[]
+  writable: boolean
+  steeringClauses?: readonly string[]
+  microSpec?: string
+}): string {
+  return opts.toolless
+    ? withSteeringClauses(TOOLLESS_SYSTEM_PROMPT, opts.steeringClauses, opts.microSpec)
+    : delegateSystemPrompt(
+        opts.allowBash,
+        opts.useMarkers ?? false,
+        opts.allowlist,
+        opts.writable,
+        opts.steeringClauses,
+        opts.microSpec
+      )
+}
+
 /**
- * Formats preloaded docs into one leading context block capped at `maxBytes`; later docs
- * are dropped or truncated once the budget is spent. Dropped docs are named so the delegate can
- * read them with its tools. The text is '' when there is nothing to preload. Pure, shared by both
- * runners.
+ * Formats preloaded docs into one leading block capped at `maxBytes`, naming any dropped docs
+ * so the delegate can read them with its tools. Returns '' when empty; shared across runners.
  */
 export function layoutPreload(docs: PreloadDoc[] | undefined, maxBytes: number): PreloadLayout {
   if (!docs || docs.length === 0) return { text: '', truncated: [], omitted: [] }

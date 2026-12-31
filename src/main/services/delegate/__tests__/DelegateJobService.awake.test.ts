@@ -62,7 +62,7 @@ describe('DelegateJobService keep-awake holds', () => {
   it('holds from start (queued counts) until the job finishes', async () => {
     const { runner, release } = deferredRunner()
     const awake = recorder()
-    const svc = new DelegateJobService(runner, undefined, undefined, awake.holder)
+    const svc = new DelegateJobService(runner, undefined, undefined, undefined, awake.holder)
     const jobId = start(svc)
     expect(awake.held).toHaveLength(1)
     expect(awake.released).toBe(0)
@@ -76,7 +76,7 @@ describe('DelegateJobService keep-awake holds', () => {
   it('releases a queued job cancelled before it runs', async () => {
     const { runner, release } = deferredRunner()
     const awake = recorder()
-    const svc = new DelegateJobService(runner, undefined, () => 'ollama', awake.holder)
+    const svc = new DelegateJobService(runner, undefined, () => 'ollama', undefined, awake.holder)
     const first = start(svc)
     const queued = start(svc)
     expect(awake.held).toHaveLength(2)
@@ -93,7 +93,7 @@ describe('DelegateJobService keep-awake holds', () => {
   it('releases a cancelled running job when its runner settles', async () => {
     const { runner } = deferredRunner()
     const awake = recorder()
-    const svc = new DelegateJobService(runner, undefined, undefined, awake.holder)
+    const svc = new DelegateJobService(runner, undefined, undefined, undefined, awake.holder)
     const jobId = start(svc)
 
     svc.cancel('c1', jobId)
@@ -105,7 +105,7 @@ describe('DelegateJobService keep-awake holds', () => {
   it('releases on error and when the conversation is cleared', async () => {
     const { runner, release } = deferredRunner()
     const awake = recorder()
-    const svc = new DelegateJobService(runner, undefined, undefined, awake.holder)
+    const svc = new DelegateJobService(runner, undefined, undefined, undefined, awake.holder)
     const failed = start(svc)
     release(0, { success: false, text: '', model: 'm', durationMs: 1, error: 'boom' })
     await svc.await('c1', failed, 5)
@@ -118,6 +118,28 @@ describe('DelegateJobService keep-awake holds', () => {
     await svc.await('c1', running, 5).catch(() => undefined)
     await tick()
     expect(awake.released).toBe(2)
+  })
+
+  it.each([
+    ['crashes', () => Promise.reject(new Error('spawn EPIPE'))],
+    [
+      'goes silent and is stopped',
+      () =>
+        Promise.resolve({
+          success: false,
+          text: '',
+          model: 'm',
+          durationMs: 1,
+          error: 'No output for 120s'
+        })
+    ]
+  ])('releases when the runner %s', async (_what, runner: DelegateRunner) => {
+    const awake = recorder()
+    const svc = new DelegateJobService(runner, undefined, undefined, undefined, awake.holder)
+    const jobId = start(svc)
+    await expect(svc.await('c1', jobId, 5)).resolves.toMatchObject({ success: false })
+    await tick()
+    expect([awake.held.length, awake.released]).toEqual([1, 1])
   })
 
   it('holds nothing when no holder is wired', async () => {

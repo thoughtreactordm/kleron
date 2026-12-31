@@ -48,6 +48,8 @@ export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force
 export const DELEGATE_STOP_POLICIES = ['cancel-all', 'cancel-queued', 'keep'] as const
 export type DelegateStopPolicy = (typeof DELEGATE_STOP_POLICIES)[number]
 
+export type DelegateSteeringMode = 'enforce' | 'warn'
+
 /**
  * Transcript verbosity: `quiet` shows messages and rich UI only, without tool rounds or thinking;
  * `compact` shows tool chips and folds finished rounds into a summary chip; `default` shows
@@ -539,6 +541,10 @@ export interface SettingsSchema {
   'agents.delegator.onStop': DelegateStopPolicy
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
   'agents.delegator.allowBash': boolean
+  /** Steering-engine defaults for delegate jobs (kind defaults, prompt rules, test rules); off keeps explicit caller asks and post-write checks */
+  'agents.delegator.steering.enabled': boolean
+  /** `warn` keeps steering's advice and warnings but changes nothing about the job */
+  'agents.delegator.steering.mode': DelegateSteeringMode
   /** Commands a delegate shell may run (token-boundary prefixes). Hard denials (git, rm, curl, interpreters, package installs) and the no-metacharacter / in-project-path rules still apply on top */
   'agents.delegator.commandAllowlist': string[]
   /** Wall-clock ceiling for one delegate job, in minutes. A shorter per-call `timeoutSeconds` still wins */

@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('../../services/delegate', () => ({
-  delegateJobService: { start: h.start, takeEarlierJobs: () => [] },
+  delegateJobService: { start: h.start, takeEarlierJobs: () => [], takeCheckReport: () => null },
   resolveDelegateModel: h.resolve,
   knownDelegateIds: () => [],
   describeDelegateIds: () => ''
@@ -109,11 +109,16 @@ describe('kleron_delegate runtime', () => {
     expect(h.start).not.toHaveBeenCalled()
   })
 
-  it('carries no runtime when none is passed', async () => {
+  it('carries the steering plan defaults when no runtime is passed', async () => {
     h.resolve.mockResolvedValue({ id: 'ollama:qwen3.8:27b-gpu', source: 'explicit' })
 
     const params = await startedWith({ model: 'ollama:qwen3.8:27b-gpu' })
 
-    expect(params).not.toHaveProperty('runtime')
+    // `params.runtime` is what the caller passed. The plan's defaults stay apart, because the
+    // model's profile and the caller both outrank them.
+    expect(params.runtime).toBeUndefined()
+    expect(params.steering).toMatchObject({
+      runtime: { think: 'off', numPredict: 2048 }
+    })
   })
 })

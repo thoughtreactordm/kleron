@@ -189,7 +189,7 @@ export interface KeepAwakeGateDeps extends AwakeHolder {
 }
 
 export interface KeepAwakeGate extends AwakeHolder {
-  /** Check the setting and the battery again for work that is still running. */
+  /** Check the setting and the battery again. Running work is held or let go at once, not from its next turn. */
   refresh(): void
 }
 

@@ -61,7 +61,15 @@ import {
   familiarLibraryClaim,
   familiarLibraryRemove
 } from './familiarLibrary'
-import { delegate, delegateAwait, delegateStatus, delegateCancel, delegateRoute } from './delegate'
+import {
+  delegate,
+  delegateAwait,
+  delegateStatus,
+  delegateCancel,
+  delegateRoute,
+  delegatePlan,
+  delegateStats
+} from './delegate'
 
 export {
   chatToolScope,
@@ -156,7 +164,9 @@ export const KLERON_TOOLS: KleronTool[] = [
   delegateAwait,
   delegateStatus,
   delegateCancel,
-  delegateRoute
+  delegateRoute,
+  delegatePlan,
+  delegateStats
 ]
 
 export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {

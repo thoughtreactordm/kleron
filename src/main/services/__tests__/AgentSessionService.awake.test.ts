@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
+import { createKeepAwakeGate } from '../../platform/keepAwake'
 
 const listeners = vi.hoisted(() => [] as Array<(channel: string, args: unknown[]) => void>)
 vi.mock('../windowBroadcast', () => ({
@@ -139,6 +140,26 @@ describe('AgentSessionService keep-awake holds', () => {
     expect(awake.held).toHaveLength(2)
     service.stop('conv', 'deleted')
     expect(awake.released).toBe(2)
+  })
+
+  it('holds a running turn as soon as the computer is plugged in, not from the next one', async () => {
+    const awake = awakeRecorder()
+    let battery = true
+    const gate = createKeepAwakeGate({
+      enabled: () => true,
+      onBattery: () => battery,
+      hold: awake.holder.hold
+    })
+    const service = new AgentSessionService(undefined, gate)
+    await service.start({ conversationId: 'conv', cwd: '/tmp' })
+    publish([event('turn:start')])
+    expect(awake.held).toHaveLength(0)
+
+    battery = false
+    gate.refresh()
+    expect(awake.held).toHaveLength(1)
+    publish([event('turn:end')])
+    expect(awake.released).toBe(1)
   })
 
   it('keeps two chats independent', async () => {

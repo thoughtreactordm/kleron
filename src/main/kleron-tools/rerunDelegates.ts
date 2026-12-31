@@ -70,6 +70,7 @@ async function start(conversationId: string, jobId: string): Promise<string> {
     brand: 'claude',
     ...chatToolScope({ conversationId }),
     cwd,
+    startedByUser: true,
     emit: (partial) =>
       broadcast('parser:event', [
         { ...partial, agentId: `stream:${conversationId}`, timestamp: Date.now() }
