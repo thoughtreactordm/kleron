@@ -720,3 +720,68 @@
 [data-chat-density='spacious'] .chat-markdown.chat-after-round {
   margin-top: 1.25rem;
 }
+
+/*
+ * Narrow HubSideChat containment: keep rich markdown (headings, nested lists, file pills, tables,
+ * and fenced code blocks) readable and horizontally scrollable inside the spoke sidebar without
+ * overflowing or clipping past the panel edges.
+ */
+[data-hub-side-chat] .chat-markdown {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+[data-hub-side-chat] .chat-markdown h1,
+[data-hub-side-chat] .chat-markdown h2,
+[data-hub-side-chat] .chat-markdown h3,
+[data-hub-side-chat] .chat-markdown h4 {
+  margin: 0.9em 0 0.35em;
+  line-height: 1.3;
+}
+
+[data-hub-side-chat] .chat-markdown h1 {
+  font-size: 1.125rem;
+}
+
+[data-hub-side-chat] .chat-markdown h2 {
+  font-size: 1rem;
+}
+
+[data-hub-side-chat] .chat-markdown h3 {
+  font-size: 0.9375rem;
+}
+
+[data-hub-side-chat] .chat-markdown h4 {
+  font-size: 0.875rem;
+}
+
+[data-hub-side-chat] .chat-markdown ul,
+[data-hub-side-chat] .chat-markdown ol {
+  padding-left: 1.25em;
+  margin: 0.55em 0;
+}
+
+[data-hub-side-chat] .chat-markdown pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.65em 0.85em;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+[data-hub-side-chat] .chat-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+[data-hub-side-chat] .chat-markdown .chat-file-ref:not(.familiar-ref) {
+  display: inline;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  padding: 0.05em 0.35em;
+}

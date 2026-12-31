@@ -47,7 +47,7 @@ const target = sideChat.target
 
 const containerClass = computed(() =>
   props.mode === 'docked'
-    ? 'w-96 shrink-0 max-lg:absolute max-lg:inset-y-2 max-lg:right-2 max-lg:z-30 max-lg:max-w-[calc(100%-1rem)] max-lg:shadow-2xl lg:my-2 lg:me-2'
+    ? 'w-96 xl:w-[27rem] shrink-0 max-lg:absolute max-lg:inset-y-2 max-lg:right-2 max-lg:z-30 max-lg:max-w-[calc(100%-1rem)] max-lg:shadow-2xl lg:my-2 lg:me-2'
     : 'absolute bottom-10 left-2 z-30 h-[min(32rem,calc(100%-3.5rem))] w-96 max-w-[calc(100%-1rem)] shadow-2xl'
 )
 

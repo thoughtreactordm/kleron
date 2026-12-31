@@ -66,7 +66,7 @@
 
     <div
       ref="scrollerRef"
-      class="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3"
+      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 py-3"
     >
       <div
         v-if="isHydrating"
@@ -82,7 +82,7 @@
       <template v-else-if="hasActivity">
         <div
           v-if="messages.length"
-          class="flex flex-col gap-3"
+          class="flex min-w-0 flex-col gap-3"
         >
           <ChatMessageList :messages="messages" />
         </div>
