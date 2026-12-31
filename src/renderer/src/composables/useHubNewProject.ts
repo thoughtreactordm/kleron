@@ -298,6 +298,15 @@ export function inferDefaultDisplayPath(name: string): string {
   return `~/Projects/${slugifyProjectName(name)}`
 }
 
+/** Join a picked parent directory with the derived project slug, preserving its path separator. */
+export function joinProjectFolder(parentPath: string, slug: string): string {
+  const trimmed = parentPath.trim()
+  const sep = trimmed.includes('\\') && !trimmed.includes('/') ? '\\' : '/'
+  const base =
+    trimmed === '/' || /^[A-Za-z]:\\$/.test(trimmed) ? trimmed : trimmed.replace(/[\\/]+$/, '')
+  return base.endsWith(sep) ? `${base}${slug}` : `${base}${sep}${slug}`
+}
+
 export interface FollowUpReplyInput {
   blueprint: BlueprintDefinition | null
   slug: string

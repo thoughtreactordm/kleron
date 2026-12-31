@@ -11,7 +11,17 @@ vi.mock('@renderer/stores/chat', () => ({
   useChatStore: () => ({
     get hubConversationId() {
       return mockHubConversationId.value
-    }
+    },
+    agentPickerRequest: { nonce: 0, key: null },
+    getMessagesFor: vi.fn(() => []),
+    agentConfigFor: vi.fn(() => null),
+    effortFor: vi.fn(() => null),
+    effectiveEffortFor: vi.fn(() => null),
+    numCtxFor: vi.fn(() => null),
+    permissionModeFor: vi.fn(() => 'default'),
+    setComposerAgent: vi.fn(),
+    setComposerEffort: vi.fn(),
+    setPermissionModeFor: vi.fn()
   })
 }))
 
@@ -41,12 +51,14 @@ describe('HubNewProject (WS73-12)', () => {
   let wrapper: VueWrapper | null = null
   let projectCreateMock: ReturnType<typeof vi.fn>
   let blueprintListMock: ReturnType<typeof vi.fn>
+  let openFolderMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     vi.clearAllMocks()
     mockHubConversationId.value = 'hub-live-1'
     useHubNewProject().open()
     blueprintListMock = vi.fn(async () => [...BUILT_IN_BLUEPRINTS, CUSTOM_BLUEPRINT])
+    openFolderMock = vi.fn(async () => null)
     projectCreateMock = vi.fn(async (input) => ({
       ok: true,
       created: true,
@@ -60,6 +72,7 @@ describe('HubNewProject (WS73-12)', () => {
     stubWindowApi({
       blueprintList: blueprintListMock,
       onBlueprintsChanged: vi.fn(() => () => {}),
+      openFolder: openFolderMock,
       projectCreate: projectCreateMock
     })
   })
@@ -71,7 +84,7 @@ describe('HubNewProject (WS73-12)', () => {
     document.body.innerHTML = ''
   })
 
-  it('lists all built-in and custom Blueprints without any manual folder-path input box', async () => {
+  it('lists all built-in and custom Blueprints with a project name input and no manual folder-path input', async () => {
     ;({ wrapper } = mountInApp(HubNewProject))
     await settle()
 
@@ -81,8 +94,12 @@ describe('HubNewProject (WS73-12)', () => {
     expect(wrapper.find('[data-blueprint-item="custom-synth-rack"]').exists()).toBe(true)
     expect(wrapper.find('[data-blueprint-custom-badge]').text()).toContain('Saved custom')
 
-    // No manual folder-path text input exists (only the conversational textarea + switch).
-    expect(wrapper.findAll('input[type="text"]')).toHaveLength(0)
+    // Only the project name input exists (no manual folder-path text input).
+    const nameInput = wrapper.find('[data-new-project-name-input]')
+    expect(nameInput.exists()).toBe(true)
+    expect(nameInput.attributes('aria-label')).toBe('Project name')
+    expect(nameInput.attributes('placeholder')).toBe('my-web-app')
+    expect(wrapper.findAll('input[type="text"]')).toHaveLength(1)
 
     // Blueprint picker and Launch Card share Kleron's fx-card surface polish.
     expect(wrapper.find('[data-blueprint-list]').classes()).toContain('fx-card')
@@ -243,7 +260,102 @@ describe('HubNewProject (WS73-12)', () => {
     await wrapper.find('[data-new-project-send]').trigger('click')
     await settle()
 
+    expect((wrapper.find('[data-new-project-name-input]').element as HTMLInputElement).value).toBe(
+      'Synth'
+    )
     expect(wrapper.find('[data-launch-path]').text()).toBe('~/Code/synth')
     expect(wrapper.find('[data-new-project-launch]').text()).toContain('Continue in synth')
+  })
+
+  it('lets the user type, override, and clear the project name directly in the Launch Card', async () => {
+    ;({ wrapper } = mountInApp(HubNewProject))
+    await settle()
+
+    const nameInput = wrapper.find('[data-new-project-name-input]')
+    await nameInput.setValue('Solaris Dashboard')
+    await settle()
+
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/solaris-dashboard')
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain(
+      'Continue in solaris-dashboard'
+    )
+
+    // Subsequent chat description without an explicit rename preserves the typed name.
+    const textarea = wrapper.find('[data-new-project-input] textarea, textarea')
+    await textarea.setValue('Track solar panel output with Vue and Tailwind')
+    await wrapper.find('[data-new-project-send]').trigger('click')
+    await settle()
+
+    expect((nameInput.element as HTMLInputElement).value).toBe('Solaris Dashboard')
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/solaris-dashboard')
+
+    // Clearing via the trailing button restores the blueprint starter slug placeholder & path.
+    await wrapper.find('[data-new-project-name-clear]').trigger('click')
+    await settle()
+
+    expect((nameInput.element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/my-web-app')
+
+    // Typing a fresh name and launching sends that exact name to projectCreate.
+    await nameInput.setValue('Helios')
+    await settle()
+    await wrapper.find('[data-new-project-launch]').trigger('click')
+    await settle()
+
+    expect(projectCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Helios',
+        blueprintId: 'web',
+        moveChatId: 'hub-live-1'
+      })
+    )
+  })
+
+  it('lets the user pick a parent folder via the native dialog, updates the path with the project slug, and resets back to default', async () => {
+    ;({ wrapper } = mountInApp(HubNewProject))
+    await settle()
+
+    // Canceling the dialog leaves the default path intact and hides the reset button.
+    openFolderMock.mockResolvedValueOnce(null)
+    await wrapper.find('[data-new-project-pick-folder]').trigger('click')
+    await settle()
+
+    expect(openFolderMock).toHaveBeenCalledWith({
+      title: 'Choose parent folder for new project'
+    })
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/my-web-app')
+    expect(wrapper.find('[data-new-project-reset-folder]').exists()).toBe(false)
+
+    // Picking a parent folder appends the live project slug and updates as the name changes.
+    openFolderMock.mockResolvedValueOnce('/home/dev/Projects/Web Dev')
+    await wrapper.find('[data-new-project-pick-folder]').trigger('click')
+    await settle()
+
+    expect(wrapper.find('[data-launch-path]').text()).toBe('/home/dev/Projects/Web Dev/my-web-app')
+    expect(wrapper.find('[data-new-project-reset-folder]').exists()).toBe(true)
+
+    await wrapper.find('[data-new-project-name-input]').setValue('Folio App')
+    await settle()
+
+    expect(wrapper.find('[data-launch-path]').text()).toBe('/home/dev/Projects/Web Dev/folio-app')
+
+    await wrapper.find('[data-new-project-launch]').trigger('click')
+    await settle()
+
+    expect(projectCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Folio App',
+        path: '/home/dev/Projects/Web Dev/folio-app',
+        blueprintId: 'web',
+        moveChatId: 'hub-live-1'
+      })
+    )
+
+    // Resetting restores the default ~/Projects/<slug> location.
+    await wrapper.find('[data-new-project-reset-folder]').trigger('click')
+    await settle()
+
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/folio-app')
+    expect(wrapper.find('[data-new-project-reset-folder]').exists()).toBe(false)
   })
 })
