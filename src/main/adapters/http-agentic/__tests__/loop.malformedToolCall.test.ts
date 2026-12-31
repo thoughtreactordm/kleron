@@ -8,9 +8,12 @@ vi.mock('../../../diagnostics/record', () => ({
   }
 }))
 
-import { runLoop, type LoopOutcome } from '../loop'
+import { runLoop, type LoopOutcome, type TurnEmitter } from '../loop'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
-import { isMalformedToolCall, ProviderHttpError } from '../providerErrors'
+import { OllamaProvider } from '../providers/ollama'
+import { requestSegments } from '../requestSegments'
+import type { StreamEvent } from '../../../../shared/streamEvents'
+import { malformedToolCallError, ProviderHttpError, ProviderStreamError } from '../providerErrors'
 import type { ChatMessage } from '../request'
 
 // The server could not parse the tool call the model emitted.
@@ -85,11 +88,85 @@ describe('runLoop: malformed tool call', () => {
   })
 })
 
-describe('isMalformedToolCall', () => {
-  it('matches only a 500 that names the parse failure', () => {
-    expect(isMalformedToolCall(new ProviderHttpError(500, 'ollama', PARSE_ERROR))).toBe(true)
-    expect(isMalformedToolCall(new ProviderHttpError(500, 'ollama', 'out of memory'))).toBe(false)
-    expect(isMalformedToolCall(new ProviderHttpError(400, 'ollama', PARSE_ERROR))).toBe(false)
-    expect(isMalformedToolCall(new Error(PARSE_ERROR))).toBe(false)
+const QWEN_ERROR = 'XML syntax error on line 6: element <parameter> closed by </function>'
+
+/** An Ollama reply that streams `lines` and then ends. */
+const ollamaReply =
+  (...lines: object[]) =>
+  (): Response =>
+    new Response(lines.map((l) => `${JSON.stringify(l)}\n`).join(''), { status: 200 })
+const failsMidReply = (error: string): (() => Response) =>
+  ollamaReply(
+    { message: { thinking: 'first thought' } },
+    { message: { content: 'first text' } },
+    { error }
+  )
+const ollamaAnswer = ollamaReply(
+  { message: { thinking: 'second thought' } },
+  { message: { content: 'done' } },
+  { done: true, done_reason: 'stop' }
+)
+
+function runOllama(emit: TurnEmitter): Promise<LoopOutcome> {
+  return runLoop({
+    provider: new OllamaProvider('http://x'),
+    model: 'qwen4:35b',
+    messages: [{ role: 'user', content: 'edit the file' }],
+    tools: [],
+    signal: new AbortController().signal,
+    emit,
+    runTool: async () => ({ content: '', isError: false })
+  })
+}
+
+describe('runLoop: malformed tool call after the reply started', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([PARSE_ERROR, QWEN_ERROR])('retries once and quotes the server: %s', async (error) => {
+    const bodies = stubResponses([failsMidReply(error), ollamaAnswer])
+
+    const outcome = await runOllama({ text: () => {}, usage: () => {} })
+
+    expect(outcome.stop).toBe('answered')
+    expect(bodies).toHaveLength(2)
+    expect(JSON.parse(bodies[1]).messages.at(-1).content).toContain(error)
+  })
+
+  it('takes back what the failed attempt showed in the chat', async () => {
+    stubResponses([failsMidReply(QWEN_ERROR), ollamaAnswer])
+    const parts = new Map<string, string>()
+    const onEvent = (e: Omit<StreamEvent, 'agentId' | 'timestamp'>): void => {
+      const key = `${e.type} ${e.segmentId}`
+      parts.set(key, (e.replaceSegment ? '' : (parts.get(key) ?? '')) + e.content)
+    }
+
+    await runOllama({ ...requestSegments(onEvent, 1), usage: () => {} })
+
+    expect([...parts.values()].filter(Boolean)).toEqual(['second thought', 'done'])
+  })
+
+  it('does not retry another error, and stops after a second one', async () => {
+    const other = stubResponses([failsMidReply('out of memory'), ollamaAnswer])
+    await expect(runOllama({ text: () => {}, usage: () => {} })).rejects.toThrow('out of memory')
+    expect(other).toHaveLength(1)
+
+    const twice = stubResponses([failsMidReply(QWEN_ERROR), failsMidReply(QWEN_ERROR)])
+    await expect(runOllama({ text: () => {}, usage: () => {} })).rejects.toThrow(
+      /malformed tool call twice in a row/
+    )
+    expect(twice).toHaveLength(2)
+  })
+})
+
+describe('malformedToolCallError', () => {
+  it('reads only a 500 or a mid-reply error that names the parse failure', () => {
+    const http = (status: number, detail: string): string | undefined =>
+      malformedToolCallError(new ProviderHttpError(status, 'ollama', detail))
+    expect(http(500, PARSE_ERROR)).toBe(PARSE_ERROR)
+    expect(http(500, JSON.stringify({ error: QWEN_ERROR }))).toBe(QWEN_ERROR)
+    expect(http(500, 'out of memory')).toBeUndefined()
+    expect(http(400, PARSE_ERROR)).toBeUndefined()
+    expect(malformedToolCallError(new ProviderStreamError('ollama', QWEN_ERROR))).toBe(QWEN_ERROR)
+    expect(malformedToolCallError(new Error(PARSE_ERROR))).toBeUndefined()
   })
 })

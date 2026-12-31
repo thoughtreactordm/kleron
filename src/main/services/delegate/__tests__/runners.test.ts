@@ -823,6 +823,28 @@ describe('runKraDelegate — onStep activity forwarding', () => {
     expect(steps.find((s) => s.kind === 'tool-result')?.text).toHaveLength(2000)
   })
 
+  it('leaves out the text of a request that failed and was sent again', async () => {
+    stubFetchSequence([
+      'data: {"choices":[{"delta":{"content":"failed try"}}]}\n' +
+        'data: {"error":{"message":"XML syntax error on line 3: unexpected EOF"}}\n',
+      'data: {"choices":[{"delta":{"content":"second try"}}]}\n' +
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read_file","arguments":"{}"}}]}}]}\n' +
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+      'data: {"choices":[{"delta":{"content":"the digest"}}]}\ndata: [DONE]\n'
+    ])
+    const steps: SubagentStep[] = []
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'p',
+      tools: [],
+      runTool: async () => ({ content: 'file body', isError: false }),
+      onStep: (s) => steps.push(s)
+    })
+    expect(result.text).toBe('the digest')
+    expect(steps.filter((s) => s.kind === 'text').map((s) => s.text)).toEqual(['second try'])
+  })
+
   it('runs identically when no onStep is supplied', async () => {
     textThenToolThenAnswer()
     const result = await runKraDelegate({

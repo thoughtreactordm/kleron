@@ -38,6 +38,7 @@ import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
 import { ollamaRuntimeFor } from '../../services/ollamaRuntime'
 import { runLoop, type TurnEmitter } from './loop'
+import { requestSegments } from './requestSegments'
 import { accumulateUsage, type UsageTotals } from './usage'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
 import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
@@ -574,12 +575,7 @@ export class HttpAgenticSession {
     })
 
     const emitter: TurnEmitter = {
-      text: (delta) => {
-        this.emit(entry, { type: 'agent:reasoning', message: '', content: delta })
-      },
-      thinking: (delta) => {
-        this.emit(entry, { type: 'agent:thinking', message: '', content: delta })
-      },
+      ...requestSegments((event) => this.emit(entry, event), entry.turnCount),
       usage: (u) => {
         const usageFields = accumulateUsage(entry.usageTotals, u, entry.turnTotals)
         // Ollama's prompt_eval_count leaves out a reused KV-cache prefix, so

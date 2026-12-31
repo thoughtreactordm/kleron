@@ -1,7 +1,12 @@
 // The provider-agnostic agentic turn loop: one call runs until the model stops requesting tools
 // or the iteration cap trips.
 import { createStreamState, type TurnUsage } from './stream'
-import { isMalformedToolCall, isToolRejection, ProviderHttpError } from './providerErrors'
+import {
+  isToolRejection,
+  malformedToolCallError,
+  ProviderHttpError,
+  ProviderStreamError
+} from './providerErrors'
 import {
   flushMarkerScan,
   initialMarkerScanState,
@@ -30,6 +35,12 @@ export interface TurnEmitter {
   activity?(): void
 
   thinking?(delta: string): void
+
+  /** A new request to the model goes out; what follows belongs to it. */
+  requestStarted?(): void
+
+  /** The current request failed and is sent again: take back the text and thinking it streamed. */
+  discardRequest?(): void
 }
 
 export interface RunLoopArgs {
@@ -122,6 +133,7 @@ async function streamOnce(
   emit: TurnEmitter,
   scanner?: TextScanner
 ): Promise<OnceResult> {
+  emit.requestStarted?.()
   const res = await fetch(provider.baseUrl() + provider.chatPath, {
     method: 'POST',
     headers: {
@@ -164,7 +176,7 @@ async function streamOnce(
     }
     if (delta.usage) usage = { ...usage, ...delta.usage }
     if (delta.toolCalls) toolCalls.push(...delta.toolCalls)
-    if (delta.error) throw new Error(`${provider.id} failed while answering: ${delta.error}`)
+    if (delta.error) throw new ProviderStreamError(provider.id, delta.error)
   }
 
   if (scanner) {
@@ -279,27 +291,26 @@ function pushToolImages(
 
 const MAX_TOOL_REROUTES = 3
 
-const MALFORMED_TOOL_CALL_CORRECTION =
-  'Your last tool call could not be parsed: its arguments were not valid JSON. ' +
-  'Send the tool call again with complete, valid JSON arguments, every string quoted and escaped.'
+// The server's own words, because the format a model writes its calls in differs by family.
+const malformedCorrection = (error: string): string =>
+  `Your last tool call was not run because it could not be parsed: ${error}\n` +
+  'Send the same tool call again, complete and correctly formed.'
 
 /**
  * Safe to re-issue after a `tools[]` rejection: a 4xx arrives before any text streams. If the
  * provider can't steer around it, the rejection propagates and the session drops to the marker
- * grammar.
+ * grammar. A tool call the server could not read is sent again once, taking back what streamed.
  */
 async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
   const { provider, model, tools, temperature, numCtx, signal, emit } = args
   // Set once the server has refused a tool call it could not parse: the retry carries a
   // correction, which is never written into the session history.
-  let corrected = false
+  let correction: string | undefined
   for (let attempt = 0; ; attempt++) {
     const messages = requestMessages(args)
     const body = provider.buildBody({
       model,
-      messages: corrected
-        ? [...messages, { role: 'user', content: MALFORMED_TOOL_CALL_CORRECTION }]
-        : messages,
+      messages: correction ? [...messages, { role: 'user', content: correction }] : messages,
       tools,
       temperature,
       numCtx,
@@ -311,8 +322,9 @@ async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
     try {
       return await streamOnce(provider, body, signal, emit)
     } catch (err) {
-      if (isMalformedToolCall(err)) {
-        if (corrected) {
+      const malformed = malformedToolCallError(err)
+      if (malformed !== undefined) {
+        if (correction) {
           throw new Error(
             `${model} produced a malformed tool call twice in a row, so the turn was stopped. Send the message again to retry.`
           )
@@ -321,9 +333,10 @@ async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
           level: 'warn',
           tag: 'http-agentic:tool-call-parse',
           msg: 'could not parse a tool call; retrying once with a correction',
-          data: { provider: provider.id, model }
+          data: { provider: provider.id, model, midReply: err instanceof ProviderStreamError }
         })
-        corrected = true
+        emit.discardRequest?.()
+        correction = malformedCorrection(malformed)
         continue
       }
       const reroute =

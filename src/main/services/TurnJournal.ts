@@ -64,7 +64,11 @@ export class TurnJournal {
       // Streamed text arrives as many tiny deltas (`message: ''`); keep one event per run of them so a
       // long reply cannot push its own head out of the cap.
       const last = entry.events[entry.events.length - 1]
-      if (isTextDelta(event) && last && last.type === event.type && isTextDelta(last)) {
+      const continues =
+        last?.type === event.type &&
+        last.segmentId === event.segmentId &&
+        event.replaceSegment !== true
+      if (continues && isTextDelta(event) && isTextDelta(last)) {
         entry.events[entry.events.length - 1] = { ...last, content: last.content! + event.content }
         continue
       }

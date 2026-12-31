@@ -47,6 +47,22 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalledOnce())
   })
 
+  it('drops a segment that was taken back, leaving no empty block', async () => {
+    chat.currentConversationId = 'local'
+    const term = streamTerminal('local')
+    const id = chat.startAgentMessage(term, 'Ollama')
+    const thinking = (content: string, segmentId: string, replaceSegment?: true): void =>
+      h.emitParserEvent(streamEvent('agent:thinking', term, { content, segmentId, replaceSegment }))
+    thinking('first try', '1:1')
+    await flushFrame()
+    thinking('', '1:1', true)
+    thinking('second try', '1:2')
+    h.emitParserEvent(streamEvent('turn:end', term))
+    expect(chat.messages.find((m) => m.id === id)?.parts).toMatchObject([
+      { type: 'thinking', text: 'second try' }
+    ])
+  })
+
   it('registers exactly one parser listener and tears it down on destroy', () => {
     expect(h.parserListenerCount()).toBe(1)
     destroyStdoutParser()
