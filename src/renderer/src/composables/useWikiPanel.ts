@@ -4,6 +4,9 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useProsePanel } from './useProsePanel'
 import { useWikiIndex } from './useWikiIndex'
+import { atHub } from './hubState'
+import { useHubSideChat } from './useHubSideChat'
+import { useHubVault } from './useHubVault'
 import type { WikiMode } from '@renderer/types/wiki'
 
 /**
@@ -73,6 +76,10 @@ export function useWikiPanel(): {
 
   /** Open a vault doc by its vault-relative name, even before the index lists it. */
   function openDoc(name: string, opts?: WikiOpenOptions): void {
+    if (atHub.value && useHubVault().hasWiki(name)) {
+      useHubSideChat().openVault({ tab: 'wiki', itemKind: 'wiki', itemId: name })
+      return
+    }
     openWiki(wikiIndex.pathForEntry({ name, title: name, kind: 'wiki' }), opts)
   }
 

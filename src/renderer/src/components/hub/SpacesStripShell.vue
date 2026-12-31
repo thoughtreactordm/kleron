@@ -11,14 +11,21 @@
     @suspend="strip.suspend"
     @close-space="strip.close"
   >
-    <!-- The squad's tiles, apart from the spaces. -->
+    <!-- Hub Vault + the squad's tiles, apart from the spaces. -->
     <template #bottom>
-      <FamiliarTiles>
+      <div class="flex flex-col items-center gap-1.5">
         <div
           class="fx-divider-h my-0.5 w-6 border-t border-default"
           aria-hidden="true"
         />
-      </FamiliarTiles>
+        <VaultStripTile :at-hub="strip.atHub.value" />
+        <FamiliarTiles>
+          <div
+            class="fx-divider-h my-0.5 w-6 border-t border-default"
+            aria-hidden="true"
+          />
+        </FamiliarTiles>
+      </div>
     </template>
   </SpacesStrip>
 </template>
@@ -26,6 +33,7 @@
 <script setup lang="ts">
 import SpacesStrip from './SpacesStrip.vue'
 import FamiliarTiles from './FamiliarTiles.vue'
+import VaultStripTile from './VaultStripTile.vue'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 
 // The strip on the shared Spaces state: in a space, and as the Hub's folded column.

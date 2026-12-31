@@ -37,6 +37,18 @@ export function useSpacesCommands(): void {
   const sideChat = useHubSideChat()
 
   registerAction('hub:open-needs-you-queue', () => sideChat.openQueue())
+  registerCommand(
+    {
+      id: 'hub:open-vault',
+      label: 'Hub: Open Hub Vault',
+      category: 'Spaces',
+      icon: 'i-tabler-archive'
+    },
+    () => {
+      strip.goHub()
+      sideChat.openVault()
+    }
+  )
   registerAction('space:save-as-blueprint', () => void saveCurrentSpaceAsBlueprint())
   registerAction('hub:new-project', () => {
     strip.goHub()
