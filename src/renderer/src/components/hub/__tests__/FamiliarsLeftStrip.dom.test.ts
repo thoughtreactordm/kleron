@@ -329,6 +329,9 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
 
     const cta = wrapper.find('[data-familiars-activate-cta]')
     expect(cta.exists()).toBe(true)
+    expect(cta.classes()).toEqual(
+      expect.arrayContaining(['fx-card', 'bg-default', 'ring', 'ring-default'])
+    )
     expect(cta.text()).toContain('Background helpers for docs, CI, and triage.')
     expect(wrapper.find('[data-familiars-brief-trigger]').exists()).toBe(false)
     expect(wrapper.find('[data-stub-activate-modal]').exists()).toBe(false)

@@ -608,6 +608,14 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     expect(kleronRow.exists()).toBe(true)
     expect(oscineRow.exists()).toBe(true)
     expect(kleronRow.classes()).toContain('fx-card')
+    expect(threadsSection.classes()).toEqual(
+      expect.arrayContaining(['fx-card', 'bg-default', 'ring', 'ring-default'])
+    )
+    const vaultTrigger = wrapper.find('[data-hub-vault-trigger]')
+    expect(vaultTrigger.exists()).toBe(true)
+    expect(vaultTrigger.classes()).toEqual(
+      expect.arrayContaining(['fx-card', 'bg-default', 'ring', 'ring-default'])
+    )
 
     // Contextual subline only when waiting/running/ready; no "Local", "LAST", "Idle", or branch noise
     expect(kleronRow.find('[data-space-subline="space-a"]').text()).toBe('Allow vitest run')
@@ -631,8 +639,12 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     const colComp = wrapper.findComponent(HubSpacesColumn)
     expect(colComp.emitted('enter')).toEqual([['space-a']])
 
-    // Inactive spaces sit inside the unified floating card, start collapsed, and have NO separate filter input
-    expect(wrapper.find('[data-hub-spaces-list-card]').exists()).toBe(true)
+    // Inactive spaces sit inside the unified fx-card surface, start collapsed, and have NO separate filter input
+    const spacesListCard = wrapper.find('[data-hub-spaces-list-card]')
+    expect(spacesListCard.exists()).toBe(true)
+    expect(spacesListCard.classes()).toEqual(
+      expect.arrayContaining(['fx-card', 'bg-default', 'ring', 'ring-default'])
+    )
     const inactiveToggle = wrapper.find('[data-hub-inactive-toggle]')
     expect(inactiveToggle.exists()).toBe(true)
     expect(inactiveToggle.text()).toContain('Inactive · 1')

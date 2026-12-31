@@ -29,7 +29,7 @@
 
       <p
         v-else
-        class="rounded-xl bg-default/80 px-3 py-2 type-supporting text-muted ring-1 ring-default/70 backdrop-blur-sm"
+        class="fx-card rounded-xl bg-default px-3 py-2 type-supporting text-muted ring ring-default"
       >
         No Familiars switched on.
       </p>
@@ -37,7 +37,7 @@
 
     <div
       v-else
-      class="flex flex-col items-start gap-2 rounded-xl bg-default/80 p-3 ring-1 ring-default/70 backdrop-blur-sm"
+      class="fx-card flex flex-col items-start gap-2 rounded-xl bg-default p-3 ring ring-default"
       data-familiars-activate-cta
     >
       <p class="type-section-label text-muted">Familiars</p>

@@ -213,8 +213,11 @@ describe('SpacePeek clickable rows & Hub UsageStrip (WS73-2)', () => {
 
     const usageStrip = wrapper.find('[data-hub-usage-strip]')
     expect(usageStrip.exists()).toBe(true)
+    expect(usageStrip.classes()).toContain('fx-card')
     expect(usageStrip.classes()).toContain('rounded-xl')
-    expect(usageStrip.classes()).toContain('ring-1')
+    expect(usageStrip.classes()).toContain('bg-default')
+    expect(usageStrip.classes()).toContain('ring')
+    expect(usageStrip.classes()).toContain('ring-default')
     // Pin 4: no duplicate fx-divider-h or double border-t rule inside UsageStrip
     expect(usageStrip.find('.fx-divider-h').exists()).toBe(false)
     expect(usageStrip.find('.border-t').exists()).toBe(false)

@@ -3,7 +3,7 @@
        wrapped in one floating surface, driven by the top sidebar universal fuzzy query. -->
   <div
     v-if="!isSearching || hasMatches"
-    class="flex flex-col gap-3 rounded-xl bg-default/80 p-1.5 ring-1 ring-default/70 backdrop-blur-sm"
+    class="fx-card flex flex-col gap-3 rounded-xl bg-default p-1.5 ring ring-default"
     data-hub-threads-section
   >
     <!-- Active Missions -->

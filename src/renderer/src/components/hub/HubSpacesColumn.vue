@@ -267,10 +267,10 @@
             </UContextMenu>
           </div>
 
-          <!-- Pinned & Inactive spaces in one unified floating surface for legibility over HubBackdrop -->
+          <!-- Pinned & Inactive spaces in one fx-card surface matching live space cards -->
           <div
             v-if="filteredPinned.length || filteredInactive.length"
-            class="flex flex-col gap-1.5 rounded-xl bg-default/80 p-1.5 ring-1 ring-default/70 backdrop-blur-sm"
+            class="fx-card flex flex-col gap-1.5 rounded-xl bg-default p-1.5 ring ring-default"
             data-hub-spaces-list-card
           >
             <!-- Pinned but not live: their order is the strip's slot order. -->
@@ -397,7 +397,7 @@
         <!-- Universal empty search state -->
         <p
           v-if="noSearchMatches"
-          class="rounded-xl bg-default/80 px-3 py-4 text-center text-xs text-muted ring-1 ring-default/70 backdrop-blur-sm"
+          class="fx-card rounded-xl bg-default px-3 py-4 text-center text-xs text-muted ring ring-default"
           data-hub-sidebar-empty-search
         >
           No matches for “{{ trimmedQuery }}”
@@ -407,14 +407,15 @@
 
     <!-- 4. Hub Vault quick entry + Usage footer -->
     <div class="mx-2 flex shrink-0 flex-col gap-1.5">
-      <button
-        type="button"
+      <UButton
+        color="neutral"
+        variant="ghost"
         data-hub-vault-trigger
-        class="flex w-full items-center justify-between gap-2 rounded-xl bg-default/75 px-2.5 py-1.5 text-left text-xs text-muted ring-1 ring-default/65 backdrop-blur-sm transition-colors hover:bg-elevated/80 hover:text-highlighted cursor-pointer"
-        :class="vaultOpen && 'ring-primary/50 text-highlighted bg-elevated/80'"
+        class="fx-card w-full justify-between gap-2 rounded-xl ring bg-default px-2.5 py-1.5 text-start text-xs text-muted transition-[color,background-color,border-color,border-radius,box-shadow] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))] hover:text-highlighted"
+        :class="vaultOpen ? 'ring-primary/50 text-highlighted' : 'ring-default hover:ring-accented'"
         @click="toggleVault"
       >
-        <span class="flex items-center gap-2 min-w-0">
+        <span class="flex min-w-0 items-center gap-2">
           <UIcon
             name="i-tabler-archive"
             class="size-3.5 shrink-0"
@@ -427,7 +428,7 @@
         >
           {{ hubVault.totalCount.value }}
         </span>
-      </button>
+      </UButton>
 
       <UsageStrip v-if="showUsageInStrip" />
     </div>
