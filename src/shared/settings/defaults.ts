@@ -368,6 +368,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'muse.turnTimeoutMs': 120_000,
   'muse.suspendTimeoutDuringTools': true,
   'muse.idleTimeoutMinutes': 30,
+  'muse.trustedFolders': [],
   'secrets.allowPlaintextFallback': false,
 
   'decision.transports': ['vercel-gateway', 'typesafe', 'openrouter'],

@@ -22,6 +22,7 @@ import type { AgentBrand } from '@shared/adapters/types'
 import { DRAFT_KEY, parseEffort, toRuntimeMessage } from './shared'
 import { onAppEvent } from '@renderer/utils/appEvents'
 import type { HydrationContext } from './context'
+import type { ConversationState } from './types'
 import { diagEvent } from '@renderer/diagnostics/install'
 import { serializeError } from '@shared/diagnostics'
 
@@ -285,6 +286,11 @@ export function createHydration(c: HydrationContext) {
     await Promise.allSettled(messages.flatMap((m) => inflightPersist.get(m.id) ?? []))
   }
 
+  function setWindowBase(state: ConversationState, page: ChatMessagesPage): void {
+    state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
+    state.windowBaseRowId = page.nextBeforeRowId ?? undefined
+  }
+
   /**
    * Skips a conversation that is mid-turn or not loaded; the next hydrate reads the new rows.
    * Writes in flight land first, or a message that left memory would lose its place in the sort
@@ -298,7 +304,7 @@ export function createHydration(c: HydrationContext) {
     const page = await window.api.chatGetMessages(conversationId, { limit: messageWindowSize() })
     if (state.activeTerminalId || state.streamingTurnTerminalId) return
     state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
-    state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
+    setWindowBase(state, page)
     state.hasMoreOlder = page.hasMore
   }
 
@@ -391,7 +397,7 @@ export function createHydration(c: HydrationContext) {
       // than proxying full histories per thread.
       state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
 
-      state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
+      setWindowBase(state, page)
       state.hasMoreOlder = page.hasMore
       state.loadingOlder = false
       seedCompaction(conversationId, conv?.compactionCount ?? 0, state.messages)
@@ -469,13 +475,14 @@ export function createHydration(c: HydrationContext) {
       const page = await window.api.chatGetMessages(conversationId, {
         limit: messageWindowSize(),
         beforeSortOrder: state.windowBaseSortOrder,
+        beforeRowId: state.windowBaseRowId,
         unfinished: true
       })
       const s = convStates.get(conversationId)
       if (!s) return
       if (page.messages.length > 0) {
         s.messages.unshift(...page.messages.map((p) => markRaw(toRuntimeMessage(p))))
-        s.windowBaseSortOrder = page.messages[0].sortOrder
+        setWindowBase(s, page)
       }
       s.hasMoreOlder = page.hasMore
     } catch (err) {

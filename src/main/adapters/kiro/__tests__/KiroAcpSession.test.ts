@@ -883,31 +883,34 @@ describe('KiroAcpSession permissions', () => {
     expect(existsSync(join(base, 'escaped.txt'))).toBe(false)
   })
 
-  it('refuses a second blocking request while another card holds the slot', async () => {
+  it('waits while another card holds the slot, then asks, and never refuses', async () => {
     const { ws, fixture } = workspaceFixture('enforcement-client-caps')
     const broker = new KleronMcpInteractionBroker()
-    const decide: KiroDecide = ({ conversationId, request, signal }) => {
-      const requestId = broker.nextRequestId()
-      const pending = broker.wait({ requestId, conversationId, toolName: request.toolName })
-      signal.addEventListener('abort', () => broker.cancel(requestId))
-      return pending
+    const asked: string[] = []
+    const decide: KiroDecide = async ({ conversationId, request, signal }) => {
+      while (broker.hasPendingFor(conversationId)) await broker.whenFree(conversationId, signal)
+      asked.push(request.toolName)
+      return { requestId: 'kleron-mcp:queued', behavior: 'allow', optionId: 'accept' }
     }
     // A Kleron MCP question already waits on the user in this conversation.
+    const questionId = broker.nextRequestId()
     const held = broker.wait({
-      requestId: broker.nextRequestId(),
+      requestId: questionId,
       conversationId: 'b',
       toolName: 'kleron_ask_user'
     })
-    held.catch(() => {})
     const h = (current = harness([{ fixture }], { requestDecision: decide }))
     await h.session.start({ conversationId: 'b', cwd: ws })
-    await runEnforcementTurns(h, 'b')
-
-    expect(permissionReplies(h)).toEqual([selected('reject'), selected('reject')])
-    expect(h.logs.filter((l) => l.event === 'permission-busy')).toHaveLength(2)
-    expect(cards(h)).toEqual([])
+    const turns = runEnforcementTurns(h, 'b')
+    await until(() => h.logs.some((l) => l.event === 'permission-requested'))
+    expect(asked).toEqual([])
     expect(broker.hasPendingFor('b')).toBe(true) // the question's card is untouched
-    broker.cancelAll()
+
+    broker.resolve({ requestId: questionId, behavior: 'allow' })
+    await held
+    await turns
+    expect(asked).toEqual(['Write', 'Bash'])
+    expect(permissionReplies(h)).toEqual([selected('accept'), selected('accept')])
   })
 
   it('answers a pending card cancelled on interrupt and ignores the late answer', async () => {

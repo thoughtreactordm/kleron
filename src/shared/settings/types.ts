@@ -780,6 +780,8 @@ export interface SettingsSchema {
   'muse.suspendTimeoutDuringTools': boolean
   /** Minutes a Muse conversation's ACP process may sit idle before it is reaped (resumed on the next send). */
   'muse.idleTimeoutMinutes': number
+  /** Folders Kleron starts Muse in with `--trust-workspace`. Muse's own trust file is never written */
+  'muse.trustedFolders': string[]
   /**
    * When OS encryption (Electron safeStorage / keyring) is unavailable, store
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.

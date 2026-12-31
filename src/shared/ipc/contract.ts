@@ -9,6 +9,7 @@ import type { AgentImageBlock } from '../agentImages'
 import type { RunPricing, RunPricingRequest } from '../agents/runCost'
 import type { AntigravityModelList } from '../antigravityCatalog'
 import type { MuseModelList } from '../museCatalog'
+import type { MuseTrustReply } from '../museTrust'
 import type {
   ArtifactBlockedRequest,
   ArtifactExportResult,
@@ -709,6 +710,11 @@ export interface IpcInvokeMap {
 
   'antigravity:isInstalled': () => boolean
   'muse:listModels': (payload: boolean) => MuseModelList
+  /** The folder `muse:trustFolder` would trust: a worktree chat's is its project's. */
+  'muse:folderToTrust': (payload: { conversationId: string }) => MuseTrustReply
+  /** Main works out the chat's folder itself. `shownFolder` is only compared, so nothing else is trusted. */
+  'muse:trustFolder': (payload: { conversationId: string; shownFolder: string }) => MuseTrustReply
+  'muse:untrustFolder': (payload: { folder: string }) => MuseTrustReply
   'kiro:listModels': (payload: boolean) => KiroCatalogResult
 
   'kleronMcp:issueSession': (opts: {

@@ -15,6 +15,8 @@ import {
 import { listRoutingProfiles } from '@shared/delegate/route'
 import { useSpeech, speakableText } from '../useSpeech'
 import { useKiroModels } from '../useKiroModels'
+import { useMuseTrust } from '../useMuseTrust'
+import { openSettingsAt } from '../openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
@@ -58,6 +60,7 @@ export function useAgentCommands(): void {
   const rewind = useChatRewind()
   const { compactConversation, continueTurn } = useChatSend()
   const toggleAutoContinue = useAutoContinueToggle()
+  const museTrust = useMuseTrust()
   const { retryLastMessage } = useFocusedChatRetry()
   const { distillToWiki } = useChatDistill()
   const { previewHandoff } = useChatHandoff()
@@ -443,6 +446,21 @@ export function useAgentCommands(): void {
       icon: 'i-tabler-route',
       color: 'neutral'
     })
+  })
+
+  const showTrustedFolders = (): void =>
+    openSettingsAt({ section: 'providers', item: 'muse', key: 'muse.trustedFolders' })
+
+  registerAction('muse:open-trusted-folders', showTrustedFolders)
+
+  registerAction('muse:trust-folder', () => {
+    if (!layout.isCommandOffered('muse:trust-folder')) return
+    const id = chatStore.currentConversationId
+    if (!id || !chatStore.placementFor(id)?.cwd || chatStore.conversationBrand(id) !== 'muse') {
+      showTrustedFolders()
+      return
+    }
+    void museTrust.requestTrust(id)
   })
 
   // Kiro has no list command: this re-runs main's throwaway-session discovery.
