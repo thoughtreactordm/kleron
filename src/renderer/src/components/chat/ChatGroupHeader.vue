@@ -20,23 +20,6 @@
         dropPosition === 'after' && 'shadow-[inset_0_-2px_0_var(--ui-primary)]'
       ]"
     >
-      <UButton
-        variant="link"
-        color="neutral"
-        size="xs"
-        :aria-expanded="!isCollapsed"
-        :aria-label="toggleAriaLabel"
-        data-chat-group-toggle
-        :class="['shrink-0 p-0 hover:text-default', chevronClass]"
-        @click.stop="emit('toggle')"
-      >
-        <UIcon
-          :name="isCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
-          class="size-3.5"
-          aria-hidden="true"
-        />
-      </UButton>
-
       <ChatGroupIconPicker
         v-model:open="iconPickerOpen"
         size="2xs"
@@ -135,6 +118,27 @@
           @click.stop
         />
       </UDropdownMenu>
+
+      <UButton
+        variant="link"
+        color="neutral"
+        size="xs"
+        :aria-expanded="!isCollapsed"
+        :aria-label="toggleAriaLabel"
+        data-chat-group-toggle
+        :class="[
+          'flex size-5 shrink-0 items-center justify-center p-0 hover:text-default',
+          chevronClass
+        ]"
+        @click.stop="emit('toggle')"
+      >
+        <UIcon
+          name="i-tabler-chevron-down"
+          class="size-3.5 transition-transform duration-150 motion-reduce:transition-none"
+          :class="isCollapsed && '-rotate-90'"
+          aria-hidden="true"
+        />
+      </UButton>
     </div>
   </UContextMenu>
 </template>

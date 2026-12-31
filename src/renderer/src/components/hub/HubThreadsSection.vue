@@ -182,177 +182,191 @@
       class="flex flex-col gap-1"
       data-hub-chats-section
     >
-      <div class="flex items-center gap-1 px-2 pt-0.5">
-        <button
-          type="button"
-          :aria-expanded="isSearching || !chatsCollapsed"
-          data-hub-chats-collapse
-          class="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
-          @click="chatsCollapsed = !chatsCollapsed"
-        >
-          <span class="type-section-label">Chats</span>
-          <UIcon
-            :name="
-              !isSearching && chatsCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'
-            "
-            class="size-3.5 shrink-0 text-dimmed"
-            aria-hidden="true"
-          />
-        </button>
-
-        <div class="flex shrink-0 items-center gap-0.5">
-          <IconButton
-            icon="i-tabler-folder-plus"
-            label="New chat group"
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            square
-            data-hub-chats-new-group
-            @click="createNewGroup"
-          />
-        </div>
-      </div>
-
-      <template v-if="isSearching || !chatsCollapsed">
-        <template v-if="listed.length > 0 || visibleGroups.length > 0">
-          <!-- Hub Chat Groups -->
-          <div
-            v-if="visibleGroups.length > 0"
-            data-hub-chat-groups
-            class="flex flex-col gap-1.5"
-            @dragover="dnd.onGroupsListDragOver"
-            @drop="dnd.onDrop"
+      <UCollapsible :open="isSearching || !chatsCollapsed">
+        <div class="flex items-center gap-1 pl-2 pr-1.5 pt-0.5">
+          <button
+            type="button"
+            :aria-expanded="isSearching || !chatsCollapsed"
+            data-hub-chats-collapse
+            class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 rounded text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
+            @click="chatsCollapsed = !chatsCollapsed"
           >
-            <div
-              v-for="(entry, index) in visibleGroups"
-              :key="entry.group.id"
-              :data-hub-chat-group="entry.group.id"
-              class="flex flex-col gap-0.5"
+            <span class="type-section-label">Chats</span>
+          </button>
+
+          <div class="flex shrink-0 items-center gap-0.5">
+            <IconButton
+              icon="i-tabler-folder-plus"
+              label="New chat group"
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              square
+              data-hub-chats-new-group
+              @click="createNewGroup"
+            />
+            <button
+              type="button"
+              :aria-expanded="isSearching || !chatsCollapsed"
+              aria-label="Toggle Chats section"
+              class="flex size-5 cursor-pointer items-center justify-center rounded text-dimmed transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
+              @click="chatsCollapsed = !chatsCollapsed"
             >
+              <UIcon
+                name="i-tabler-chevron-down"
+                class="size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none"
+                :class="!isSearching && chatsCollapsed && '-rotate-90'"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </div>
+
+        <template #content>
+          <div class="flex flex-col gap-1 pt-1">
+            <template v-if="listed.length > 0 || visibleGroups.length > 0">
+              <!-- Hub Chat Groups -->
               <div
-                v-if="renamingGroupId === entry.group.id"
-                class="flex items-center gap-1 px-1.5 py-0.5"
+                v-if="visibleGroups.length > 0"
+                data-hub-chat-groups
+                class="flex flex-col gap-1.5"
+                @dragover="dnd.onGroupsListDragOver"
+                @drop="dnd.onDrop"
               >
-                <UInput
-                  ref="renameGroupInputRef"
-                  v-model="renameGroupDraft"
-                  size="xs"
-                  aria-label="Rename group"
-                  class="min-w-0 flex-1"
-                  @keydown.enter.prevent="commitRenameGroup(entry.group)"
-                  @keydown.escape.prevent.stop="cancelRenameGroup"
-                  @blur="commitRenameGroup(entry.group)"
-                />
+                <div
+                  v-for="(entry, index) in visibleGroups"
+                  :key="entry.group.id"
+                  :data-hub-chat-group="entry.group.id"
+                  class="flex flex-col gap-0.5"
+                >
+                  <UCollapsible :open="isSearching || !entry.group.collapsed">
+                    <div
+                      v-if="renamingGroupId === entry.group.id"
+                      class="flex items-center gap-1 px-1.5 py-0.5"
+                    >
+                      <UInput
+                        ref="renameGroupInputRef"
+                        v-model="renameGroupDraft"
+                        size="xs"
+                        aria-label="Rename group"
+                        class="min-w-0 flex-1"
+                        @keydown.enter.prevent="commitRenameGroup(entry.group)"
+                        @keydown.escape.prevent.stop="cancelRenameGroup"
+                        @blur="commitRenameGroup(entry.group)"
+                      />
+                    </div>
+
+                    <ChatGroupHeader
+                      v-else
+                      :group="entry.group"
+                      :chat-count="entry.conversations.length"
+                      :running-count="entry.runningCount"
+                      :needs-input-count="entry.needsInputCount"
+                      :collapsed="isSearching ? false : entry.group.collapsed"
+                      :can-open-all="false"
+                      :draggable="true"
+                      :is-dragging="dnd.draggingGroupId.value === entry.group.id"
+                      :is-drop-target="dnd.isChatDropTarget(entry.group.id)"
+                      :drop-position="dnd.groupDropPosition(index, visibleGroups.length)"
+                      @dragstart="dnd.onGroupDragStart($event, entry.group.id)"
+                      @dragend="dnd.endDrag()"
+                      @dragover="dnd.onGroupHeaderDragOver($event, entry.group.id, index)"
+                      @drop="dnd.onDrop"
+                      @toggle="toggleGroup(entry.group.id)"
+                      @new-chat="createChatInGroup(entry.group.id)"
+                      @rename="startRenameGroup(entry.group)"
+                      @update-icon="(sel) => updateGroupIcon(entry.group.id, sel)"
+                      @delete="deleteGroup(entry.group.id)"
+                    />
+
+                    <template #content>
+                      <div
+                        :data-hub-chat-group-body="entry.group.id"
+                        class="flex flex-col gap-0.5 rounded-md ps-2 pt-0.5 transition-colors"
+                        :class="
+                          dnd.isChatDropTarget(entry.group.id) &&
+                          'bg-primary/5 ring-1 ring-inset ring-primary/30'
+                        "
+                        @dragover="dnd.onGroupBodyDragOver($event, entry.group.id)"
+                        @drop="dnd.onDrop"
+                      >
+                        <ReuseChatRow
+                          v-for="conv in entry.conversations"
+                          :key="conv.id"
+                          :conv="conv"
+                        />
+                        <p
+                          v-if="entry.conversations.length === 0"
+                          class="px-2 py-0.5 text-xs text-dimmed"
+                        >
+                          Drop chats here
+                        </p>
+                      </div>
+                    </template>
+                  </UCollapsible>
+                </div>
               </div>
 
-              <ChatGroupHeader
-                v-else
-                :group="entry.group"
-                :chat-count="entry.conversations.length"
-                :running-count="entry.runningCount"
-                :needs-input-count="entry.needsInputCount"
-                :collapsed="isSearching ? false : entry.group.collapsed"
-                :can-open-all="false"
-                :draggable="true"
-                :is-dragging="dnd.draggingGroupId.value === entry.group.id"
-                :is-drop-target="dnd.isChatDropTarget(entry.group.id)"
-                :drop-position="dnd.groupDropPosition(index, visibleGroups.length)"
-                @dragstart="dnd.onGroupDragStart($event, entry.group.id)"
-                @dragend="dnd.endDrag()"
-                @dragover="dnd.onGroupHeaderDragOver($event, entry.group.id, index)"
-                @drop="dnd.onDrop"
-                @toggle="toggleGroup(entry.group.id)"
-                @new-chat="createChatInGroup(entry.group.id)"
-                @rename="startRenameGroup(entry.group)"
-                @update-icon="(sel) => updateGroupIcon(entry.group.id, sel)"
-                @delete="deleteGroup(entry.group.id)"
-              />
-
+              <!-- Ungrouped Hub Chats -->
               <div
-                v-if="isSearching || !entry.group.collapsed"
-                :data-hub-chat-group-body="entry.group.id"
-                class="flex flex-col gap-0.5 rounded-md ps-2 transition-colors"
+                v-if="showUngroupedZone"
+                data-hub-chats-ungrouped
+                class="flex flex-col gap-0.5 rounded-md transition-colors"
                 :class="
-                  dnd.isChatDropTarget(entry.group.id) &&
-                  'bg-primary/5 ring-1 ring-inset ring-primary/30'
+                  dnd.isChatDropTarget(null) &&
+                  'bg-primary/10 ring-1 ring-inset ring-primary/40 p-1 -m-1'
                 "
-                @dragover="dnd.onGroupBodyDragOver($event, entry.group.id)"
+                @dragover="dnd.onUngroupedDragOver"
                 @drop="dnd.onDrop"
               >
+                <p
+                  v-if="filteredUngrouped.length === 0 && dnd.draggingChatId.value"
+                  class="px-2 py-1.5 text-center text-xs text-muted"
+                >
+                  Drop here to ungroup
+                </p>
                 <ReuseChatRow
-                  v-for="conv in entry.conversations"
+                  v-for="conv in displayedUngrouped"
                   :key="conv.id"
                   :conv="conv"
                 />
-                <p
-                  v-if="entry.conversations.length === 0"
-                  class="px-2 py-0.5 text-xs text-dimmed"
+                <UButton
+                  v-if="!isSearching && hiddenUngroupedCount > 0"
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  data-hub-chats-show-more
+                  class="w-full justify-start rounded-lg px-2 text-xs text-muted hover:text-default"
+                  @click="showAllUngrouped = true"
                 >
-                  Drop chats here
-                </p>
+                  Show {{ hiddenUngroupedCount }} more
+                </UButton>
+                <UButton
+                  v-else-if="
+                    !isSearching && showAllUngrouped && filteredUngrouped.length > PREVIEW_LIMIT
+                  "
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  data-hub-chats-show-less
+                  class="w-full justify-start rounded-lg px-2 text-xs text-muted hover:text-default"
+                  @click="showAllUngrouped = false"
+                >
+                  Show less
+                </UButton>
               </div>
-            </div>
-          </div>
+            </template>
 
-          <!-- Ungrouped Hub Chats -->
-          <div
-            v-if="showUngroupedZone"
-            data-hub-chats-ungrouped
-            class="flex flex-col gap-0.5 rounded-md transition-colors"
-            :class="
-              dnd.isChatDropTarget(null) &&
-              'bg-primary/10 ring-1 ring-inset ring-primary/40 p-1 -m-1'
-            "
-            @dragover="dnd.onUngroupedDragOver"
-            @drop="dnd.onDrop"
-          >
             <p
-              v-if="filteredUngrouped.length === 0 && dnd.draggingChatId.value"
-              class="px-2 py-1.5 text-center text-xs text-muted"
+              v-else
+              class="px-2 py-0.5 text-xs text-dimmed"
+              data-hub-chats-empty
             >
-              Drop here to ungroup
+              No recent chats yet
             </p>
-            <ReuseChatRow
-              v-for="conv in displayedUngrouped"
-              :key="conv.id"
-              :conv="conv"
-            />
-            <UButton
-              v-if="!isSearching && hiddenUngroupedCount > 0"
-              variant="ghost"
-              color="neutral"
-              size="xs"
-              data-hub-chats-show-more
-              class="w-full justify-start rounded-lg px-2 text-xs text-muted hover:text-default"
-              @click="showAllUngrouped = true"
-            >
-              Show {{ hiddenUngroupedCount }} more
-            </UButton>
-            <UButton
-              v-else-if="
-                !isSearching && showAllUngrouped && filteredUngrouped.length > PREVIEW_LIMIT
-              "
-              variant="ghost"
-              color="neutral"
-              size="xs"
-              data-hub-chats-show-less
-              class="w-full justify-start rounded-lg px-2 text-xs text-muted hover:text-default"
-              @click="showAllUngrouped = false"
-            >
-              Show less
-            </UButton>
           </div>
         </template>
-
-        <p
-          v-else
-          class="px-2 py-0.5 text-xs text-dimmed"
-          data-hub-chats-empty
-        >
-          No recent chats yet
-        </p>
-      </template>
+      </UCollapsible>
     </section>
   </div>
 </template>

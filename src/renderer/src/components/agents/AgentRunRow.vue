@@ -151,8 +151,14 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :icon="expanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
-          class="px-0.5 py-0.5 text-muted"
+          trailing-icon="i-tabler-chevron-down"
+          class="w-full justify-between px-0.5 py-0.5 text-muted"
+          :ui="{
+            trailingIcon: [
+              'ms-auto transition-transform duration-150 motion-reduce:transition-none',
+              !expanded && '-rotate-90'
+            ]
+          }"
         >
           <AgentRunWorkSummary :parts="summary" />
         </UButton>
