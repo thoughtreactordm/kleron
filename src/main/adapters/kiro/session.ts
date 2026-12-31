@@ -3,7 +3,6 @@
  * services. Kept separate so the class itself stays reachable from vitest.
  */
 import { app } from 'electron'
-import { spawnAcpProcess, type AcpProcess } from '../acp/acpProcess'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
@@ -13,22 +12,9 @@ import { checkBlockedShellCommand } from '../../services/checks/shellCheckGuard'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
-import { createKiroCatalogStore, discoverKiroCatalog } from './catalog'
+import { kiroCatalog } from './catalogStore'
 import { KiroAcpSession } from './KiroAcpSession'
-
-/** Locked: V3 engine, and the wrapper answers auth from its own store. */
-const KIRO_ACP_ARGV = ['acp', '--agent-engine=v3', '--auth-method=cli']
-
-/** One `kiro-cli acp` child process and its NDJSON ACP stream. */
-function spawnKiroProcess(cwd: string, onStderrLine: (line: string) => void): AcpProcess {
-  return spawnAcpProcess({
-    command: 'kiro-cli',
-    args: KIRO_ACP_ARGV,
-    cwd,
-    onStderrLine,
-    containment: { role: 'acp-kiro' }
-  })
-}
+import { spawnKiroProcess } from './kiroProcess'
 
 function setting<K extends 'kiro.turnTimeoutMs' | 'kiro.idleTimeoutMinutes'>(
   key: K,
@@ -41,20 +27,6 @@ function setting<K extends 'kiro.turnTimeoutMs' | 'kiro.idleTimeoutMinutes'>(
     return fallback
   }
 }
-
-/**
- * The Kiro model/mode catalog, discovered through a throwaway session and kept
- * current by live sessions. Every change is pushed to the renderer.
- */
-export const kiroCatalog = createKiroCatalogStore({
-  discover: () =>
-    discoverKiroCatalog({
-      spawn: spawnKiroProcess,
-      clientVersion: () => app.getVersion(),
-      log: (event, meta) => console.log(`[KiroCatalog] ${JSON.stringify({ event, ...meta })}`)
-    }),
-  onChange: (result) => broadcast('kiro:catalogChanged', result)
-})
 
 export const kiroAcpSession = new KiroAcpSession({
   spawn: spawnKiroProcess,

@@ -26,6 +26,8 @@ export interface SuggestLadderInput {
    * Empty/omitted when Antigravity is disabled or signed in only with a Google subscription.
    */
   antigravity?: ReadonlyArray<{ id: string; name?: string }>
+  /** Models the signed-in Kiro account lists; empty without Kiro CLI. */
+  kiro?: ReadonlyArray<{ id: string }>
 }
 
 const CLAUDE_CLI: ReadonlyArray<[Tier, string]> = [
@@ -133,6 +135,10 @@ export function suggestLadder(input: SuggestLadderInput): TierLadder {
   }
   if (input.cursorCli) {
     for (const [tier, id] of CURSOR_CLI) unpriced.push({ id, brand: 'cursor', tier })
+  }
+  for (const m of input.kiro ?? []) {
+    const tier = normalizeCloudTier(knownModelTier(m.id), 'standard')
+    unpriced.push({ id: `kiro:${m.id}`, brand: 'kiro', tier })
   }
 
   for (const tier of TIERS) {

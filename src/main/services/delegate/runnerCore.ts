@@ -38,6 +38,8 @@ export interface DelegateRunResult {
    * Budgets treat it as unknown spend rather than $0.
    */
   costUnknown?: boolean
+  /** Plan credits the run billed (Kiro). Not dollars, and never turned into `costUsd`. */
+  credits?: number
   durationMs: number
   /** Present when success is false: a surfaced, human-readable reason. */
   error?: string

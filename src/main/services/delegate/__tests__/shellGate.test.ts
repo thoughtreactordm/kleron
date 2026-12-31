@@ -70,6 +70,7 @@ describe('every delegate brand declares a shell gate', () => {
     ['ollama', 'in-process'],
     ['openrouter', 'in-process'],
     ['antigravity', 'in-process'],
+    ['kiro', 'in-process'],
     ['vercel-gateway', 'in-process']
   ] as const)('%s uses the %s wire', (brand, wire) => {
     expect(getAdapter(adapterBrandOf(brand)!).shellGate.wire).toBe(wire)

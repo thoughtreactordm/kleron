@@ -159,7 +159,7 @@ export interface KiroClientToolsOptions {
   roots(): readonly string[]
   /** The live Kiro session id; requests naming another session are refused. */
   sessionId(): string | undefined
-  approvals: KiroApprovals
+  approvals: Pick<KiroApprovals, 'consume'>
   spawnEnv(): Record<string, string>
   log(event: string, meta?: Record<string, unknown>): void
   /** Optional shell-check guard evaluated dynamically on every terminal/create (C7). */

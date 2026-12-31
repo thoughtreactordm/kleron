@@ -2182,7 +2182,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     max: 50,
     step: 1,
-    description: 'Tool-call rounds an HTTP delegate may take before it must give a final answer.',
+    description:
+      'Tool rounds an HTTP delegate may take before it must answer. Kiro is stopped after five times as many tool calls.',
     group: 'delegation',
     agentAccess: 'read'
   },

@@ -14,7 +14,8 @@ export const DELEGATE_BRANDS = [
   'claude',
   'codex',
   'cursor',
-  'antigravity'
+  'antigravity',
+  'kiro'
 ] as const
 export type DelegateBrand = (typeof DELEGATE_BRANDS)[number]
 
@@ -66,6 +67,26 @@ export function setAntigravityDelegateGate(gate: () => boolean): void {
   antigravityDelegateGate = gate
 }
 
+/** Short form of the Kiro refusal, for a ladder row badge or a route trail. */
+export const KIRO_DELEGATE_NOTE = 'delegates need Kiro CLI installed and up to date'
+
+function kiroExcluded(id: string): DelegateIdError {
+  return new DelegateIdError(
+    'excluded',
+    `"${id}" can't run as a delegate. Kiro delegates need a current Kiro CLI on your PATH, ` +
+      'signed in with `kiro-cli login`: install or update it, pick a model from another brand, ' +
+      'or remove this one from the routing profile in Settings → Routing.',
+    KIRO_DELEGATE_NOTE
+  )
+}
+
+/** Whether Kiro CLI can run here. Closed until main wires the real check, like Antigravity's. */
+let kiroDelegateGate: () => boolean = () => false
+
+export function setKiroDelegateGate(gate: () => boolean): void {
+  kiroDelegateGate = gate
+}
+
 function isDelegateBrand(value: string): value is DelegateBrand {
   return (DELEGATE_BRANDS as readonly string[]).includes(value)
 }
@@ -87,6 +108,7 @@ export function parseDelegateId(id: string): DelegateTarget {
   const brand = trimmed.slice(0, colon).trim()
   const model = trimmed.slice(colon + 1).trim()
   if (brand === 'antigravity' && !antigravityDelegateGate()) throw antigravityExcluded(trimmed)
+  if (brand === 'kiro' && !kiroDelegateGate()) throw kiroExcluded(trimmed)
   if (!isDelegateBrand(brand)) {
     throw new DelegateIdError(
       'unknown-brand',

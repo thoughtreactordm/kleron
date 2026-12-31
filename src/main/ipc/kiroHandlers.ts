@@ -1,4 +1,4 @@
-import { kiroCatalog } from '../adapters/kiro/session'
+import { kiroCatalog } from '../adapters/kiro/catalogStore'
 import { detectCapabilities } from '../services/CapabilityService'
 import { EMPTY_KIRO_CATALOG, type KiroCatalogResult } from '../../shared/kiroCatalog'
 import { handleIpc } from './typedIpc'

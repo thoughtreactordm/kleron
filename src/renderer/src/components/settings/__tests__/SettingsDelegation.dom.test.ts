@@ -14,7 +14,15 @@ describe('SettingsDelegation — playbook wiki article picker', () => {
         { name: 'notes/architecture', title: 'Architecture Notes', kind: 'wiki' },
         { name: '01ABC-some-card', title: 'Kanban Card', kind: 'card' }
       ]),
-      agentGetConfig: vi.fn(async () => ({ agents: [] }))
+      agentGetConfig: vi.fn(async () => ({ agents: [] })),
+      kiroListModels: vi.fn(async () => ({
+        catalog: {
+          models: [{ id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', effortLevels: [] }],
+          modes: [],
+          image: false
+        },
+        health: { state: 'ok' }
+      }))
     })
   })
 
@@ -35,6 +43,15 @@ describe('SettingsDelegation — playbook wiki article picker', () => {
       expect.arrayContaining(['claude:haiku', 'codex:gpt-5.4', 'cursor:composer-2.5'])
     )
     expect(items.some((i) => i.type === 'label' && i.label === 'OpenAI')).toBe(true)
+  })
+
+  it("lists the Kiro account's models without a chat picker having loaded them", async () => {
+    wrapper = mountInApp(SettingsDelegation).wrapper
+    await settle(5)
+    const items = wrapper.findComponent({ name: 'SelectMenu' }).props('items') as Array<{
+      value?: string
+    }>
+    expect(items.map((i) => i.value)).toContain('kiro:claude-haiku-4.5')
   })
 
   it('lists project wiki articles (excluding cards), selects/clears, and normalizes custom entries', async () => {

@@ -585,7 +585,7 @@ describe('DelegateJobService — escalation', () => {
       ids.push(o.id)
       return o.id === 'ollama:qwen3:8b'
         ? fail('timed out')
-        : { ...ok('better'), model: 'haiku', costUsd: 0.02 }
+        : { ...ok('better'), model: 'haiku', costUsd: 0.02, credits: 0.5 }
     })
     const jobId = svc.start(routed((e) => events.push(e as StreamEvent)))
     const result = await svc.await('c1', jobId)
@@ -595,6 +595,7 @@ describe('DelegateJobService — escalation', () => {
     // The failed run's time and spend are kept.
     expect(result?.durationMs).toBe(6)
     expect(result?.costUsd).toBeCloseTo(0.03)
+    expect(result?.credits).toBe(0.5)
     expect(svc.status('c1', jobId)).toMatchObject({ model: 'claude:haiku', status: 'done' })
 
     const hop = events.find(

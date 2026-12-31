@@ -15,6 +15,7 @@ import type {
 import type { AcpExit, AcpProcess } from '../acp/acpProcess'
 import { KiroApprovals, KiroClientTools, kiroShell } from './clientTools'
 import { KIRO_PERMISSION_DIALECT } from './dialect'
+import { KIRO_V3_REQUIRED_MESSAGE } from './kiroProcess'
 import {
   kiroMeta,
   type KiroAgentCapabilitiesMeta,
@@ -22,8 +23,6 @@ import {
   type KiroSessionNewMeta,
   type KiroUpdateMeta
 } from './types'
-
-export const KIRO_V3_REQUIRED_MESSAGE = 'Kiro CLI is too old for ACP V3: run `kiro-cli update`.'
 
 export type KiroSessionDeps = AcpSessionDeps<AcpProcess>
 

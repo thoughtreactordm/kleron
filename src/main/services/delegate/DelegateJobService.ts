@@ -792,7 +792,10 @@ export class DelegateJobService {
         ...((first.costUsd !== undefined || result.costUsd !== undefined) && {
           costUsd: (first.costUsd ?? 0) + (result.costUsd ?? 0)
         }),
-        ...((first.costUnknown || result.costUnknown) && { costUnknown: true })
+        ...((first.costUnknown || result.costUnknown) && { costUnknown: true }),
+        ...((first.credits !== undefined || result.credits !== undefined) && {
+          credits: (first.credits ?? 0) + (result.credits ?? 0)
+        })
       }
     }
 
