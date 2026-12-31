@@ -168,6 +168,8 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | Key or surface | Tier | Why |
 |---|---|---|
 | `theme.colorSource` | ungated, every mode | Optional Linux appearance preference, off by default; desktop palette sync does not add workflow complexity. |
+| `ollama.diskBudgetMiB`, `ollama.diskReserveMiB`, `ollama.evalAutoEvict`, `ollama.evalBestBy`, `ollama.hwfit.manualVramMiB` (WS33) | ungated | Sub-settings of `ollama.enabled`. The first four protect the user's disk and models, so every mode has them, and agents can read but not change them. |
+| `ollama.enabled` | min lite, off by default | Gates all Ollama use, including the Catalog, Hardware fit and A/B test tabs in Settings → Local Models. Off for new installs, so nothing contacts Ollama until the user asks; installs from before the change keep it on. |
 | `agents.mcp.enabled` | min lite | MCP carries the kanban, wiki and `ask_user` tools, and it is how the WS24-4 gate reaches agents at all. Lite needs it. |
 | `agents.planFlow.enabled` | min lite | Lite keeps Plan permission (D9), and plan cards are how a plan reaches the user. |
 | `agents.delegator.enabled` | min advanced | Off by default, so no mode changes it. The tier marks it as an orchestration extra. |
