@@ -13,6 +13,7 @@ import { SettingsService } from '../SettingsService'
 // saving from the editor keeps them, and the file is owner-only.
 
 const STORED = {
+  'ollama.defaultDecided': true,
   'editor.fontSize': 14,
   'openrouter.apiKey': 'plain:v1:sk-or-secret',
   'notifications.ntfy.server': 'plain:v1:https://ntfy.example.com',
@@ -94,7 +95,7 @@ describe('settings.json secrets in the editor', () => {
     const service = new SettingsService()
     service.load()
     service.set('editor.fontSize', 18)
-    expect(onDisk()).toEqual({ 'editor.fontSize': 18 })
+    expect(onDisk()).toEqual({ 'editor.fontSize': 18, 'ollama.defaultDecided': true })
   })
 
   it('keeps the settings it has when the file breaks while running', async () => {

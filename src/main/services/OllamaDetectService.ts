@@ -1,19 +1,31 @@
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import { execFile } from '../platform/process'
 import { promisify } from 'util'
-
+import { isLoopbackUrl, ollamaBaseUrl } from '@shared/ollama'
 import { resolveLoginShellPATH } from '../platform'
 import { settingsService } from './SettingsService'
+import { isOllamaEnabled, ollamaService } from './OllamaService'
 import type { OllamaStatus, OllamaInstallCommand } from '@shared/ollamaRegistry'
 
 const execFileAsync = promisify(execFile)
 
-/**
- * Probes the local machine for Ollama: whether the `ollama` binary is on PATH (and its version),
- * and whether the daemon is reachable. Uses the login-shell PATH, since GUI-launched Electron does
- * not inherit the user's.
- */
+/** One report a minute for each kind of failure. */
+const detectDrops = createRepeatCollapser(60_000)
+
 export class OllamaDetectService {
   async detect(): Promise<OllamaStatus> {
+    if (!isOllamaEnabled()) return { installed: false, running: false, disabled: true }
+    if (!isLoopbackUrl(ollamaBaseUrl(settingsService.get('ollama.baseUrl')))) {
+      // Unreachable is an answer here: the status row says so.
+      const version = await ollamaService.daemonVersion().catch(() => null)
+      return {
+        installed: true,
+        running: version !== null,
+        remote: true,
+        ...(version !== null && { version })
+      }
+    }
     const [version, running] = await Promise.all([this.probeVersion(), this.probeDaemon()])
     return {
       installed: version !== null,
@@ -23,6 +35,7 @@ export class OllamaDetectService {
   }
 
   private async probeVersion(): Promise<string | null> {
+    // An app started from the Dock or a desktop entry doesn't get the user's PATH.
     const loginPath = resolveLoginShellPATH() ?? process.env.PATH
     try {
       const { stdout } = await execFileAsync('ollama', ['--version'], {
@@ -30,34 +43,52 @@ export class OllamaDetectService {
         timeout: 8000,
         windowsHide: true
       })
-      // "ollama version is 0.x.y" → keep the trailing version token.
+      // "ollama version is 0.x.y"; with no server running, a warning line comes first.
       const match = stdout.match(/(\d+\.\d+\.\d+\S*)/)
       return match ? match[1] : stdout.trim() || 'installed'
     } catch (err) {
-      // Only a definitive "not found" means absent; any other error (e.g. a
-      // warning exit) still implies the binary resolved.
+      // Only ENOENT means it isn't there; any other failure comes from a program that ran.
       const code = (err as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT') {
+        const { report, repeats } = detectDrops('version', Date.now())
+        if (report) {
+          recordDiagnostic({
+            level: 'debug',
+            tag: 'ollama:detect',
+            msg: 'ollama version probe failed unexpectedly; treating it as installed',
+            data: {
+              code: code ?? null,
+              ...(repeats ? { repeats } : {}),
+              error: serializeError(err)
+            }
+          })
+        }
+      }
       return code === 'ENOENT' ? null : 'installed'
     }
   }
 
   private async probeDaemon(): Promise<boolean> {
-    const baseUrl = (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
+    const baseUrl = ollamaBaseUrl(settingsService.get('ollama.baseUrl'))
     try {
       const res = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(1500) })
       return res.ok
-    } catch {
-      // daemon not running or not answering within 1.5s: that is the "not running" result
+    } catch (err) {
+      const { report, repeats } = detectDrops('daemon', Date.now())
+      if (report) {
+        recordDiagnostic({
+          level: 'debug',
+          tag: 'ollama:detect',
+          msg: 'ollama daemon probe failed; treating it as not running',
+          data: { baseUrl, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+        })
+      }
       return false
     }
   }
 }
 
-/**
- * Returns the platform's Ollama install command. The renderer drops it into a node-pty terminal so
- * the user sees and authorizes any sudo prompt inline. Windows has no clean one-liner, so it falls
- * back to opening the download page.
- */
+/** Runs in a terminal the user sees, so a sudo prompt is theirs to answer. */
 export function buildInstallCommand(platform: NodeJS.Platform): OllamaInstallCommand {
   switch (platform) {
     case 'linux':

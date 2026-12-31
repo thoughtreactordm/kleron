@@ -21,7 +21,8 @@ import { builtinCliModelsForDelegateBrand } from '../../../shared/delegate/agent
 import { cachedCapabilities, detectCapabilities } from '../CapabilityService'
 import { getDecisionService } from '../decision'
 import { secretsReady } from '../secretsHost'
-import { ollamaService } from '../OllamaService'
+import { isOllamaEnabled, ollamaService } from '../OllamaService'
+import { isModelLoadable } from '../ollamaPolicy'
 import {
   DELEGATE_BRANDS,
   DelegateIdError,
@@ -48,16 +49,18 @@ async function installedOllama(): Promise<CatalogModelInfo[] | null> {
   const models = await ollamaService.listModels().catch(() => null)
   if (!models) return null
   return Promise.all(
-    models.map(async (m) => {
-      const probe = await ollamaService.probeModel(m.name)
-      return {
-        id: m.name,
-        label: m.name,
-        tools: probe.tools,
-        vision: probe.vision,
-        contextLength: probe.contextLength
-      }
-    })
+    models
+      .filter((m) => isModelLoadable(m.name))
+      .map(async (m) => {
+        const probe = await ollamaService.probeModel(m.name)
+        return {
+          id: m.name,
+          label: m.name,
+          tools: probe.tools,
+          vision: probe.vision,
+          contextLength: probe.contextLength
+        }
+      })
   )
 }
 
@@ -159,7 +162,11 @@ function entryStatus(
   s: BrandSources
 ): LadderEntryStatus {
   if (brand === 'ollama') {
+    if (!isOllamaEnabled()) return { id, runnable: false, reason: 'local models are turned off' }
     if (!s.ollama) return { id, runnable: false, reason: 'Ollama is not running' }
+    if (!isModelLoadable(model)) {
+      return { id, runnable: false, reason: 'quarantined until you review it' }
+    }
     const info = s.ollama.find((m) => m.id === model)
     if (!info) return { id, runnable: false, reason: 'not installed' }
     return { id, runnable: true, tools: info.tools, contextLength: info.contextLength }

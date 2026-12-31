@@ -6,15 +6,29 @@ import { parseOllamaNdjsonChunk, type NormalizedDelta, type StreamState } from '
 import type { HttpProvider, ModelInfo } from './types'
 import type { ChatMessage, NormalizedRequest } from '../request'
 import type { ModelCapabilities } from '../capabilities'
-import { toOllamaWire } from '../../../../shared/ollamaRuntime'
+import { ollamaThinkEfforts, toOllamaWire } from '../../../../shared/ollamaRuntime'
+
+/** Checked on every request, so an open session follows a change of settings or trust. */
+export interface OllamaRequestPolicy {
+  /** Throws when the model may not be loaded. */
+  assertUsable(model: string): void
+  toolsAllowed(model: string): boolean
+}
 
 export class OllamaProvider implements HttpProvider {
   readonly id = 'ollama' as const
   readonly chatPath = '/api/chat'
   private readonly _baseUrl: string
 
-  constructor(baseUrl: string) {
+  constructor(
+    baseUrl: string,
+    private readonly policy?: OllamaRequestPolicy
+  ) {
     this._baseUrl = baseUrl.replace(/\/+$/, '')
+  }
+
+  toolsAllowed(model: string): boolean {
+    return this.policy?.toolsAllowed(model) ?? true
   }
 
   baseUrl(): string {
@@ -26,6 +40,7 @@ export class OllamaProvider implements HttpProvider {
   }
 
   buildBody(req: NormalizedRequest): unknown {
+    this.policy?.assertUsable(req.model)
     const lastUserIdx = req.messages.findLastIndex((m) => m.role === 'user')
 
     const body: Record<string, unknown> = {
@@ -33,7 +48,7 @@ export class OllamaProvider implements HttpProvider {
       messages: req.messages.map((m, i) => toNativeMessage(m, i > lastUserIdx)),
       stream: true
     }
-    if (req.tools && req.tools.length > 0) body.tools = req.tools
+    if (req.tools && req.tools.length > 0 && this.toolsAllowed(req.model)) body.tools = req.tools
 
     if (req.ollamaRuntime) {
       // A resolved runtime already folded the loose fields in as fallbacks, so it replaces them.
@@ -71,11 +86,13 @@ export class OllamaProvider implements HttpProvider {
     const { ollamaService } = await import('../../../services/OllamaService')
     const { tools, vision, thinking, thinkLevels, contextLength } =
       await ollamaService.probeModel(model)
+    const efforts = ollamaThinkEfforts({ thinking, thinkLevels })
     return {
       tools,
       vision,
       ...(thinking !== undefined && { thinking }),
       ...(thinkLevels !== undefined && { thinkLevels }),
+      ...(efforts.length > 0 && { efforts }),
       contextLength
     }
   }

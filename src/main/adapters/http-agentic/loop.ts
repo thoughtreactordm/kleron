@@ -115,7 +115,7 @@ interface TextScanner {
   flush(): string
 }
 
-async function streamOnce(
+export async function streamOnce(
   provider: HttpProvider,
   body: unknown,
   signal: AbortSignal,
@@ -176,7 +176,33 @@ async function streamOnce(
   return { text, thinking, thinkingChars, toolCalls, usage, reasoningDetails }
 }
 
-export async function runLoop(args: RunLoopArgs): Promise<LoopOutcome> {
+/**
+ * Every tool call of an HTTP-agentic run passes through here, native or written as text. A model
+ * that may not use tools is offered none, and a call it writes anyway is never carried out.
+ */
+function applyToolPolicy(args: RunLoopArgs): RunLoopArgs {
+  const { provider, model, runTool, runMarkerDirective } = args
+  if (!provider.toolsAllowed) return args
+  const allowed = (): boolean => provider.toolsAllowed?.(model) !== false
+  const refused: ToolResult = {
+    content: 'Refused: the user has not allowed this model to use tools.',
+    isError: true
+  }
+  if (!allowed()) {
+    return { ...args, tools: [], runMarkerDirective: undefined, runTool: async () => refused }
+  }
+  return {
+    ...args,
+    runTool: async (call) => (allowed() ? runTool(call) : refused),
+    ...(runMarkerDirective && {
+      runMarkerDirective: async (directive: MarkerDirective) =>
+        allowed() ? runMarkerDirective(directive) : refused
+    })
+  }
+}
+
+export async function runLoop(requested: RunLoopArgs): Promise<LoopOutcome> {
+  const args = applyToolPolicy(requested)
   if (args.runMarkerDirective) return runMarkerLoop(args)
 
   const { messages, emit, runTool } = args

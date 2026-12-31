@@ -4,6 +4,9 @@
 
 import { settingsService } from '../../../services/SettingsService'
 import { getSecretsService } from '../../../services/secretsHost'
+import { assertOllamaEnabled } from '../../../services/OllamaService'
+import { ollamaBaseUrl } from '../../../../shared/ollama'
+import { assertModelLoadable, modelToolsAllowed } from '../../../services/ollamaPolicy'
 import { OllamaProvider } from './ollama'
 import { OpenRouterProvider, type OpenRouterProviderConfig } from './openrouter'
 import { VercelGatewayProvider, type VercelGatewayProviderConfig } from './vercelGateway'
@@ -33,10 +36,17 @@ export function resolveVercelGatewayConfig(): VercelGatewayProviderConfig {
 export function resolveProvider(brand: AgentBrand): HttpProvider {
   switch (brand) {
     case 'ollama': {
-      const baseUrl = settingsService.get('ollama.baseUrl') || 'http://localhost:11434'
+      assertOllamaEnabled()
+      const baseUrl = ollamaBaseUrl(settingsService.get('ollama.baseUrl'))
       // Native `/api/chat` (not the `/v1` shim) so `options.num_ctx` is honored —
       // the `/v1` path ignores it, starving multi-turn context. See ollama.ts.
-      return new OllamaProvider(baseUrl)
+      return new OllamaProvider(baseUrl, {
+        assertUsable: (model) => {
+          assertOllamaEnabled()
+          assertModelLoadable(model)
+        },
+        toolsAllowed: modelToolsAllowed
+      })
     }
     case 'openrouter': {
       const config = resolveOpenRouterConfig()
