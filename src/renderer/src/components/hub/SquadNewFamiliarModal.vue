@@ -7,7 +7,7 @@
     :description="
       step === 'describe'
         ? 'Describe the domain it should own, in a sentence. Kleron drafts its file for you to check.'
-        : 'Check the draft. Edit anything, then add it to your squad.'
+        : 'Check the draft. Edit anything, then add it to your Familiars.'
     "
     :ui="{ content: 'sm:max-w-2xl' }"
   >
@@ -116,7 +116,7 @@
         </template>
         <template v-else>
           <UButton
-            label="Add to squad"
+            label="Add Familiar"
             icon="i-tabler-plus"
             :loading="adding"
             :disabled="!check?.ok"
@@ -130,7 +130,7 @@
           />
         </template>
         <span class="type-micro ms-auto text-dimmed">
-          {{ step === 'review' ? 'It starts on if the squad has room under its cap.' : '' }}
+          {{ step === 'review' ? 'It starts on if there is room under your active cap.' : '' }}
         </span>
       </div>
     </template>
@@ -221,7 +221,7 @@ async function add(): Promise<void> {
     notifyError({
       title: `Couldn't add ${check.value.familiar.name}`,
       error,
-      description: 'The draft is still here. Fix what it says, then Add to squad again.'
+      description: 'The draft is still here. Fix what it says, then Add Familiar again.'
     })
   } finally {
     adding.value = false

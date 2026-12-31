@@ -14,6 +14,8 @@ export function pathContextCard(opts: {
   summary?: string
   /** Defaults to the path. */
   content?: string
+  /** Optional extra metadata merged onto `source.metadata`. */
+  metadata?: Record<string, unknown>
 }): ContextCard {
   return {
     id: crypto.randomUUID(),
@@ -23,7 +25,11 @@ export function pathContextCard(opts: {
     content: opts.content ?? opts.path,
     source: {
       panelId: opts.panelId,
-      metadata: { filePath: opts.path, type: opts.kind === 'dir' ? 'directory' : 'file' }
+      metadata: {
+        ...opts.metadata,
+        filePath: opts.path,
+        type: opts.kind === 'dir' ? 'directory' : 'file'
+      }
     },
     pinned: true,
     createdAt: Date.now()

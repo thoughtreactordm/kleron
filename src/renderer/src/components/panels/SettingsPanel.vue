@@ -1,23 +1,8 @@
 <template>
   <DockviewProviders>
     <div class="flex h-full min-h-0 flex-col">
-      <!-- A mode reset to unset while a project is open still gates Settings. -->
-      <PanelEmpty
-        v-if="settingsStore.mode === 'unset'"
-        icon="i-tabler-sparkles"
-        title="Choose your experience mode first"
-        description="Settings unlock once you pick Lite, Nimble or Advanced."
-      >
-        <template #action>
-          <UButton
-            label="Choose mode"
-            icon="i-tabler-arrow-right"
-            @click="onboarding.requireMode()"
-          />
-        </template>
-      </PanelEmpty>
       <!-- The tab already says Settings, so the search bar is the header. -->
-      <SettingsContent v-else>
+      <SettingsContent>
         <template #actions>
           <IconButton
             label="Edit as JSON"
@@ -44,16 +29,11 @@
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useOnboardingStore } from '@renderer/stores/onboarding'
-import { useSettingsStore } from '@renderer/stores/settings'
 import DockviewProviders from './DockviewProviders.vue'
-import PanelEmpty from './_shared/PanelEmpty.vue'
 import SettingsContent from '../settings/SettingsContent.vue'
 import { notifyError } from '@renderer/utils/notifyError'
 
 const layoutStore = useLayoutStore()
-const onboarding = useOnboardingStore()
-const settingsStore = useSettingsStore()
 
 function openSettingsJson(): void {
   window.api.settingsOpenFile().catch((error: unknown) => {

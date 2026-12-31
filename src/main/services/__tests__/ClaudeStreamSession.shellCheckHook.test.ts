@@ -81,7 +81,6 @@ vi.mock('../checks/checksFile', () => ({
 }))
 vi.mock('../sessionStop', () => ({ recordSessionStop: () => {} }))
 vi.mock('../../kleron-tools/modeSteer', () => ({
-  currentExperienceModeSteer: () => null,
   sessionSteer: () => null
 }))
 vi.mock('../../preview/previewTarget', () => ({

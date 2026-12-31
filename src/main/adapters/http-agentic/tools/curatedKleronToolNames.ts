@@ -27,6 +27,8 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   // Hub chats only (gateHub): how a Hub chat finds its spaces and sends work to them.
   'kleron_spaces_list',
   'kleron_space_dispatch',
+  'kleron_mission_dispatch_familiar',
+  'kleron_mission_settle',
   'kleron_space_result',
   // Squad jobs & threads: hand-backs, hand-off cards, and playbook / you.md edit proposals.
   'kleron_squad_ask',

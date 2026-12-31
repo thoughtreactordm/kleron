@@ -54,7 +54,7 @@
       </div>
       <UFormField
         label="Agent override"
-        description="Leave unset to inherit the Squad default agent."
+        description="Leave unset to inherit the Familiars default agent."
       >
         <div class="flex items-center gap-2">
           <AgentSelector
@@ -85,8 +85,8 @@
             size="sm"
             color="neutral"
             variant="ghost"
-            aria-label="Reset agent to Squad default"
-            title="Reset to Squad default"
+            aria-label="Reset agent to Familiars default"
+            title="Reset to Familiars default"
             @click="saveAgent(null)"
           />
         </div>
@@ -153,8 +153,8 @@
       ]"
     />
     <p class="text-sm text-muted">
-      <code class="font-mono">{{ broken.file }}</code> stays in the squad as “Won't load” until it
-      parses. Fix it in the editor, or remove it from the ⋯ menu.
+      <code class="font-mono">{{ broken.file }}</code> stays in your Familiars list as “Won't load”
+      until it parses. Fix it in the editor, or remove it from the ⋯ menu.
     </p>
   </div>
 </template>
@@ -234,7 +234,7 @@ const squadDefaultAgentId = computed(
 
 const squadDefaultAgentPlaceholder = computed(() => {
   const cfg = resolveAgentConfig(squadDefaultAgentId.value)
-  return `Squad default (${cfg?.label ?? squadDefaultAgentId.value})`
+  return `Familiars default (${cfg?.label ?? squadDefaultAgentId.value})`
 })
 
 const familiarAgentId = computed(() => {
@@ -253,7 +253,7 @@ const familiarEffortItems = computed(() => {
   const clampedSquad = clampEffort(squadEffort, effectiveEffortOptions.value)
   const inheritedLabel = clampedSquad ? EFFORT_LABELS[clampedSquad] : 'Provider default'
   return [
-    { label: `Squad default (${inheritedLabel})`, value: EFFORT_DEFAULT },
+    { label: `Familiars default (${inheritedLabel})`, value: EFFORT_DEFAULT },
     ...effectiveEffortOptions.value.map((level) => ({
       label: EFFORT_LABELS[level],
       value: level

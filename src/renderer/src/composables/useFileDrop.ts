@@ -1,6 +1,11 @@
 import { notifyError } from '@renderer/utils/notifyError'
 import { ref, onMounted, onUnmounted, type Ref } from 'vue'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import {
+  HUB_VAULT_DRAG_MIME,
+  parseHubVaultDragPayload,
+  useHubVault
+} from '@renderer/composables/useHubVault'
 import { downscaleImageDataUrl, rasterizeImageDataUrl } from '@renderer/utils/imageScale'
 import type { ContextCard } from '@shared/contextCards'
 import {
@@ -51,6 +56,7 @@ export interface UseFileDropReturn {
  */
 export function useFileDrop(opts?: { conversationId?: () => string | null }): UseFileDropReturn {
   const contextCardsStore = useContextCardsStore()
+  const hubVault = useHubVault()
   const toast = useToast()
 
   function pin(card: Parameters<typeof contextCardsStore.add>[0]): void {
@@ -65,7 +71,7 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
   const isFileDragOver = ref(false)
 
   function isFileDrag(dt: DataTransfer | null): boolean {
-    return !!dt && dt.types.includes('Files')
+    return !!dt && (dt.types.includes('Files') || dt.types.includes(HUB_VAULT_DRAG_MIME))
   }
 
   function onFileDragEnter(e: DragEvent): void {
@@ -233,7 +239,22 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
     resetFileDragState()
 
     const dt = e.dataTransfer
-    if (!dt || dt.files.length === 0) return
+    if (!dt) return
+
+    const vaultPayload = parseHubVaultDragPayload(dt.getData(HUB_VAULT_DRAG_MIME))
+    if (vaultPayload) {
+      const title = await hubVault.pinByRef(
+        vaultPayload.kind,
+        vaultPayload.id,
+        opts?.conversationId?.() ?? null
+      )
+      if (title) {
+        toast.add({ title: `Pinned ${title}`, icon: 'i-tabler-pin' })
+      }
+      return
+    }
+
+    if (dt.files.length === 0) return
 
     for (const file of Array.from(dt.files)) {
       await ingestFile(file)

@@ -10,7 +10,7 @@
     @drop="onDrop"
   >
     <div
-      v-if="convCardCount === 0 && !isDragOver"
+      v-if="convCardCount === 0 && !isDragOver && !hideEmptyHint"
       class="mx-1 mb-2 flex h-6 items-center justify-center rounded border border-dashed border-default/30"
     >
       <span class="type-micro text-dimmed select-none"
@@ -30,7 +30,7 @@
     </div>
 
     <div
-      v-else
+      v-else-if="convCardCount > 0"
       class="flex items-center gap-2 px-1 pb-2"
     >
       <UBadge
@@ -94,6 +94,7 @@ defineEmits<{
 
 const props = defineProps<{
   conversationId?: string | null
+  hideEmptyHint?: boolean
 }>()
 
 const store = useContextCardsStore()

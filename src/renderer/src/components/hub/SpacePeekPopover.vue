@@ -20,6 +20,7 @@
         @toggle-pin="emit('toggle-pin')"
         @suspend="onSuspend"
         @close="onClose"
+        @dismiss="onDismiss"
       />
     </template>
   </PeekPopover>
@@ -64,6 +65,10 @@ function onSuspend(): void {
 function onClose(): void {
   popover.value?.dismiss()
   emit('close')
+}
+
+function onDismiss(): void {
+  popover.value?.dismiss()
 }
 
 function onPeek(value: boolean): void {

@@ -209,6 +209,7 @@ export const useChatStore = defineStore('chat', () => {
     startAgentMessage,
     markCommandBubble,
     startNewChat,
+    adoptMovedHubConversation,
     stopCountFor,
     stopCurrentTurn,
     cutOffFor,
@@ -423,6 +424,7 @@ export const useChatStore = defineStore('chat', () => {
     addAlwaysAllowTool,
     clearAlwaysAllowTools,
     isHttpAgenticConv,
+    adoptMovedHubConversation,
     init
   }
 })

@@ -10,8 +10,6 @@ import { squadHubJobOf, squadThreadOf } from '../familiar/squad/squadThreads'
 import { hasChecksFile } from '../services/checks/checksFile'
 
 export interface KleronToolGateInput {
-  /** An experience mode is picked (`experience.mode !== 'unset'`). Off → the pre-mode whitelist only. */
-  modeSelected: boolean
   /** Brand ships native AskUserQuestion/Task* tools (skip the parity verbs). */
   nativeInteractionTools: boolean
   /**
@@ -112,7 +110,6 @@ export function kleronToolGateInput(opts: {
     squadThread: !!squadThreadOf(conversationId),
     squadHubJob,
     checksFile: !!root && hasChecksFile(root),
-    modeSelected: modeSelected(),
     planFlowEnabled: safeBool('agents.planFlow.enabled', true),
     kanbanEnabled: safeBool('kanban.enabled', true),
     workstreamsEnabled: safeBool('workstreams.enabled', false),
@@ -130,60 +127,15 @@ export function kleronToolGateInput(opts: {
   }
 }
 
-/** True once the user has picked an experience mode. Unreadable settings count as picked. */
-export function modeSelected(): boolean {
-  try {
-    return settingsService.getMode() !== 'unset'
-  } catch {
-    // documented above: unreadable settings count as a mode picked, so tools stay available
-    return true
-  }
+/**
+ * Whether to expose `tool` for the given gate input. Every consumer filters through this.
+ */
+export function exposesKleronTool(tool: Pick<KleronTool, 'gate'>, g: KleronToolGateInput): boolean {
+  return tool.gate(g)
 }
 
 /**
- * The only tools an agent sees before a mode is picked: enough to inspect settings, explain
- * Kleron's features/modes, and apply a mode. `kleron_change_settings` restricts itself to
- * `experience.mode` meanwhile.
- */
-export const PRE_MODE_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'kleron_get_settings',
-  'kleron_change_settings',
-  'kleron_help',
-  'kleron_workspace_info'
-])
-
-/** The refusal a project tool returns when reached before a mode is picked (stale catalog). */
-export const PICK_MODE_FIRST = 'Pick an experience mode first (Lite / Nimble / Advanced).'
-
-/**
- * Why a `kleron_change_settings` call must be refused before a mode is picked,
- * or null when it may proceed: until then `experience.mode` is the only key.
- */
-export function preModeSettingsError(keys: readonly string[], selected: boolean): string | null {
-  if (selected) return null
-  const others = keys.filter((key) => key !== 'experience.mode')
-  if (others.length === 0) return null
-  return (
-    `${PICK_MODE_FIRST} Until then experience.mode is the only setting you can change ` +
-    `(refused: ${others.join(', ')}).`
-  )
-}
-
-/**
- * Whether to expose `tool`: its own gate once a mode is picked, the pre-mode
- * whitelist before. Every consumer filters through this, not `tool.gate`.
- */
-export function exposesKleronTool(
-  tool: Pick<KleronTool, 'name' | 'gate'>,
-  g: KleronToolGateInput
-): boolean {
-  if (g.modeSelected) return tool.gate(g)
-  return PRE_MODE_TOOL_NAMES.has(tool.name)
-}
-
-/**
- * The cross-space tools (list spaces, dispatch, result): Hub-scope chats only. No mode gates them,
- * so they ship in every mode.
+ * The cross-space tools (list spaces, dispatch, result): Hub-scope chats only.
  */
 export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub
 /**

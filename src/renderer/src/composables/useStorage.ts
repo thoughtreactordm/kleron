@@ -89,7 +89,7 @@ export const CATEGORY_INFO: Record<
   },
   config: {
     label: 'Settings and app data',
-    description: 'Settings, MCP config, preview configs, the squad and delegate route logs.',
+    description: 'Settings, MCP config, preview configs, Familiars and delegate route logs.',
     swatch: 'bg-inverted/35',
     action: null
   },

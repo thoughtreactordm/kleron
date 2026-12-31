@@ -5,6 +5,8 @@
     :parts="[]"
     side="right"
     variant="soft"
+    :compact="popover"
+    :ui="messageUi"
     :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
@@ -116,7 +118,8 @@
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
       <div
         v-if="userTextToRender"
-        class="chat-markdown text-base leading-relaxed"
+        class="chat-markdown min-w-0 max-w-full leading-relaxed"
+        :class="popover ? 'text-sm' : 'text-base'"
         @click="onMarkdownClick"
         v-html="userHtml"
       />
@@ -183,6 +186,7 @@ import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatRewind } from '@renderer/composables/useChatRewind'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import type { AnswerVersions } from '@shared/chatDb'
@@ -206,6 +210,7 @@ const props = defineProps<{
 }>()
 
 const entranceClass = useMountEntrance()
+const { popover = false } = useChatEmbed()
 const { conversationId } = useChatConversation()
 const { offered, rewindTo } = useChatRewind()
 const canRewind = offered(conversationId)
@@ -244,4 +249,23 @@ const userTextToRender = computed(() => {
 })
 
 const userHtml = computed(() => renderMarkdown(userTextToRender.value))
+
+// Narrow SideChat threads reclaim the desktop right-bubble gutter for multi-line/markdown/code
+// prompts and enforce `min-w-0 max-w-full` across the flex chain so `<pre>` scrolls instead of
+// clipping past the panel edge.
+const hasRichBlock = computed(
+  () =>
+    /\n|```|^#{1,6}\s|^[-*+]\s|^\d+\.\s/m.test(userTextToRender.value) || pinParts.value.length > 0
+)
+const messageUi = computed(() => {
+  if (!popover) return undefined
+  return {
+    root: 'min-w-0 max-w-full',
+    container: hasRichBlock.value
+      ? 'min-w-0 max-w-full w-full ms-0'
+      : 'min-w-0 max-w-[calc(100%-1.5rem)] ms-auto',
+    body: 'min-w-0 max-w-full w-full',
+    content: 'min-w-0 max-w-full overflow-hidden px-3 py-2'
+  }
+})
 </script>

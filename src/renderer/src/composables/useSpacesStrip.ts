@@ -44,23 +44,33 @@ import { useGitStore } from '@renderer/stores/git'
 import { useChatStore } from '@renderer/stores/chat'
 import { devServersIn } from '@renderer/composables/useUnsavedEditorsGate'
 import { atHub } from '@renderer/composables/hubState'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
 import { recentlyShown } from '@renderer/composables/spaceGrids'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useNeedsYouBySpace } from '@renderer/composables/useNeedsYou'
+import { useNeedsYouBySpace, type NeedsYouItem } from '@renderer/composables/useNeedsYou'
 import {
   openWorkspaceAt,
   workspacesEnabled
 } from '@renderer/composables/commands/useWorkspaceCommands'
+import { saveCurrentSpaceAsBlueprint } from '@renderer/composables/useSaveSpaceAsBlueprint'
 
 export { countBoard, type BoardCounts, type SpaceStatus } from '@shared/spaces'
+export {
+  spaceContextualSubline,
+  type SpaceContextualSubline,
+  type SpaceSublineInput,
+  type SpaceSublineTone
+} from './spaceSubline'
 
 export interface SpaceAttention {
   kind: SpaceAttentionKind
   label: string
   /** epoch ms the item was raised; the oldest unresolved one drives the sort */
   createdAt: number
+  /** Owning conversation id when the item belongs to a chat turn. */
+  conversationId?: string
 }
 
 export function attentionIcon(kind: SpaceAttention['kind']): string {
@@ -93,6 +103,8 @@ export interface StripSpace {
   attention: SpaceAttention[]
   /** its chats with a turn running: the chat's title and what it is doing now */
   agents: { name: string; step: string; conversationId?: string }[]
+  /** true when a background run finished in this space and has not been reviewed yet */
+  readyToReview?: boolean
   devServers: string[]
   /** null until its peek first opens (`peekBoard`), or when it has no board */
   board: BoardCounts | null
@@ -241,6 +253,7 @@ function beginSwitch(): void {
 
 function setAtHub(value: boolean): void {
   if (atHub.value === value) return
+  if (atHub.value && !value) useHubSideChat().close()
   beginSwitch()
   atHub.value = value
 }
@@ -325,6 +338,9 @@ function familiarsSkipOf(entry: SpaceEntry): FamiliarsSkip | null {
 // main by its PM root, when its peek opens. A board change in a space already peeked refreshes its
 // counts.
 
+/** Live spaces whose background run finished while not viewed; cleared on view/SideChat. */
+const readyToReviewSpaces = reactive(new Set<SpaceId>())
+
 const boards = reactive(new Map<SpaceId, BoardCounts | null>())
 let boardsWired = false
 
@@ -377,6 +393,7 @@ export function toStripSpace(entry: SpaceEntry, live: boolean): StripSpace {
     lastOpened,
     attention: [],
     agents: [],
+    readyToReview: false,
     devServers: [],
     board: null,
     path,
@@ -555,11 +572,13 @@ export function useSpacesStrip(): SpacesStripApi {
   const { resolve } = useShortcuts()
 
   const chat = useChatStore()
+  const sideChat = useHubSideChat()
 
-  const toAttention = ({ kind, label, createdAt }: SpaceAttention): SpaceAttention => ({
-    kind,
-    label,
-    createdAt
+  const toAttention = (item: NeedsYouItem): SpaceAttention => ({
+    kind: item.kind,
+    label: item.label,
+    createdAt: item.createdAt,
+    ...(item.target.kind === 'conversation' ? { conversationId: item.target.conversationId } : {})
   })
 
   const spaces = computed<StripSpace[]>(() => {
@@ -577,6 +596,7 @@ export function useSpacesStrip(): SpacesStripApi {
             space.agents = chat
               .runningTurnsIn(entry.id)
               .map(({ id, title, step }) => ({ name: title, step, conversationId: id }))
+            space.readyToReview = readyToReviewSpaces.has(entry.id)
             space.devServers = devServersIn(entry.id)
             space.board = boards.get(entry.id) ?? null
           }
@@ -584,6 +604,43 @@ export function useSpacesStrip(): SpacesStripApi {
         })
     )
   })
+
+  // Track spaces whose background runs finished while the user was away (at Hub or in another
+  // space). Viewing the space or opening SideChat for it clears the flag.
+  let prevRunningIds = new Set<SpaceId>()
+  watch(
+    () =>
+      spaces.value
+        .filter((s) => s.live && s.agents.length > 0)
+        .map((s) => s.id)
+        .join('\n'),
+    (key) => {
+      const nextRunning = new Set(key ? key.split('\n') : [])
+      const liveIds = new Set(spaces.value.filter((s) => s.live).map((s) => s.id))
+      for (const id of nextRunning) readyToReviewSpaces.delete(id)
+      for (const id of prevRunningIds) {
+        if (nextRunning.has(id) || !liveIds.has(id)) continue
+        const viewing = !atHub.value && shownSpaceId.value === id
+        const inSideChat =
+          sideChat.target.value?.kind === 'space' && sideChat.target.value.spaceId === id
+        if (!viewing && !inSideChat) readyToReviewSpaces.add(id)
+      }
+      for (const id of [...readyToReviewSpaces]) {
+        if (!liveIds.has(id)) readyToReviewSpaces.delete(id)
+      }
+      prevRunningIds = nextRunning
+    },
+    { immediate: true }
+  )
+
+  watch(
+    [atHub, shownSpaceId, sideChat.target],
+    ([hub, shown, target]) => {
+      if (!hub && shown) readyToReviewSpaces.delete(shown)
+      if (target?.kind === 'space') readyToReviewSpaces.delete(target.spaceId)
+    },
+    { immediate: true }
+  )
 
   watch(
     () => spaces.value.flatMap((s) => (s.path ? [s.path] : [])),
@@ -822,6 +879,11 @@ export function useSpacesStrip(): SpacesStripApi {
       sections.push({
         items: [
           {
+            label: 'Save Space as Blueprint',
+            action: 'space:save-as-blueprint',
+            kind: 'save-blueprint'
+          },
+          {
             label: 'Suspend Space',
             action: 'spaces:suspend',
             kind: 'suspend',
@@ -843,6 +905,10 @@ export function useSpacesStrip(): SpacesStripApi {
     if (action === 'spaces:hub') return goHub()
     if (action === 'spaces:back') return backToLast()
     if (action === 'spaces:toggle-strip') return toggle()
+    if (action === 'space:save-as-blueprint') {
+      void saveCurrentSpaceAsBlueprint()
+      return
+    }
     if (action === 'spaces:suspend' || action === 'spaces:close') {
       // Only offered in a space: the one on screen.
       if (currentId.value && !atHub.value) {

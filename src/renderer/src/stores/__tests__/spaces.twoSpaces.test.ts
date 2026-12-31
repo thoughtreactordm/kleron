@@ -68,7 +68,7 @@ describe('two live spaces side by side', () => {
       removeItem: (k: string) => void storage.delete(k)
     })
     // Past onboarding: an experience mode is picked, so opens go through.
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     await useSettingsStore().hydrate()
     // Main answers for the visible space: each space's chat.db lists its own.
     ;(h.api.spaceShow as Mock).mockImplementation(async (id: string) => {
@@ -335,14 +335,14 @@ describe('two live spaces side by side', () => {
     await useSquadStatusStore().refresh()
     expect(strip.attentionCount.value).toBe(0)
 
-    // A question needs its thread: listed, with no inline answers.
+    // A question is answerable inline with structured question payload.
     chat.ingestPermissionRequest(streamTerminal('conv-p'), {
       requestId: 'ask-p',
       toolName: 'AskUserQuestion',
       toolInput: { questions: [{ question: 'Which branch?', options: [] }] }
     })
     expect(hubList.value.map((i) => [i.kind, i.label, i.actions])).toEqual([
-      ['ask_user', 'Which branch?', []]
+      ['ask_user', 'Which branch?', ['answer']]
     ])
   })
 

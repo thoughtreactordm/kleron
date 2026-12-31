@@ -26,27 +26,37 @@ function recordArtifactReadFailure(id: string, ref: string, err: unknown): void 
   })
 }
 
-let extraStoresProvider: (() => ArtifactStoreService[]) | null = null
+const extraStoreProviders = new Map<string, () => ArtifactStoreService[]>()
+
+export function registerExtraArtifactStoresProvider(
+  key: string,
+  provider: (() => ArtifactStoreService[]) | null
+): void {
+  if (provider) extraStoreProviders.set(key, provider)
+  else extraStoreProviders.delete(key)
+}
 
 export function setExtraArtifactStoresProvider(
   provider: (() => ArtifactStoreService[]) | null
 ): void {
-  extraStoresProvider = provider
+  registerExtraArtifactStoresProvider('default', provider)
 }
 
 export function getExtraArtifactStores(): ArtifactStoreService[] {
-  if (!extraStoresProvider) return []
-  try {
-    return extraStoresProvider()
-  } catch (err) {
-    recordDiagnostic({
-      level: 'warn',
-      tag: 'squad:artifact-stores',
-      msg: 'resolving personal artifact stores failed',
-      data: { error: serializeError(err) }
-    })
-    return []
+  const stores: ArtifactStoreService[] = []
+  for (const [key, provider] of extraStoreProviders) {
+    try {
+      stores.push(...provider())
+    } catch (err) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad:artifact-stores',
+        msg: 'resolving extra artifact stores failed',
+        data: { key, error: serializeError(err) }
+      })
+    }
   }
+  return stores
 }
 
 /**

@@ -19,10 +19,15 @@ import {
   type SpaceStatusReport
 } from '../../shared/spaces'
 import type { Conversation, ConversationOrigin } from '../../shared/chatDb'
+import {
+  buildMissionWorktreeBranch,
+  type MissionSettlementRequest,
+  type MissionSettlementResult
+} from '../../shared/missions'
 import type { PermissionMode } from '../../shared/adapters/types'
 import type { ReasoningEffort } from '../../shared/modelCapabilities'
 import type { ChatMessagePart, ChatMessageRole } from '../../shared/chat'
-import { defineTool, errMessage, textResult } from './core'
+import { declined, defineTool, errMessage, gateOr, textResult } from './core'
 import { gateHub, gateHubDispatch } from './gate'
 import { listSpaceEntries, resolveHubSpace, spacePmRoot, spaceStatusReport } from './spaces'
 
@@ -151,6 +156,12 @@ export interface HubDispatchInput {
    * `path`, the worktree a parked job left is reused.
    */
   worktree: boolean | NamedWorktree
+  /** Mission id when dispatched as part of a Hub Mission (forces an isolated mission worktree). */
+  missionId?: string
+  /** Milestone id within the Mission to link the child chat and worktree to. */
+  milestoneId?: string
+  /** Optional Kanban card id associated with the Mission milestone. */
+  cardId?: string
 }
 
 /**
@@ -207,6 +218,34 @@ export interface HubChatsBackend {
 }
 
 let backend: HubChatsBackend | null = null
+
+export interface MissionDispatchHooks {
+  resolveWorktreeBranch(
+    missionId: string,
+    milestoneId?: string,
+    fallbackMilestoneTitle?: string
+  ): string
+  dispatchFamiliarMilestone(input: {
+    missionId: string
+    milestoneId?: string
+    familiarId: string
+    spaceId: string
+    prompt: string
+    title?: string
+    cardId?: string
+  }): Promise<{
+    job: { id: string; title: string; state: string; branch: string }
+    milestone: { id: string; status: string; childChatId: string | null }
+  }>
+  settleMilestone?(input: MissionSettlementRequest): Promise<MissionSettlementResult>
+}
+
+let missionHooks: MissionDispatchHooks | null = null
+
+/** Point Mission dispatch helpers at `MissionService`. `ipc/missionHandlers.ts` calls it once. */
+export function setMissionDispatchHooks(next: MissionDispatchHooks | null): void {
+  missionHooks = next
+}
 
 /** Point the dispatch tools at the window. `ipc/hubDispatchHandlers.ts` calls it once. */
 export function setHubChatsBackend(next: HubChatsBackend | null): void {
@@ -312,22 +351,56 @@ export const spaceDispatch = defineTool({
     worktree: z
       .boolean()
       .optional()
-      .describe('Run in an isolated git worktree instead of the live branch. Only when asked')
+      .describe('Run in an isolated git worktree instead of the live branch. Only when asked'),
+    missionId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Mission id when dispatching for a Hub Mission; always forces an isolated mission worktree'
+      ),
+    milestoneId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Milestone id within the Mission to link the child chat and worktree to'),
+    cardId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Optional Kanban card id associated with this Mission milestone')
   },
   gate: gateHubDispatch,
-  async handler({ space, prompt, agent, model, worktree }, ctx) {
+  async handler({ space, prompt, agent, model, worktree, missionId, milestoneId, cardId }, ctx) {
     if (!backend)
       return textResult('Dispatch is unavailable: the Kleron window is not ready.', true)
     const resolved = resolveHubSpace(space, 'read')
     if ('error' in resolved) return textResult(resolved.error, true)
+    const origin: ConversationOrigin = {
+      kind: 'hub',
+      conversationId: ctx.conversationId,
+      ...(missionId ? { missionId } : {}),
+      ...(milestoneId ? { milestoneId } : {})
+    }
+    let resolvedWorktree: boolean | NamedWorktree = worktree ?? false
+    if (missionId) {
+      const firstLine = prompt.split('\n')[0] || 'milestone'
+      const branch = missionHooks
+        ? missionHooks.resolveWorktreeBranch(missionId, milestoneId, firstLine)
+        : buildMissionWorktreeBranch(missionId, milestoneId ?? firstLine)
+      resolvedWorktree = { branch }
+    }
     try {
       const outcome = await backend.dispatch({
-        origin: { kind: 'hub', conversationId: ctx.conversationId },
+        origin,
         entry: resolved.entry,
         prompt,
         agent,
         model,
-        worktree: worktree ?? false
+        worktree: resolvedWorktree,
+        ...(missionId ? { missionId } : {}),
+        ...(milestoneId ? { milestoneId } : {}),
+        ...(cardId ? { cardId } : {})
       })
       if (!outcome.ok) return textResult(outcome.error, true)
       return textResult(
@@ -337,6 +410,9 @@ export const spaceDispatch = defineTool({
           spaceId: resolved.entry.id,
           agent: outcome.agent,
           worktree: outcome.worktree,
+          ...(outcome.prepared
+            ? { worktreePath: outcome.prepared.path, branchName: outcome.prepared.branch }
+            : {}),
           ...(outcome.woke ? { woke: true } : {}),
           note: 'Started. Carry on; read the outcome later with kleron_space_result.'
         })
@@ -344,6 +420,171 @@ export const spaceDispatch = defineTool({
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(`Couldn't dispatch to ${resolved.entry.name}: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+export const missionDispatchFamiliar = defineTool({
+  name: 'kleron_mission_dispatch_familiar',
+  description:
+    'Hub Missions: dispatch a Familiar-targeted milestone to a Familiar, linking the ' +
+    'resulting job and child chat back to the Mission milestone so completion, asks, and failures ' +
+    'flow into Mission lifecycle callbacks.',
+  inputSchema: {
+    missionId: z.string().min(1).describe('The Mission id this milestone belongs to'),
+    milestoneId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Existing milestone id to link; omitted creates a new Familiar milestone'),
+    familiar: z.string().min(1).describe('The Familiar id to run the milestone (e.g. "pip")'),
+    space: z
+      .string()
+      .min(1)
+      .describe('The space to work in: its id or name (see kleron_spaces_list)'),
+    prompt: z
+      .string()
+      .min(1)
+      .max(20_000)
+      .describe('Full instructions for the Familiar job: what, where, done when'),
+    title: z.string().optional().describe('Short milestone title'),
+    cardId: z.string().min(1).optional().describe('Optional Kanban card id for the Familiar job')
+  },
+  gate: gateHubDispatch,
+  async handler({ missionId, milestoneId, familiar, space, prompt, title, cardId }) {
+    if (!missionHooks) {
+      return textResult('Mission dispatch is unavailable: the Kleron window is not ready.', true)
+    }
+    const resolved = resolveHubSpace(space, 'read')
+    if ('error' in resolved) return textResult(resolved.error, true)
+    try {
+      const { job, milestone } = await missionHooks.dispatchFamiliarMilestone({
+        missionId,
+        ...(milestoneId ? { milestoneId } : {}),
+        familiarId: familiar.trim().toLowerCase(),
+        spaceId: resolved.entry.id,
+        prompt,
+        ...(title ? { title } : {}),
+        ...(cardId ? { cardId } : {})
+      })
+      return textResult(
+        JSON.stringify({
+          missionId,
+          milestoneId: milestone.id,
+          jobId: job.id,
+          familiar: familiar.trim().toLowerCase(),
+          space: resolved.entry.name,
+          spaceId: resolved.entry.id,
+          status: milestone.status,
+          branchName: job.branch || null,
+          ...(milestone.childChatId ? { childChatId: milestone.childChatId } : {}),
+          note: 'Queued for the Familiar. Completion, asks, and failures update this milestone automatically.'
+        })
+      )
+    } catch (err) {
+      // surfaced: becomes the tool's error result
+      return textResult(`Couldn't dispatch to Familiar "${familiar}": ${errMessage(err)}`, true)
+    }
+  }
+})
+
+export const missionSettle = defineTool({
+  name: 'kleron_mission_settle',
+  description:
+    'Hub Missions: inspect, merge, open a GitHub PR for, or clean up a Mission milestone worktree. ' +
+    '`mode: "inspect"` is read-only and checks commits, diffstat, active checkout cleanliness, and ' +
+    'potential merge conflicts without touching any files. `mode: "merge"`, `"pr"`, and `"cleanup"` ' +
+    'require explicit user approval via an approval card before mutating git or opening a PR.',
+  inputSchema: {
+    missionId: z.string().min(1).describe('The Mission id'),
+    milestoneId: z.string().min(1).describe('The milestone id whose worktree to settle'),
+    mode: z
+      .enum(['inspect', 'merge', 'pr', 'cleanup'])
+      .describe(
+        'inspect (read-only diff and conflict check), merge (merge into target branch and clean up), ' +
+          'pr (push branch, open GitHub PR, and clean up local worktree), or cleanup (remove worktree and temporary branch)'
+      ),
+    targetBranch: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Target branch to inspect, merge, or target with a PR (defaults to the space active branch)'
+      ),
+    prTitle: z.string().min(1).optional().describe('Pull request title when mode is "pr"'),
+    prBody: z.string().optional().describe('Pull request body when mode is "pr"')
+  },
+  gate: gateHubDispatch,
+  async handler({ missionId, milestoneId, mode, targetBranch, prTitle, prBody }, ctx) {
+    if (!missionHooks?.settleMilestone) {
+      return textResult('Mission settlement is unavailable: the Kleron window is not ready.', true)
+    }
+
+    const request: MissionSettlementRequest = {
+      missionId,
+      milestoneId,
+      mode,
+      ...(targetBranch ? { targetBranch } : {}),
+      ...(prTitle ? { prTitle } : {}),
+      ...(prBody ? { prBody } : {})
+    }
+
+    if (mode !== 'inspect') {
+      // Preview details safely before asking for user approval so the approval card is concrete.
+      const preview =
+        mode === 'merge' || mode === 'pr'
+          ? await missionHooks
+              .settleMilestone({
+                missionId,
+                milestoneId,
+                mode: 'inspect',
+                ...(targetBranch ? { targetBranch } : {})
+              })
+              .catch(() => null)
+          : null
+
+      const summary = preview?.summary
+      const branchDesc = summary ? `"${summary.branchName}"` : `milestone ${milestoneId}`
+      const targetDesc = summary?.targetBranch
+        ? `"${summary.targetBranch}"`
+        : targetBranch
+          ? `"${targetBranch}"`
+          : 'the target branch'
+      const statsDesc = summary
+        ? ` (${summary.commitCount} commit${summary.commitCount === 1 ? '' : 's'}, ${summary.filesChanged} file${summary.filesChanged === 1 ? '' : 's'} changed)`
+        : ''
+      const actionMessage =
+        mode === 'merge'
+          ? `Merge Mission worktree ${branchDesc} into ${targetDesc}${statsDesc} and clean up the worktree?`
+          : mode === 'pr'
+            ? `Push Mission worktree ${branchDesc}, open a pull request targeting ${targetDesc}${statsDesc}, and clean up the local worktree?`
+            : `Remove Mission worktree and temporary branch for ${branchDesc}?`
+
+      const gate = await gateOr(
+        ctx,
+        'kleron_mission_settle',
+        {
+          missionId,
+          milestoneId,
+          mode,
+          ...(targetBranch ? { targetBranch } : {}),
+          ...(summary
+            ? { branchName: summary.branchName, targetBranch: summary.targetBranch }
+            : {}),
+          ...(prTitle ? { prTitle } : {})
+        },
+        actionMessage
+      )
+      if ('error' in gate) return gate.error
+      if (!gate.allowed) return declined(`settle milestone (${mode})`, gate.message)
+    }
+
+    try {
+      const result = await missionHooks.settleMilestone(request)
+      return textResult(JSON.stringify(result), !result.ok)
+    } catch (err) {
+      // surfaced: becomes the tool's error result
+      return textResult(`Couldn't settle milestone (${mode}): ${errMessage(err)}`, true)
     }
   }
 })

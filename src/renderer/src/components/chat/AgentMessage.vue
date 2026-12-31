@@ -5,7 +5,13 @@
     :parts="[]"
     side="left"
     variant="ghost"
-    :ui="{ body: 'flex-1' }"
+    :compact="popover"
+    :ui="{
+      root: 'min-w-0 max-w-full',
+      container: 'min-w-0 max-w-full',
+      body: 'flex-1 min-w-0 max-w-full',
+      content: 'min-w-0 max-w-full'
+    }"
     :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
@@ -305,7 +311,7 @@ const props = defineProps<{
   onMarkdownClick: (event: MouseEvent) => void
 }>()
 
-const { hideFamiliarAvatars = false } = useChatEmbed()
+const { hideFamiliarAvatars = false, popover = false } = useChatEmbed()
 const showFamiliarGutter = computed(() => Boolean(props.familiar && !hideFamiliarAvatars))
 const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
 const standardAgentIcon = computed(

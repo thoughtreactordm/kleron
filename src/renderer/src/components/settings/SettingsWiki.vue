@@ -7,9 +7,6 @@
           :label="label('wiki.enabled')"
           :description="desc('wiki.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="wiki.enabled" />
-          </template>
           <USwitch v-model="wikiEnabled" />
         </UFormField>
         <UFormField
@@ -93,7 +90,6 @@
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const WIKI_MODE_ITEMS = [
   { label: 'Read', value: 'read' },

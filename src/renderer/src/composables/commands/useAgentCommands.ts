@@ -236,7 +236,7 @@ export function useAgentCommands(): void {
     const on = settingsStore.get('chat.rolodex.enabled') === false
     void settingsStore.set('chat.rolodex.enabled', on)
     toast.add({
-      title: on ? 'Chat Rolodex on' : 'Chat Rolodex off',
+      title: on ? 'Chat Radar on' : 'Chat Radar off',
       icon: 'i-tabler-versions'
     })
   })

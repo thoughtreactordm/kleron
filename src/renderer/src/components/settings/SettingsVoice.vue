@@ -6,9 +6,6 @@
         :label="label('chat.speech.enabled')"
         :description="desc('chat.speech.enabled')"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="chat.speech.enabled" />
-        </template>
         <USwitch v-model="chatSpeechEnabled" />
       </UFormField>
     </div>
@@ -187,7 +184,6 @@ import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

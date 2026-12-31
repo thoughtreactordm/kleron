@@ -18,7 +18,6 @@ import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ThemeColorSource } from '../theme/noctalia'
 import type { ReasoningEffort } from '../modelCapabilities'
-import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
 import type { AgentMemoryLimit } from '../agentMemory'
 import type { WidgetDelegateMaxTier } from '../widgets'
@@ -124,9 +123,6 @@ export interface SettingsSchema {
   'onboarding.completed': boolean
   /** Whether the feature tour has run (fires once on first project open; suppresses re-fire) */
   'onboarding.tourShown': boolean
-
-  /** Lite / Nimble / Advanced default layer; `unset` until the onboarding gate picks one */
-  'experience.mode': StoredExperienceMode
 
   /** Delete files immediately without confirmation dialog */
   'general.skipDeleteConfirm': boolean
@@ -257,6 +253,8 @@ export interface SettingsSchema {
   'theme.customCss': string
   'appearance.terminalAnsiPalette': string
   'appearance.uiScale': number
+  /** Reduce non-essential UI animations and transitions regardless of the OS motion preference */
+  'appearance.reduceMotion': boolean
   /** Polish: soft surface shadows, grounded press settle, and recessed fields */
   'appearance.polish.depth': boolean
   /** Polish: hue-matched lit top edges, subtle tonal control shading, and focus halo */
@@ -319,6 +317,13 @@ export interface SettingsSchema {
   'hub.stripOpen': boolean
   /** Spaces whose panel grid stays mounted: the shown one and the most recently shown. */
   'hub.warmSpaces': number
+  /** Show provider plan usage readouts in the expanded Hub left strip. */
+  'hub.showUsageInStrip': boolean
+
+  /** Enable auto-resume by default on new Hub Missions */
+  'missions.defaultAutoResume': boolean
+  /** Maximum consecutive automatic turns a Mission takes before pausing auto-resume (1–50) */
+  'missions.maxAutoTurns': number
 
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */
   'layout.activePreset': string
@@ -981,12 +986,6 @@ export interface SettingMetadata {
    * redact it to ''; writes go through SecretsService, not settings:set.
    */
   secret?: boolean
-  /**
-   * How this key behaves across experience modes. Required on feature
-   * flags (`*.enabled`, `panels.enabled.*`, `chat.allow*`, `chat.show*`) —
-   * see the governance test in `__tests__/modes.test.ts`.
-   */
-  tier?: SettingTier
   /**
    * The collection row this key is edited in, when its section shows it inside an
    * `InventoryList` row (e.g. `'posture'` for `wellbeing.posture.intervalMinutes`). Search

@@ -194,7 +194,7 @@ function expectLandsInGrid(
   }
 }
 
-// In Orchestration (the default preset), explorer and agents are seeded into the
+// In Standard (the default preset), explorer and agents are seeded into the
 // left rail; reopen tests below verify they return to the rail. The remaining
 // catalog kinds exercise programmatic opens falling back to the main grid.
 const KINDS = Object.values(PANEL_METADATA).filter(

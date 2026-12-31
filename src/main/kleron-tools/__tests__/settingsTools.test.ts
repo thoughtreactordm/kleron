@@ -3,29 +3,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 const state = vi.hoisted(() => ({
-  mode: 'advanced' as 'unset' | 'lite' | 'nimble' | 'advanced',
   overrides: {} as Record<string, unknown>
 }))
 
 vi.mock('../../services/SettingsService', async () => {
-  const { SETTINGS_DEFAULTS, resolveDefault, resolveModeDefaults, validateSettingValue } =
-    await import('../../../shared/settings')
+  const { SETTINGS_DEFAULTS, validateSettingValue } = await import('../../../shared/settings')
   return {
     settingsService: {
-      getMode: () => state.mode,
       get: (key: keyof typeof SETTINGS_DEFAULTS) =>
-        key in state.overrides ? state.overrides[key] : resolveDefault(key, state.mode),
+        key in state.overrides ? state.overrides[key] : SETTINGS_DEFAULTS[key],
       getAll: () => ({
         ...SETTINGS_DEFAULTS,
-        ...resolveModeDefaults(state.mode),
         ...state.overrides
       }),
       set: (key: keyof typeof SETTINGS_DEFAULTS, value: unknown) => {
         const err = validateSettingValue(key, value)
         if (err) throw new Error(err)
-        if (key === 'experience.mode') {
-          state.mode = value as typeof state.mode
-        }
         state.overrides[key] = value
       }
     }
@@ -65,7 +58,6 @@ function makeCtx(
 }
 
 beforeEach(() => {
-  state.mode = 'advanced'
   state.overrides = {}
 })
 
@@ -97,8 +89,7 @@ describe('kleron_get_settings (WS64-4 / Q8–Q9)', () => {
     }
   })
 
-  it('returns resolved values, mode defaults, constraints, breadcrumbs, and writableByAgent', async () => {
-    state.mode = 'lite'
+  it('returns resolved values, defaults, constraints, breadcrumbs, and writableByAgent', async () => {
     state.overrides['editor.fontSize'] = 16
     const { ctx } = makeCtx()
 
@@ -108,14 +99,13 @@ describe('kleron_get_settings (WS64-4 / Q8–Q9)', () => {
           'editor.fontSize',
           'agents.delegator.allowBash',
           'panels.enabled.terminal',
-          'experience.mode'
+          'layout.activePreset'
         ]
       },
       ctx
     )
     expect(res.isError).toBe(false)
     const data = JSON.parse(res.content)
-    expect(data.mode).toBe('lite')
 
     const byKey = new Map<string, Record<string, unknown>>(
       data.settings.map((s: Record<string, unknown>) => [s.key as string, s])
@@ -137,11 +127,15 @@ describe('kleron_get_settings (WS64-4 / Q8–Q9)', () => {
       writableByAgent: false
     })
     expect(byKey.get('panels.enabled.terminal')).toMatchObject({
-      value: false,
-      default: false,
+      value: true,
+      default: true,
       writableByAgent: true
     })
-    expect(byKey.get('experience.mode')?.enum).toEqual(['lite', 'nimble', 'advanced'])
+    expect(byKey.get('layout.activePreset')).toMatchObject({
+      value: 'Standard',
+      default: 'Standard',
+      writableByAgent: true
+    })
   })
 
   it('filters by query and group (id or label), and excludes internal hidden layout blobs unless explicitly named', async () => {
@@ -283,14 +277,14 @@ describe('kleron_change_settings (WS64-4 / Q8–Q9)', () => {
     expect(data.rejected[0].key).toBe('agents.delegator.allowBash')
   })
 
-  it('rejects out-of-range, wrong-type, and unset experience.mode values before prompting', async () => {
+  it('rejects out-of-range, wrong-type, and retired experience.mode values before prompting', async () => {
     const { ctx, decisions } = makeCtx('allow')
     const res = await changeSettings.handler(
       {
         changes: {
           'editor.fontSize': 999,
           'appearance.colorMode': 'ultraviolet',
-          'experience.mode': 'unset'
+          'experience.mode': 'lite'
         }
       },
       ctx
@@ -302,21 +296,16 @@ describe('kleron_change_settings (WS64-4 / Q8–Q9)', () => {
     expect(data.rejected).toHaveLength(3)
   })
 
-  it('preserves the pre-mode guard (experience.mode only while mode is unset)', async () => {
-    state.mode = 'unset'
+  it('allows agents to propose layout.activePreset changes through approval', async () => {
     const { ctx, decisions } = makeCtx('allow')
+    const res = await changeSettings.handler(
+      { changes: { 'layout.activePreset': 'Minimal' }, reason: 'Switch to Minimal layout' },
+      ctx
+    )
 
-    const blocked = await changeSettings.handler({ changes: { 'theme.name': 'nord' } }, ctx)
-    expect(blocked.isError).toBe(true)
-    expect(blocked.content).toContain('Pick an experience mode first')
-    expect(decisions).toHaveLength(0)
-
-    const allowed = await changeSettings.handler({ changes: { 'experience.mode': 'nimble' } }, ctx)
-    expect(allowed.isError).toBe(false)
+    expect(res.isError).toBe(false)
     expect(decisions).toHaveLength(1)
-    const data = JSON.parse(allowed.content)
-    expect(data.applied).toEqual({ 'experience.mode': 'nimble' })
-    expect(data.note).toContain('tools for this mode')
+    expect(state.overrides['layout.activePreset']).toBe('Minimal')
   })
 
   it('returns activeTheme summary with resolved tokens, Polish flags, and Custom CSS via kleron_get_settings (WS67-4)', async () => {

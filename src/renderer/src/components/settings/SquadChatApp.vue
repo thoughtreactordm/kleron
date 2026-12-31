@@ -135,7 +135,7 @@
             />
           </div>
           <p class="text-xs text-muted text-right">
-            Run it in the squad's channel. The code works once, for {{ pendingLeft }}.
+            Run it in your Familiars' channel. The code works once, for {{ pendingLeft }}.
           </p>
         </div>
         <UButton
@@ -162,7 +162,7 @@
     <UModal
       v-model:open="unpairOpen"
       title="Unpair the chat app?"
-      description="The squad stops posting to the paired channel, and its buttons stop answering, until you pair again."
+      description="Your Familiars stop posting to the paired channel, and its buttons stop answering, until you pair again."
     >
       <template #footer>
         <div class="flex w-full justify-end gap-2">

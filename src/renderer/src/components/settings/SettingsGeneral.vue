@@ -1,32 +1,5 @@
 <template>
   <SettingsSection section="general">
-    <div
-      v-show="vis('experience.switcher')"
-      class="mb-8 space-y-3"
-    >
-      <p class="type-section-label text-muted">Experience mode</p>
-      <ExperienceModePicker
-        :model-value="currentMode"
-        :current="currentMode"
-        @update:model-value="onPickMode"
-      />
-      <div class="flex items-center gap-2 text-sm text-muted">
-        <template v-if="customizedCount > 0">
-          <UButton
-            variant="link"
-            color="primary"
-            size="sm"
-            class="px-0"
-            icon="i-tabler-adjustments-horizontal"
-            :label="`${customizedCount} ${customizedCount === 1 ? 'setting' : 'settings'} customized`"
-            @click="settingsNavigation.requestQuery(CUSTOMIZED_QUERY)"
-          />
-          <span>— kept when you switch modes.</span>
-        </template>
-        <span v-else>No settings customized — everything follows your mode.</span>
-      </div>
-    </div>
-
     <div class="space-y-6">
       <UFormField
         v-show="vis('startup.reopenLastProject')"
@@ -41,9 +14,6 @@
         :label="label('workspaces.enabled')"
         :description="desc('workspaces.enabled')"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="workspaces.enabled" />
-        </template>
         <USwitch v-model="workspacesEnabled" />
       </UFormField>
 
@@ -65,7 +35,7 @@
           variant="subtle"
           color="neutral"
           icon="i-tabler-bolt"
-          label="Re-run wizard"
+          label="Re-run setup"
           @click="rerunOnboarding"
         />
       </UFormField>
@@ -159,9 +129,6 @@
           :label="label('bugReport.localRepoPath')"
           :description="desc('bugReport.localRepoPath')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="bugReport.localRepoPath" />
-          </template>
           <div class="flex flex-wrap items-center gap-2">
             <UInput
               v-model="bugReportLocalRepoPath"
@@ -194,21 +161,15 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
-import type { ExperienceMode } from '@shared/settings/schema'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
-import { useModeSwitch } from '@renderer/composables/useModeSwitch'
-import { CUSTOMIZED_QUERY } from '@renderer/composables/useSettingsSearch'
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import ExperienceModePicker from './ExperienceModePicker.vue'
 import GeneralAppSettings from './GeneralAppSettings.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -232,26 +193,13 @@ const DIAGNOSTICS_MODE_ITEMS = [
   { label: 'Off', value: 'off' }
 ]
 
-const settingsStore = useSettingsStore()
 const appStore = useAppStore()
 const capStore = useCapabilitiesStore()
 const onboarding = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
 
-const { requestModeSwitch } = useModeSwitch()
-
-// The picker stays on the active mode until a switch is applied from the summary.
-const currentMode = computed(() =>
-  settingsStore.mode === 'unset' ? undefined : settingsStore.mode
-)
-const customizedCount = computed(() => settingsStore.customizedKeys.size)
-
-function onPickMode(mode: ExperienceMode | undefined): void {
-  if (mode && mode !== currentMode.value) void requestModeSwitch(mode)
-}
-
 function rerunOnboarding(): void {
-  // Close settings so the wizard isn't stacked behind the slideover.
+  // Close settings so the Hub's inline setup surface isn't covered by the slideover.
   settingsNavigation.close()
   onboarding.open()
 }

@@ -225,7 +225,7 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   mcpNoticeText?(
     conversationId: string
   ): string | Pick<StreamEvent, 'message' | 'warningAction'> | undefined
-  /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
+  /** The session's steer (`sessionSteer` in the app): isolation, workspace boundary, and squad context. */
   modeSteer?(
     cwd: string,
     conversationId: string,

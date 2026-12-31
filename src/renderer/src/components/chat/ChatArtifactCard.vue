@@ -65,6 +65,8 @@
 import { computed, onMounted, ref } from 'vue'
 import type { ArtifactType } from '@shared/artifacts'
 import { auxOpenListeners, type OpenIntent } from '@renderer/utils/auxOpen'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import {
   artifactExists,
   isArtifactOpen,
@@ -85,12 +87,21 @@ const props = defineProps<{
 }>()
 
 const { openArtifact } = useArtifactPanel()
+const { embedded } = useChatEmbed()
+const sideChat = useHubSideChat()
 
 /** Null until the on-disk probe resolves — the card reads live until proven missing. */
 const exists = ref<boolean | null>(null)
+const isHubArtifact = ref(false)
 const missing = computed(() => exists.value === false)
 
-const isOpen = computed(() => isArtifactOpen(props.artifactId))
+const isOpen = computed(
+  () =>
+    isArtifactOpen(props.artifactId) ||
+    (sideChat.target.value?.kind === 'vault' &&
+      sideChat.target.value.itemKind === 'artifact' &&
+      sideChat.target.value.itemId === props.artifactId)
+)
 
 const TYPE_ICONS: Record<ArtifactType, string> = {
   html: 'i-tabler-world',
@@ -102,11 +113,30 @@ const TYPE_ICONS: Record<ArtifactType, string> = {
 const typeIcon = computed(() => TYPE_ICONS[props.artifactType] ?? 'i-tabler-category')
 
 onMounted(async () => {
+  if (embedded) {
+    // Not every embedded artifact lives in the Hub vault; a miss falls through to space lookup.
+    const hubContent = await window.api
+      .hubVaultReadArtifact(props.artifactId, props.version)
+      .catch(() => null)
+    if (hubContent) {
+      isHubArtifact.value = true
+      exists.value = true
+      return
+    }
+  }
   exists.value = await artifactExists(props.artifactId)
 })
 
 function open(intent?: OpenIntent): void {
   if (missing.value) return
+  if (isHubArtifact.value || embedded) {
+    sideChat.openVault({
+      tab: 'artifacts',
+      itemKind: 'artifact',
+      itemId: props.artifactId
+    })
+    return
+  }
   void openArtifact(
     {
       id: props.artifactId,

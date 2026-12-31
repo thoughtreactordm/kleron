@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { SettingsSectionId } from '@shared/settings'
-import { useOnboardingStore } from './onboarding'
 
 export type { SettingsSectionId }
 
@@ -17,7 +16,7 @@ export interface SettingsItemTarget {
 
 export const useSettingsNavigationStore = defineStore('settingsNavigation', () => {
   const requestedSection = ref<SettingsSectionId | null>(null)
-  /** A search query for the settings view to apply, e.g. `@customized`. */
+  /** A search query for the settings view to apply. */
   const requestedQuery = ref<string | null>(null)
   /** An element id in the section to scroll to, e.g. `familiar-avatar`. */
   const requestedAnchor = ref<string | null>(null)
@@ -70,12 +69,8 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
     return section
   }
 
-  /**
-   * Open the settings slideover, optionally jumping to a section. Until an experience mode is
-   * picked, this opens the onboarding wizard instead.
-   */
+  /** Open the settings slideover, optionally jumping to a section. */
   function open(section?: SettingsSectionId): void {
-    if (!useOnboardingStore().requireMode()) return
     if (section) requestSection(section)
     isOpen.value = true
   }

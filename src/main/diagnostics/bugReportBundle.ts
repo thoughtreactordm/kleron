@@ -149,7 +149,6 @@ export interface BuildBugReportBundleOptions {
   electronVersion: string
   platform: NodeJS.Platform
   arch: string
-  experienceMode: string
   activePanel?: string
   workspacePaths?: readonly string[]
   homeDir?: string
@@ -246,7 +245,6 @@ export function buildBugReportBundle(opts: BuildBugReportBundleOptions): BugRepo
     electronVersion: opts.electronVersion,
     platform: opts.platform,
     arch: opts.arch,
-    experienceMode: opts.experienceMode,
     ...(opts.activePanel ? { activePanel: opts.activePanel } : {}),
     ...(scrubbedError ? { error: scrubbedError } : {}),
     diagnosticsTail: scrubbedTail.text,

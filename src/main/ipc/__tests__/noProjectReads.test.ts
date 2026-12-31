@@ -20,7 +20,8 @@ vi.mock('electron', () => ({
   app: { getPath: () => '/tmp' },
   dialog: {},
   ipcMain: {
-    handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
+    handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn),
+    on: vi.fn()
   }
 }))
 vi.mock('../../services/TaskWorktreeService', () => ({

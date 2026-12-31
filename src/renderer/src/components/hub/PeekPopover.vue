@@ -13,7 +13,7 @@
       sideOffset: TAB_JOIN_GAP,
       reference: hangFrom ?? undefined
     }"
-    :ui="{ content: sheetClass }"
+    :ui="{ content: hoverSheetClass }"
   >
     <slot
       :trigger-ref="setTrigger"
@@ -44,7 +44,7 @@
       onPointerDownOutside: keepOnTrigger,
       onFocusOutside: keepOnTrigger
     }"
-    :ui="{ content: sheetClass }"
+    :ui="{ content: pinnedSheetClass }"
   >
     <template #content>
       <TabJoinSeam :join="join" />
@@ -79,10 +79,12 @@ const pinned = defineModel<boolean>('pinned', { default: false })
 
 // Closing the pinned sheet or clicking through a trigger shouldn't leave the
 // peek open or bring it straight back while the pointer rests on the trigger:
-// it stays shut until the pointer leaves.
+// it stays shut until the pointer leaves. Opening the pinned sheet clears
+// `quiet` so reopening without moving the pointer never traps it invisible.
 const quiet = ref(false)
 watch(pinned, (now, was) => {
-  if (was && !now) quiet.value = true
+  if (now) quiet.value = false
+  else if (was) quiet.value = true
 })
 
 function dismiss(): void {
@@ -160,10 +162,12 @@ const {
 )
 
 const joined = computed(() => Boolean(join.value))
-// Skip the exit animation when held shut by a click-through, menu, rename or
-// Hub exit so the trigger drops its flat tab edge immediately instead of holding
-// it through a view transition.
-const immediateDismiss = computed(() => !!props.disabled || quiet.value)
+// Skip the hover sheet's exit animation when held shut by a click-through,
+// pinned takeover, menu, rename or Hub exit so no ghost sheet lingers behind
+// the pinned sheet or across a view transition. The pinned sheet itself is
+// never suppressed by `quiet`.
+const hoverImmediateDismiss = computed(() => !!props.disabled || quiet.value || pinned.value)
+const pinnedImmediateDismiss = computed(() => !!props.disabled)
 
 // The shadow falls away from the tab, on whichever side the sheet landed.
 // `fx-sheet-*` pairs with main.css (flat directional `--tw-shadow`) and
@@ -175,12 +179,13 @@ const SHEET_SHADOW = {
   top: 'fx-sheet-top',
   bottom: ''
 } as const
+function buildSheetClass(immediate: boolean): string {
+  return `relative overflow-visible peek-sheet ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value} ${joined.value && !immediate ? 'peek-sheet-ready' : 'peek-sheet-pending'}`
+}
 // Hold the sheet invisible for the two frames Floating UI takes to place it,
 // then glide and fade it out along the join axis (`.peek-sheet-*` in main.css).
 // The trigger starts flattening its joined corners immediately on open so they
 // meet the bridge cleanly as the sheet emerges.
-const sheetClass = computed(
-  () =>
-    `relative overflow-visible peek-sheet ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value} ${joined.value && !immediateDismiss.value ? 'peek-sheet-ready' : 'peek-sheet-pending'}`
-)
+const hoverSheetClass = computed(() => buildSheetClass(hoverImmediateDismiss.value))
+const pinnedSheetClass = computed(() => buildSheetClass(pinnedImmediateDismiss.value))
 </script>

@@ -54,3 +54,9 @@ electron.vite.config.*.mjs
 
 # Built design mocks (npm run mock)
 scripts/mocks/dist/
+# Local scratch/design mocks — kept on the machine that built them (npm run mock -- <name>)
+scripts/mocks/local/*
+!scripts/mocks/local/.gitkeep
+
+# Agent worktrees
+.claude/worktrees/

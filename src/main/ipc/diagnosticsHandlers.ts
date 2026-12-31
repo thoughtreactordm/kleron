@@ -49,7 +49,6 @@ export function registerDiagnosticsHandlers(): void {
       electronVersion: process.versions.electron,
       platform: process.platform,
       arch: process.arch,
-      experienceMode: settingsService.get('experience.mode'),
       activePanel: input?.activePanel,
       workspacePaths: input?.workspacePaths,
       error: input?.error,

@@ -211,11 +211,11 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   spaces_list: () => 'List spaces',
   space_dispatch: (i) => `Dispatch to ${str(i.space) || 'space'}`,
   space_result: () => 'Space result',
-  squad_ask: (i) => (str(i.kind) ? `Squad ask (${str(i.kind)})` : 'Squad ask'),
-  squad_file_card: (i) => `File squad card: ${str(i.title) || 'untitled'}`,
-  squad_start_job: () => 'Start squad job',
+  squad_ask: (i) => (str(i.kind) ? `Familiar ask (${str(i.kind)})` : 'Familiar ask'),
+  squad_file_card: (i) => `File Familiar card: ${str(i.title) || 'untitled'}`,
+  squad_start_job: () => 'Start Familiar job',
   squad_message: (i) =>
-    str(i.text) ? `Squad message: ${clipText(str(i.text), 50)}` : 'Squad message',
+    str(i.text) ? `Familiar message: ${clipText(str(i.text), 50)}` : 'Familiar message',
   delegate: (i) => {
     const head = str(i.prompt).slice(0, 60)
     return `Delegate: ${head || 'subtask'}${head && str(i.prompt).length > 60 ? '…' : ''}`

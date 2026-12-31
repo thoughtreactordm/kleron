@@ -151,7 +151,7 @@ const menu = computed((): DropdownMenuItem[][] => {
         confirm({
           title: `Remove ${e.name}?`,
           description: e.builtIn
-            ? `${e.id}.md is deleted. You can bring the shipped file back from the Squad list's ⋯ → Restore removed built-ins.`
+            ? `${e.id}.md is deleted. You can bring the shipped file back from the Familiars list's ⋯ → Restore removed built-ins.`
             : `${e.id}.md is deleted, and this can't be undone.`,
           label: 'Remove',
           run: () => act(`remove ${e.name}`, () => squad.remove(e.id))

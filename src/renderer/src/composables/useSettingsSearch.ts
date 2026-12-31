@@ -1,6 +1,5 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { SETTINGS_METADATA, SETTINGS_SECTIONS, type SettingsSectionId } from '@shared/settings'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { PROFILE_FIELDS, profileFieldKey } from '@renderer/utils/routingProfileFields'
 
 export interface SearchableEntry {
@@ -17,13 +16,6 @@ export interface SearchableEntry {
  * metadata entry of its own. Rendered behind `vis('<id>')` like a setting.
  */
 const EXTRA_ENTRIES: SearchableEntry[] = [
-  {
-    id: 'experience.switcher',
-    section: 'general',
-    label: 'Experience Mode',
-    description:
-      'Switch between Lite, Nimble and Advanced, and see the settings you have customized away from your mode'
-  },
   {
     id: 'appearance.panelSpacing',
     section: 'appearance',
@@ -73,7 +65,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     item: 'discord',
     label: 'Pairing',
     description:
-      'Press Pair, then run the command it shows in the channel the squad should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
+      'Press Pair, then run the command it shows in the channel your Familiars should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
   },
   // A Familiar's page: a match lists every Familiar.
   {
@@ -88,7 +80,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     section: 'squad',
     label: 'Model',
     description:
-      "Override the Squad default agent and reasoning effort for this Familiar's jobs and Hub thread."
+      "Override the Familiars default agent and reasoning effort for this Familiar's jobs and Hub thread."
   },
   {
     id: 'squad.familiar.domain',
@@ -123,12 +115,6 @@ export const SEARCH_REGISTRY: readonly SearchableEntry[] = [
   ...EXTRA_ENTRIES
 ]
 
-/**
- * Search token listing the settings that diverge from the active experience mode, like VS Code's
- * `@modified`.
- */
-export const CUSTOMIZED_QUERY = '@customized'
-
 const SECTION_SEARCH_TEXT = new Map<SettingsSectionId, string>(
   SETTINGS_SECTIONS.map((s) => [
     s.id,
@@ -157,10 +143,6 @@ export function useSettingsSearch(
   const matchedEntries = computed<Set<string> | null>(() => {
     if (!hasQuery.value) return null
     const q = normalizedQuery.value
-    if (q === CUSTOMIZED_QUERY) {
-      const customized = useSettingsStore().customizedKeys as ReadonlySet<string>
-      return new Set(SEARCH_REGISTRY.filter((e) => customized.has(e.id)).map((e) => e.id))
-    }
     const matched = new Set<string>()
 
     for (const entry of registry.value) {

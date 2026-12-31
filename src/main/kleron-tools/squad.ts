@@ -68,7 +68,7 @@ export const squadAsk = defineTool({
     'owner", or before you would post, delete or spend. Kinds:\n' +
     `- post: something to post as the owner. "target" is ${SQUAD_POST_TARGETS} "draft" is the text.\n` +
     `- delete: something to delete. "what" says what would go and why; "target" is ${SQUAD_DELETE_TARGETS} Pass "targets" (an array) instead of "target" to file multiple deletions at once.\n` +
-    '- spend: money past the squad allowance. "why", and "usd" roughly.\n' +
+    '- spend: money past the Familiars allowance. "why", and "usd" roughly.\n' +
     '- stuck: something you could not get past. "note" says what and what would unblock it.\n' +
     'A merge needs no ask: push your branch and open the pull request. Mention what you ' +
     'handed back in your final report.',
@@ -91,8 +91,9 @@ export const squadAsk = defineTool({
   gate: gateSquadJob,
   async handler(args, ctx) {
     const job = callerJob(ctx, {
-      off: 'The squad is off, so this ask was not filed. Say what you needed in your final report.',
-      notJob: 'This chat is not a squad job, so there is no one to hand this to. Ask the user here.'
+      off: 'Familiars are off, so this ask was not filed. Say what you needed in your final report.',
+      notJob:
+        'This chat is not a Familiar job, so there is no one to hand this to. Ask the user here.'
     })
     if ('error' in job) return textResult(job.error, true)
     if (args.targets?.length && args.kind !== 'delete') {
@@ -182,9 +183,9 @@ export const squadFileCard = defineTool({
   gate: gateSquadJob,
   async handler(args, ctx) {
     const job = callerJob(ctx, {
-      off: 'The squad is off, so nothing was filed. Say what you found in your final report.',
+      off: 'Familiars are off, so nothing was filed. Say what you found in your final report.',
       notJob:
-        'This chat is not a squad job. Create the card with kleron_kanban_create_card instead.'
+        'This chat is not a Familiar job. Create the card with kleron_kanban_create_card instead.'
     })
     if ('error' in job) return textResult(job.error, true)
     try {
@@ -221,8 +222,9 @@ export const squadFileCard = defineTool({
 })
 
 const DOC_EDIT_OFF = {
-  off: 'The squad is off, so no edit proposal was filed. Mention it in your reply instead.',
-  notJob: "This chat is not a squad job or a Familiar's thread, so it cannot propose squad edits."
+  off: 'Familiars are off, so no edit proposal was filed. Mention it in your reply instead.',
+  notJob:
+    "This chat is not a Familiar job or a Familiar's thread, so it cannot propose Familiar edits."
 }
 
 /**
@@ -249,7 +251,7 @@ export const squadProposeEdit = defineTool({
     'Every proposal is gated by owner approval in Needs you (never writes directly) and never ' +
     'modifies Playbook YAML frontmatter (`on`, `triggers`, `agent`, `code`, etc.).\n' +
     '- target "playbook": a lasting rule or workflow adjustment for YOUR own behavior.\n' +
-    '- target "you": a cross-squad preference about the owner (read by every Familiar).\n' +
+    '- target "you": a shared preference about the owner (read by every Familiar).\n' +
     '- op "append": add `content` under `## <section>` (created at end if absent for playbook; ' +
     'omit `section` for `you.md` to append to the end).\n' +
     '- op "replace": replace an exact existing substring (`find`, must match once) with `content` ' +
@@ -374,7 +376,7 @@ export const squadStartJob = defineTool({
   },
   gate: gateSquadThread,
   async handler(args, ctx) {
-    if (!threads) return textResult('The squad is off, so no job was started.', true)
+    if (!threads) return textResult('Familiars are off, so no job was started.', true)
     if (!ctx.conversationId) return textResult('This chat has no id to start a job from.', true)
     if (!args.cardId && !args.message.trim()) {
       return textResult('Say what the job should do in "message", or pass a "cardId".', true)
@@ -407,7 +409,7 @@ export const squadStartJob = defineTool({
 export const squadMessage = defineTool({
   name: 'kleron_squad_message',
   description:
-    "Pass the owner's message to their squad of Familiars, when it is meant for one: work in a " +
+    "Pass the owner's message to their Familiars, when it is meant for one: work in a " +
     'Familiar\'s domain, or a question for one. Leave "familiar" empty unless the owner named ' +
     'one: routing picks who answers, like a card. The Familiar answers in its own thread, and ' +
     'this chat shows a card with its reply, so stop after calling this.',
@@ -420,7 +422,7 @@ export const squadMessage = defineTool({
   },
   gate: gateSquadMessage,
   async handler(args) {
-    if (!threads) return textResult('The squad is off, so the message was not passed on.', true)
+    if (!threads) return textResult('Familiars are off, so the message was not passed on.', true)
     try {
       const outcome = await threads.deliver({
         text: args.message,
