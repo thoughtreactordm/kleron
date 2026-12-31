@@ -58,6 +58,14 @@
       @dragleave="onFileDragLeave"
       @drop="onFileDrop"
     >
+      <!-- Full-height stationary feathered scrim behind active Hub threads: spans continuously
+           behind MissionTopBar, scrolling messages, and the composer with zero horizontal seams. -->
+      <div
+        v-if="embedded && !popover && !showHubWelcome"
+        class="hub-reading-scrim pointer-events-none absolute inset-y-0 left-1/2 z-0 w-full max-w-5xl -translate-x-1/2"
+        data-hub-reading-scrim
+        aria-hidden="true"
+      />
       <!-- Turn boundaries for screen readers: says when a reply starts and ends. -->
       <span
         class="sr-only"
@@ -600,7 +608,7 @@
       <template v-else>
         <!-- Message thread wrapper: floats the Chats trigger over the deepened top fade
            when there is no custom header bar. -->
-        <div class="relative flex flex-1 min-h-0 flex-col">
+        <div class="relative z-[1] flex flex-1 min-h-0 flex-col">
           <div
             v-if="showSidebar && !hasCustomHeader"
             class="absolute top-2.5 start-3 z-10"
@@ -664,9 +672,7 @@
               >
                 <div
                   :class="
-                    embedded && !popover
-                      ? 'hub-reading-scrim mx-auto min-h-full w-full max-w-5xl px-8 py-4'
-                      : ''
+                    embedded && !popover ? 'mx-auto min-h-full w-full max-w-5xl px-8 py-4' : ''
                   "
                   :data-hub-reading-column="embedded && !popover ? '' : undefined"
                 >

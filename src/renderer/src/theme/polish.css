@@ -1314,15 +1314,29 @@ html[data-fx-glass='on'][data-fx-glass-window='on']
   background-color: transparent;
 }
 
-/* Soft, borderless, horizontally feathered scrim for active Hub reading columns: keeps prose and
-   muted timestamps legible over HubBackdrop and transparent glass windows with zero hard box
-   edges. Placed after the `.bg-canvas` clearing so it stays immune to it. */
+/* Soft, borderless, 4-side feathered stationary scrim behind active Hub chat columns: keeps prose
+   and muted timestamps legible over HubBackdrop and transparent glass windows with zero hard edges
+   at top, bottom, or sides. Placed after the `.bg-canvas` clearing so it stays immune to it. */
 .hub-reading-scrim {
   background: linear-gradient(
     to right,
     transparent,
     color-mix(in oklab, var(--ui-bg) 68%, transparent) 10%,
     color-mix(in oklab, var(--ui-bg) 68%, transparent) 90%,
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
     transparent
   );
 }
@@ -1613,6 +1627,8 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   html[data-fx-glass='on'] .hub-reading-scrim,
   html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
     background: var(--ui-bg);
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 
@@ -1674,6 +1690,8 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   html[data-fx-glass='on'] .hub-reading-scrim,
   html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
     background: Canvas;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .dockview-theme-kleron .dv-tab.dv-active-tab > .dv-vue-part > div::before {
     display: none;

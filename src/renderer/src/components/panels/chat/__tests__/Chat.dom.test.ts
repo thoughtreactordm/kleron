@@ -400,9 +400,12 @@ describe('Chat', () => {
     await settle(5)
 
     expect(wrapper.find('[data-calm-pulse-hero]').exists()).toBe(false)
+    const scrim = wrapper.find('[data-hub-reading-scrim]')
+    expect(scrim.exists()).toBe(true)
+    expect(scrim.classes()).toContain('hub-reading-scrim')
+    expect(scrim.classes()).toContain('max-w-5xl')
     const readingCol = wrapper.find('[data-hub-reading-column]')
     expect(readingCol.exists()).toBe(true)
-    expect(readingCol.classes()).toContain('hub-reading-scrim')
     expect(readingCol.classes()).toContain('max-w-5xl')
     const dockedComposer = wrapper.find('form[data-slot="root"]')
     expect(dockedComposer.exists()).toBe(true)
