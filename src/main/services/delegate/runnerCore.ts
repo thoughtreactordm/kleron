@@ -307,3 +307,103 @@ export function requireAnswer(result: DelegateRunResult): DelegateRunResult {
   if (!result.success || result.text.trim().length > 0) return result
   return { ...result, success: false, error: 'Delegate returned an empty answer.' }
 }
+
+/** How long `session/cancel` may take to settle an ACP prompt before the process is ended. */
+const ACP_CANCEL_GRACE_MS = 5000
+
+interface AcpPromptAgent {
+  request<TRes>(
+    method: 'session/prompt',
+    params: { sessionId: string; prompt: Array<{ type: 'text'; text: string }> }
+  ): Promise<TRes>
+  notify(method: 'session/cancel', params: { sessionId: string }): Promise<unknown>
+}
+
+interface AcpTurnStep {
+  kind: 'tool-use' | 'tool-result'
+  timestamp: number
+  toolName?: string
+  callId?: string
+  toolInput?: unknown
+  isError?: boolean
+}
+
+/** Shared turn-stop, setup-race, and cancel-grace lifecycle for ACP delegate runners. */
+export function createAcpTurn(deadline: Deadline): {
+  stop: () => void
+  bounded: <T>(work: Promise<T>) => Promise<T>
+  runPrompt: <TRes>(
+    agent: AcpPromptAgent,
+    sessionId: string,
+    text: string,
+    opts?: { cancelGraceMs?: number; onCancel?: () => void }
+  ) => Promise<TRes | undefined>
+} {
+  let stop: () => void = () => {}
+  const stopped = new Promise<'stopped'>((r) => (stop = () => r('stopped')))
+  deadline.signal.addEventListener('abort', () => stop(), { once: true })
+
+  const bounded = <T>(work: Promise<T>): Promise<T> =>
+    Promise.race([
+      work,
+      stopped.then((): never => {
+        throw new Error(deadline.timedOut() ? deadline.timeoutMessage() : CANCELLED)
+      })
+    ])
+
+  const runPrompt = async <TRes>(
+    agent: AcpPromptAgent,
+    sessionId: string,
+    text: string,
+    opts: { cancelGraceMs?: number; onCancel?: () => void } = {}
+  ): Promise<TRes | undefined> => {
+    const prompt = agent.request<TRes>('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text }]
+    })
+    const first = await Promise.race([prompt, stopped])
+    if (first !== 'stopped') return first
+    void agent.notify('session/cancel', { sessionId }).catch(() => {
+      // process may already have exited; cancel is advisory
+    })
+    opts.onCancel?.()
+    return Promise.race([
+      prompt,
+      new Promise<undefined>((r) => setTimeout(r, opts.cancelGraceMs ?? ACP_CANCEL_GRACE_MS))
+    ]).catch(() => undefined) // cancelled prompt rejects: no response to read
+  }
+
+  return { stop, bounded, runPrompt }
+}
+
+/** Emits a runner step for ACP `tool_call` / `tool_call_update` notifications. */
+export function emitAcpToolStep(
+  u: Record<string, unknown> & { sessionUpdate: string },
+  onStep?: (step: AcpTurnStep) => void
+): void {
+  if (!onStep) return
+  if (u.sessionUpdate === 'tool_call') {
+    onStep({
+      kind: 'tool-use',
+      timestamp: Date.now(),
+      toolName: typeof u.name === 'string' ? u.name : String(u.title ?? u.kind ?? 'tool'),
+      ...(typeof u.toolCallId === 'string' && { callId: u.toolCallId }),
+      ...(u.rawInput !== undefined && { toolInput: capToolInput(u.rawInput) })
+    })
+  } else if (
+    u.sessionUpdate === 'tool_call_update' &&
+    (u.status === 'completed' || u.status === 'failed')
+  ) {
+    onStep({
+      kind: 'tool-result',
+      timestamp: Date.now(),
+      ...(typeof u.toolCallId === 'string' && { callId: u.toolCallId }),
+      ...(u.status === 'failed' && { isError: true })
+    })
+  }
+}
+
+/** Bounded wait for a child process exit promise once its RPC stream drops. */
+export function waitForExit<T>(exited: Promise<T>, waitMs = 500): Promise<T | null> {
+  return Promise.race([exited, new Promise<null>((r) => setTimeout(() => r(null), waitMs))])
+}

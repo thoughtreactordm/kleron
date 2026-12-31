@@ -35,13 +35,15 @@ import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from './commandPolicy'
 import { gateShellCommand } from './shellGate'
 import {
   CANCELLED,
-  capToolInput,
+  createAcpTurn,
   type DelegateRunResult,
+  emitAcpToolStep,
   failedResult,
   resolveIdleTimeoutMs,
   resolveTimeoutMs,
   runnerLogger,
   startDeadline,
+  waitForExit,
   writtenFilesNote
 } from './runnerCore'
 import {
@@ -59,9 +61,6 @@ export interface AgyDelegateParams extends Omit<OneShotDelegateParams, 'shellHoo
   /** Tests inject a fake agent. */
   spawn?: AgySessionOptions['spawn']
 }
-
-/** How long `session/cancel` may take to settle the prompt before the process is ended. */
-const AGY_CANCEL_GRACE_MS = 5000
 
 /** Tool kinds that change files. agy announces them, but a new file in the workspace doesn't ask. */
 const AGY_WRITE_KINDS = new Set(['edit', 'delete', 'move'])
@@ -234,9 +233,7 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
   let toolCalls = 0
   const writtenFiles: string[] = []
   const escapes = new Map<string, AgyEscape>()
-  let stopTurn: () => void = () => {}
-  const turnStopped = new Promise<'stopped'>((resolve) => (stopTurn = () => resolve('stopped')))
-  deadline.signal.addEventListener('abort', () => stopTurn(), { once: true })
+  const turn = createAcpTurn(deadline)
 
   const watchWrites = (update: Record<string, unknown>): void => {
     if (!AGY_WRITE_KINDS.has(String(update.kind))) return
@@ -250,7 +247,7 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
       const kind = writable ? 'outside' : 'readonly'
       escapes.set(path, { path, kind, before: readFileState(path) })
       dlog('escape', { path, kind })
-      stopTurn()
+      turn.stop()
     }
     for (const c of (update.content as Array<Record<string, unknown>> | undefined) ?? []) {
       const escape = typeof c.path === 'string' ? escapes.get(resolve(cwd, c.path)) : undefined
@@ -276,24 +273,11 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
       toolCalls++
       const name = typeof u.name === 'string' ? u.name : String(u.title ?? u.kind ?? 'tool')
       dlog('tool', { name, kind: u.kind })
-      params.onStep?.({
-        kind: 'tool-use',
-        timestamp: Date.now(),
-        toolName: name,
-        ...(typeof u.toolCallId === 'string' && { callId: u.toolCallId }),
-        ...(u.rawInput !== undefined && { toolInput: capToolInput(u.rawInput) })
-      })
+      emitAcpToolStep(u, params.onStep)
       watchWrites(u)
     } else if (u.sessionUpdate === 'tool_call_update') {
       watchWrites(u)
-      if (u.status === 'completed' || u.status === 'failed') {
-        params.onStep?.({
-          kind: 'tool-result',
-          timestamp: Date.now(),
-          ...(typeof u.toolCallId === 'string' && { callId: u.toolCallId }),
-          ...(u.status === 'failed' && { isError: true })
-        })
-      }
+      emitAcpToolStep(u, params.onStep)
     }
   }
 
@@ -346,15 +330,6 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
   ids.sessionId = session.sessionId
   const { conn } = session
 
-  // Stops a setup request when the run is cancelled or times out.
-  const bounded = <T>(work: Promise<T>): Promise<T> =>
-    Promise.race([
-      work,
-      turnStopped.then((): never => {
-        throw new Error(deadline.timedOut() ? deadline.timeoutMessage() : CANCELLED)
-      })
-    ])
-
   try {
     const models = agyModelsOf(session.session)
     if (models.length > 0 && !models.some((m) => m.id === params.model)) {
@@ -367,7 +342,7 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
 
     let options = session.session.configOptions ?? null
     const setOption = async (configId: string, value: string): Promise<void> => {
-      const res = await bounded(
+      const res = await turn.bounded(
         conn.agent.request('session/set_config_option', {
           sessionId: session.sessionId,
           configId,
@@ -415,26 +390,11 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
       ? TOOLLESS_SYSTEM_PROMPT
       : delegateSystemPrompt(allowBash, false, allowlist, writable)
     const message = `${preamble}\n\n${composeDelegateMessage(params.preload, params.prompt)}`
-    const prompt = conn.agent.request('session/prompt', {
-      sessionId: session.sessionId,
-      prompt: [{ type: 'text', text: message }]
-    })
 
     let response: PromptResponse | undefined
     let caught: unknown = null
     try {
-      const first = await Promise.race([prompt, turnStopped])
-      if (first === 'stopped') {
-        void conn.agent.notify('session/cancel', { sessionId: session.sessionId }).catch(() => {
-          // agy may already have exited; the cancel notification is advisory
-        })
-        response = await Promise.race([
-          prompt,
-          new Promise<undefined>((r) => setTimeout(r, AGY_CANCEL_GRACE_MS))
-        ]).catch(() => undefined) // the cancelled prompt rejects: no response to read
-      } else {
-        response = first
-      }
+      response = await turn.runPrompt(conn.agent, session.sessionId, message)
     } catch (err) {
       // surfaced: kept in `caught` and reported as "agy acp failed mid-turn" in the result
       caught = err
@@ -483,10 +443,7 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     if (deadline.timedOut()) return finish(deadline.timeoutMessage())
     if (deadline.signal.aborted) return finish(CANCELLED)
     if (caught) {
-      const exit = await Promise.race([
-        session.proc.exited,
-        new Promise<null>((r) => setTimeout(() => r(null), 500))
-      ])
+      const exit = await waitForExit(session.proc.exited)
       if (exit?.oom?.oomKilled) {
         recordAgentOom({
           role: 'acp-agy-delegate',
