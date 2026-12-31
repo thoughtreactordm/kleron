@@ -315,15 +315,15 @@
               type="button"
               :aria-expanded="inactiveExpanded"
               data-hub-inactive-toggle
-              class="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
+              class="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-0.5 text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
               @click="toggleInactive"
             >
+              <span class="type-section-label">Inactive · {{ filteredInactive.length }}</span>
               <UIcon
                 :name="inactiveExpanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
                 class="size-3.5 shrink-0 text-dimmed"
                 aria-hidden="true"
               />
-              <span class="type-section-label">Inactive · {{ filteredInactive.length }}</span>
             </button>
 
             <div
