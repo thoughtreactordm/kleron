@@ -36,6 +36,11 @@ export function brandEfforts(agent: EffortAgent | null | undefined): ReasoningEf
   )
 }
 
+/** Whether the agent's thinking is only on or off, shown as such instead of as levels. */
+export function isThinkToggle(agent: EffortAgent | null | undefined): boolean {
+  return agent?.brand === 'ollama' && !brandEfforts(agent).includes('low')
+}
+
 /**
  * Returns `null` when `effort` is unset or `allowed` is empty. Otherwise keeps `effort` if
  * supported, else walks down `EFFORT_ORDER` to the highest allowed level below it, or the lowest
@@ -85,17 +90,22 @@ export interface EffortBounds {
 }
 
 /**
- * Agents without effort support pass `requested` through, as does an unlimited ceiling unless the
- * picker is hidden. A request within the ceiling is kept; anything else becomes the highest level
- * the agent supports at or below the ceiling.
+ * The effort to send. A request above the ceiling becomes the highest level the agent supports
+ * within it, and with the picker hidden an unlimited ceiling sends none.
  */
 export function resolveEffectiveEffort(
   agent: EffortAgent | null | undefined,
   requested: ReasoningEffort | null | undefined,
   bounds: EffortBounds
 ): ReasoningEffort | null {
-  const wanted = requested || null
+  let wanted = requested || null
   if (!agent?.supportsEffort) return wanted
+  // "Off" picked on another model must not reach one that can't switch thinking off.
+  if (wanted === 'none' && !brandEfforts(agent).includes('none')) wanted = null
+  if (agent.brand === 'ollama') {
+    // The ceiling limits paid usage, so it doesn't apply. null leaves the model's profile in charge.
+    return bounds.pickerShown && wanted && brandEfforts(agent).includes(wanted) ? wanted : null
+  }
   if (bounds.ceiling === 'unlimited') return bounds.pickerShown ? wanted : null
   if (bounds.pickerShown && wanted && withinCeiling(wanted, bounds.ceiling)) return wanted
   const allowed = brandEfforts(agent).filter(

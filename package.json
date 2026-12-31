@@ -26,6 +26,8 @@
     "test": "vitest",
     "test:run": "vitest run",
     "probe:claude": "vitest run --config vitest.live.config.ts src/main/services/__live__",
+    "verify:catalog-loop": "node scripts/verify-ollama-catalog-loop.mjs",
+    "check:catalog": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog-expiry.mjs",
     "check:asar": "electron scripts/check-asar-lock.cjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",

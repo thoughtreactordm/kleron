@@ -291,3 +291,13 @@ function compactValue(value: unknown, depth: number): unknown {
   if (value instanceof Error) return serializeError(value)
   return compactData(value as Record<string, unknown>, depth + 1)
 }
+
+export function truncateWithFlag(
+  value: unknown,
+  max: number
+): { text: string; truncated: boolean } {
+  const text = safeString(value)
+  return text.length > max
+    ? { text: text.slice(0, max), truncated: true }
+    : { text, truncated: false }
+}

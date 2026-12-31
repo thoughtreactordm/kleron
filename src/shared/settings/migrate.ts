@@ -56,12 +56,30 @@ const LEGACY_THEME_DEFAULTS = {
   'appearance.dimMode': false
 } as const
 
+/** Marks a settings.json that has already been through `keepLocalModelsOn`. */
+export const LOCAL_MODELS_DECIDED_KEY = 'ollama.defaultDecided'
+
 /**
- * Kept on disk after migration: settings.json is shared by every build, so a build without the
- * token layer still reads these, and deleting them would reset its appearance. Drop the exemption
- * once no supported build predates the token layer.
+ * Kept on disk after migration. The theme keys stay because every build shares settings.json, and
+ * one without the token layer would lose its appearance. Drop them once none is supported.
  */
-const PRESERVED_LEGACY_KEYS: ReadonlySet<string> = new Set(Object.keys(LEGACY_THEME_DEFAULTS))
+const PRESERVED_LEGACY_KEYS: ReadonlySet<string> = new Set([
+  ...Object.keys(LEGACY_THEME_DEFAULTS),
+  LOCAL_MODELS_DECIDED_KEY
+])
+
+/**
+ * Local models are off by default, but stay on for a settings.json written while they were on.
+ * The marker makes this happen once, so a later "reset to default" turns them off for good.
+ */
+export function keepLocalModelsOn(raw: Record<string, unknown>): boolean {
+  if (raw[LOCAL_MODELS_DECIDED_KEY] === true) return false
+  if (Object.keys(raw).length > 0 && raw['ollama.enabled'] === undefined) {
+    raw['ollama.enabled'] = true
+  }
+  raw[LOCAL_MODELS_DECIDED_KEY] = true
+  return true
+}
 
 /** The body font the old `appearance.uiFont` override fell back to. */
 const LEGACY_FONT_FALLBACK = '"Nunito Sans Variable", sans-serif'

@@ -20,6 +20,7 @@ import type { ThemeColorSource } from '../theme/noctalia'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
+import type { EvalBestBy } from '../catalog/evalPlan'
 import type { AgentMemoryLimit } from '../agentMemory'
 import type { WidgetDelegateMaxTier } from '../widgets'
 import type { HandoffModeSetting } from '../chatHandoff'
@@ -708,6 +709,8 @@ export interface SettingsSchema {
   /** Brand keys hidden from the model picker rail and default search */
   'models.hiddenBrands': string[]
 
+  /** Everything that uses Ollama; off means Kleron never contacts or starts it */
+  'ollama.enabled': boolean
   'ollama.baseUrl': string
   /** Default Ollama model for all features */
   'ollama.model': string
@@ -715,8 +718,20 @@ export interface SettingsSchema {
   'ollama.models': Record<string, string>
   /** Context window (num_ctx) for the agentic chat loop — larger keeps multi-turn history */
   'ollama.numCtx': number
+  /** Context for delegate jobs; 0 = the same as `ollama.numCtx` */
+  'ollama.delegateNumCtx': number
   /** How long Ollama keeps a model loaded after a request (`keep_alive`); 'default' leaves it to Ollama */
   'ollama.keepAlive': string
+  /** Disk space all models Kleron pulls may use, in MiB; 0 = no limit */
+  'ollama.diskBudgetMiB': number
+  /** Free disk space a pull must leave, in MiB; 0 = 5 GB when a budget is set, else no limit */
+  'ollama.diskReserveMiB': number
+  /** Remove Kleron-pulled models that lose an evaluation, once agreed to when it starts */
+  'ollama.evalAutoEvict': boolean
+  /** Which correct model wins an evaluation */
+  'ollama.evalBestBy': EvalBestBy
+  /** GPU memory to assume, in MiB; 0 = detect it */
+  'ollama.hwfit.manualVramMiB': number
   /** Per-model runtime profiles (context, GPU layers, reasoning, sampling), keyed by model name */
   'ollama.modelProfiles': OllamaModelProfiles
 

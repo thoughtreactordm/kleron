@@ -46,4 +46,9 @@ export { resolveAnsiPalette, type AnsiPalette } from './ansiPalettes'
 
 export { buildSettingsJsonSchema, type SettingsJsonSchema } from './jsonSchema'
 
-export { legacyBriefSchedule, migrateStoredSettings } from './migrate'
+export {
+  keepLocalModelsOn,
+  legacyBriefSchedule,
+  LOCAL_MODELS_DECIDED_KEY,
+  migrateStoredSettings
+} from './migrate'

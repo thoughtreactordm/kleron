@@ -4,6 +4,8 @@ import {
   setOllamaModelProfile,
   normalizeOllamaModelProfile,
   normalizeOllamaModelProfiles,
+  ollamaEffortRuntime,
+  ollamaThinkEfforts,
   resolveOllamaRuntime,
   toOllamaWire
 } from '../ollamaRuntime'
@@ -191,6 +193,36 @@ describe('resolveOllamaRuntime', () => {
     expect(
       resolveOllamaRuntime('m', 'chat', { m: { keepAlive: '30m' } }, {}, facts).keepAlive
     ).toBe('30m')
+  })
+})
+
+describe('a chat picking how a model thinks', () => {
+  const profiles = { 'm:1b': { think: 'off' } }
+  const think = (effort: 'none' | 'medium' | 'high' | undefined, levels = false): unknown =>
+    resolveOllamaRuntime(
+      'm:1b',
+      'chat',
+      profiles,
+      {},
+      { ...facts, thinkLevels: levels },
+      ollamaEffortRuntime(effort)
+    ).think
+
+  it('beats the profile, which applies when nothing was picked', () => {
+    expect(think('medium')).toBe(true)
+    expect(think('none')).toBe(false)
+    expect(think(undefined)).toBe(false)
+    expect(think('high', true)).toBe('high')
+  })
+
+  it('offers what the model takes', () => {
+    expect(ollamaThinkEfforts({ thinking: true })).toEqual(['none', 'medium'])
+    expect(ollamaThinkEfforts({ thinking: true, thinkLevels: true })).toEqual([
+      'low',
+      'medium',
+      'high'
+    ])
+    expect(ollamaThinkEfforts({ thinking: false })).toEqual([])
   })
 })
 

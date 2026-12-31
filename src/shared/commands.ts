@@ -245,8 +245,12 @@ export const COMMAND_SETTING_GATES: Readonly<
     | 'chat.allowAutoPermission'
     | 'workspaces.enabled'
     | 'prose.ai.enabled'
+    | 'ollama.enabled'
   >
 > = {
+  'ollama:open-catalog': 'ollama.enabled',
+  'ollama:open-hardware-fit': 'ollama.enabled',
+  'ollama:open-ab-test': 'ollama.enabled',
   'chat:toggle-fafo': 'chat.allowFafo',
   'chat:effort-increase': 'chat.showEffortPicker',
   'chat:effort-decrease': 'chat.showEffortPicker',
@@ -1451,6 +1455,24 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Ollama: Pull a Model…',
     category: 'Panels',
     icon: 'i-tabler-download'
+  },
+  {
+    id: 'ollama:open-catalog',
+    label: 'Ollama: Open Model Catalog',
+    category: 'Panels',
+    icon: 'i-tabler-books'
+  },
+  {
+    id: 'ollama:open-hardware-fit',
+    label: 'Ollama: Check Hardware Fit',
+    category: 'Panels',
+    icon: 'i-tabler-cpu'
+  },
+  {
+    id: 'ollama:open-ab-test',
+    label: 'Ollama: Compare Models (A/B Test)',
+    category: 'Panels',
+    icon: 'i-tabler-arrows-split'
   },
   {
     id: 'models:manage-visible-brands',
