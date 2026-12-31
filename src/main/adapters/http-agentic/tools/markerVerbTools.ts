@@ -39,7 +39,8 @@ export function coreMarkerGrammarLines(opts: { bash: boolean; writable?: boolean
     '- read_file {"path":"src/x.ts"}',
     ...(writable
       ? [
-          '- write_file {"path":"notes.txt","content":"…"}',
+          '- write_file {"path":"notes.txt","content":"…"}  (creates a file; replacing most of an',
+          '  existing one also needs "replace_file":true)',
           '- edit_file {"path":"src/x.ts","old_string":"…","new_string":"…","replace_all":false}'
         ]
       : []),

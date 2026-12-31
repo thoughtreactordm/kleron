@@ -14,6 +14,21 @@ export function getTool(name: string): CoreTool | undefined {
   return REGISTRY.get(name)
 }
 
+/** Why a CORE tool call can't go through, or undefined when it can (or has no rules of its own). */
+export async function refuseToolCall(
+  name: string,
+  input: Record<string, unknown>,
+  ctx: ToolExecContext
+): Promise<string | undefined> {
+  try {
+    await REGISTRY.get(name)?.check?.(input, ctx)
+    return undefined
+  } catch (err) {
+    // surfaced: becomes the tool's error result
+    return err instanceof Error ? err.message : String(err)
+  }
+}
+
 /** Execute a resolved CORE tool call, normalizing both unknown tools and thrown errors. */
 export async function dispatchToolCall(
   name: string,

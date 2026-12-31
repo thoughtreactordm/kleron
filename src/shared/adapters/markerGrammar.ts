@@ -75,7 +75,7 @@ export interface MarkerPayloadMap {
    */
   screenshot_artifact: { id: string; version?: number }
   read_file: { path: string }
-  write_file: { path: string; content: string }
+  write_file: { path: string; content: string; replace_file?: boolean }
   edit_file: { path: string; old_string: string; new_string: string; replace_all?: boolean }
   list_dir: { path?: string }
   bash: { command: string; timeout_ms?: number }

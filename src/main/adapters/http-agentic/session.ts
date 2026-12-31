@@ -40,7 +40,7 @@ import { ollamaRuntimeFor } from '../../services/ollamaRuntime'
 import { runLoop, type TurnEmitter } from './loop'
 import { requestSegments } from './requestSegments'
 import { accumulateUsage, type UsageTotals } from './usage'
-import { dispatchToolCall, getTool } from './tools/dispatcher'
+import { dispatchToolCall, getTool, refuseToolCall } from './tools/dispatcher'
 import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
 import { attachWriteFileBeforeSnapshot, type ToolResult } from './tools/coreTools'
 import {
@@ -1051,10 +1051,17 @@ export class HttpAgenticSession {
       }
     }
 
+    const toolCtx = { cwd: entry.cwd, extraRoots: this.extraRoots(entry), signal }
+
     // Mutating tools gate FIRST so a denied tool never shows a misleading
     // edited/ran chip. The renderer auto-allows per Auto mode / always-allow.
     // A gated run's tool gate already decided, and no card may override it.
     if (tool?.mutating && !entry.toolGate) {
+      const refusal = await refuseToolCall(toolName, input, toolCtx)
+      if (refusal) {
+        this.emitToolResult(entry, call.id, refusal, true)
+        return { content: refusal, isError: true }
+      }
       const decision = await this.requestPermission(entry, toolName, input)
       if (!decision.allowed) {
         const content = decision.message || 'Denied by user'
@@ -1067,10 +1074,7 @@ export class HttpAgenticSession {
     // Snapshot the prior body for write_file BEFORE emit + execute so the renderer can show a true
     // before/after slice mid-stream.
     if (toolName === 'write_file') {
-      input = await attachWriteFileBeforeSnapshot(input, {
-        cwd: entry.cwd,
-        extraRoots: this.extraRoots(entry)
-      })
+      input = await attachWriteFileBeforeSnapshot(input, toolCtx)
     }
 
     const eventType =
@@ -1087,11 +1091,7 @@ export class HttpAgenticSession {
       message: describeToolUse(toolName, input)
     })
 
-    const result = await dispatchToolCall(toolName, input, {
-      cwd: entry.cwd,
-      extraRoots: this.extraRoots(entry),
-      signal
-    })
+    const result = await dispatchToolCall(toolName, input, toolCtx)
     this.emitToolResult(entry, call.id, result.content, result.isError)
     return result
   }

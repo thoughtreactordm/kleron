@@ -15,6 +15,7 @@ import {
 import { recordAgentOom, wrapAgentSpawn } from '../../../platform/agentContainment'
 import { formatMemoryLimit } from '../../../../shared/agentMemory'
 import { isWindows } from '../../../../shared/platform'
+import { applyEdit, overwriteRefusal } from './fileEdits'
 
 export type { ToolResult, ToolResultImage } from '../../../kleron-tools/toolResult'
 
@@ -39,6 +40,11 @@ export interface CoreTool {
   mutating: boolean
   /** Rich-UI surface for the invocation event; omit for a plain tool-use chip. */
   surface?: 'file-edit' | 'shell-cmd'
+  /**
+   * Throws when the call can't go through, without changing anything. `execute` applies the same
+   * rules; a chat asks first, so the user never gets a permission card for a call that must fail.
+   */
+  check?(input: Record<string, unknown>, ctx: ToolExecContext): Promise<void>
   execute(input: Record<string, unknown>, ctx: ToolExecContext): Promise<string>
 }
 
@@ -122,29 +128,78 @@ export async function attachWriteFileBeforeSnapshot(
   }
 }
 
+async function planWrite(
+  input: Record<string, unknown>,
+  ctx: ToolExecContext
+): Promise<{ rawPath: string; abs: string; content: string; before: string | null }> {
+  const rawPath = requireString(input, 'path')
+  const abs = resolveInRoots(ctx, rawPath, 'write')
+  const { content } = input
+  if (typeof content !== 'string') {
+    throw new Error(`'content' is required. Nothing was written to ${rawPath}.`)
+  }
+  const before = await fs.readFile(abs, 'utf8').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null
+    throw err
+  })
+  const refusal =
+    before !== null && input.replace_file !== true && overwriteRefusal(rawPath, before, content)
+  if (refusal) throw new Error(refusal)
+  return { rawPath, abs, content, before }
+}
+
 const writeFile: CoreTool = {
   name: 'write_file',
   description:
-    'Create or overwrite a text file with the given content, creating parent ' +
-    'directories as needed. Paths are relative to the project root.',
+    'Create a text file with the given content, creating parent directories as ' +
+    'needed. To change part of an existing file, use edit_file instead. Replacing ' +
+    'most of an existing file is refused unless replace_file is true. ' +
+    'Paths are relative to the project root.',
   mutating: true,
   surface: 'file-edit',
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: 'File path relative to the project root' },
-      content: { type: 'string', description: 'Full file contents to write' }
+      content: { type: 'string', description: 'Full file contents to write' },
+      replace_file: {
+        type: 'boolean',
+        description: 'Set to true only when an existing file is meant to be rewritten as a whole'
+      }
     },
     required: ['path', 'content']
   },
+  async check(input, ctx) {
+    await planWrite(input, ctx)
+  },
   async execute(input, ctx) {
-    const rawPath = requireString(input, 'path')
-    const abs = resolveInRoots(ctx, rawPath, 'write')
-    const content = typeof input.content === 'string' ? input.content : ''
+    const { rawPath, abs, content, before } = await planWrite(input, ctx)
+    if (content === before) return `${rawPath} already had exactly this content; nothing changed.`
     await fs.mkdir(resolve(abs, '..'), { recursive: true })
     await fs.writeFile(abs, content, 'utf8')
     return `Wrote ${content.length} chars to ${rawPath}`
   }
+}
+
+async function planEdit(
+  input: Record<string, unknown>,
+  ctx: ToolExecContext
+): Promise<{ abs: string; updated: string; reply: string }> {
+  const rawPath = requireString(input, 'path')
+  const abs = resolveInRoots(ctx, rawPath, 'write')
+  const { old_string: oldString, new_string: newString } = input
+  if (typeof oldString !== 'string' || oldString.length === 0) {
+    throw new Error(
+      "'old_string' is required and must not be empty. To add text, copy an existing line next " +
+        'to where it goes into old_string, and repeat that line in new_string with your addition.'
+    )
+  }
+  if (typeof newString !== 'string') {
+    throw new Error("'new_string' is required. To delete the text, pass an empty string.")
+  }
+  const original = await fs.readFile(abs, 'utf8')
+  const replaceAll = input.replace_all === true
+  return { abs, ...applyEdit(rawPath, original, { oldString, newString, replaceAll }) }
 }
 
 const editFile: CoreTool = {
@@ -168,26 +223,13 @@ const editFile: CoreTool = {
     },
     required: ['path', 'old_string', 'new_string']
   },
+  async check(input, ctx) {
+    await planEdit(input, ctx)
+  },
   async execute(input, ctx) {
-    const rawPath = requireString(input, 'path')
-    const abs = resolveInRoots(ctx, rawPath, 'write')
-    const oldString = requireString(input, 'old_string')
-    const newString = typeof input.new_string === 'string' ? input.new_string : ''
-    const replaceAll = input.replace_all === true
-
-    const original = await fs.readFile(abs, 'utf8')
-    const occurrences = original.split(oldString).length - 1
-    if (occurrences === 0) throw new Error('old_string not found in file')
-    if (occurrences > 1 && !replaceAll) {
-      throw new Error(
-        `old_string is not unique (${occurrences} matches); pass replace_all or add more context`
-      )
-    }
-    const updated = replaceAll
-      ? original.split(oldString).join(newString)
-      : original.replace(oldString, () => newString)
+    const { abs, updated, reply } = await planEdit(input, ctx)
     await fs.writeFile(abs, updated, 'utf8')
-    return `Edited ${rawPath} (${occurrences} replacement${occurrences === 1 ? '' : 's'})`
+    return reply
   }
 }
 
