@@ -4,7 +4,7 @@
   <section
     data-mission-draft-gate
     aria-label="Mission draft confirmation"
-    class="mx-auto my-4 w-full max-w-2xl rounded-xl border border-primary/35 bg-default p-4 shadow-xs"
+    class="mx-auto my-4 w-full max-w-3xl rounded-xl border border-primary/35 bg-default p-4 shadow-xs"
   >
     <div class="flex items-start gap-2.5">
       <UIcon

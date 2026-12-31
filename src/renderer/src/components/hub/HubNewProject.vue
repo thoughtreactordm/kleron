@@ -8,7 +8,7 @@
     class="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
   >
     <header
-      class="mx-auto flex w-full max-w-3xl shrink-0 items-center justify-between gap-3 px-6 pt-4 pb-2"
+      class="mx-auto flex w-full max-w-4xl shrink-0 items-center justify-between gap-3 px-6 pt-4 pb-2"
     >
       <UButton
         icon="i-tabler-arrow-left"
@@ -26,7 +26,7 @@
       ref="scrollAreaRef"
       class="min-h-0 flex-1 overflow-y-auto"
     >
-      <article class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8 text-base leading-7">
+      <article class="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8 text-base leading-7">
         <!-- Optional opening user prompt when launched from a Hub chat prompt -->
         <div
           v-if="initialPromptText"
@@ -201,7 +201,7 @@
 
     <!-- Docked opaque composer using Kleron's native UChatPrompt (no manual folder-path input box) -->
     <div
-      class="mx-auto w-full max-w-3xl shrink-0 px-6 pb-5"
+      class="mx-auto w-full max-w-4xl shrink-0 px-6 pb-5"
       data-new-project-composer
     >
       <UChatPrompt

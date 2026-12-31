@@ -392,7 +392,7 @@ describe('Chat', () => {
     )
     expect(wrapper.find('[data-hub-reading-column]').exists()).toBe(false)
 
-    // Once messages exist: Calm Pulse yields to the frosted max-w-3xl reading column and bottom composer.
+    // Once messages exist: Calm Pulse yields to the frosted max-w-5xl reading column and bottom composer.
     const chat = useChatStore()
     chat.ensureConvState(CONV).messages = [
       { id: 'm1', role: 'user', content: 'Check live spaces', timestamp: Date.now() } as never
@@ -403,7 +403,7 @@ describe('Chat', () => {
     const readingCol = wrapper.find('[data-hub-reading-column]')
     expect(readingCol.exists()).toBe(true)
     expect(readingCol.classes()).toContain('hub-reading-scrim')
-    expect(readingCol.classes()).toContain('max-w-3xl')
+    expect(readingCol.classes()).toContain('max-w-5xl')
     const dockedComposer = wrapper.find('form[data-slot="root"]')
     expect(dockedComposer.exists()).toBe(true)
     expect(dockedComposer.classes()).toContain('bg-default')

@@ -2,7 +2,7 @@
   <!-- Calm Pulse centered hero: a single human-voice catch-up sentence (or quiet heading) paired
        directly with the inline Hub composer slot and quiet starter actions below it. -->
   <div
-    class="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6 px-6 pb-[8vh]"
+    class="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-6 px-6 pb-[8vh]"
     data-calm-pulse-hero
   >
     <h2

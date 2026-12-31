@@ -665,7 +665,7 @@
                 <div
                   :class="
                     embedded && !popover
-                      ? 'hub-reading-scrim mx-auto min-h-full w-full max-w-3xl px-8 py-4'
+                      ? 'hub-reading-scrim mx-auto min-h-full w-full max-w-5xl px-8 py-4'
                       : ''
                   "
                   :data-hub-reading-column="embedded && !popover ? '' : undefined"
@@ -885,7 +885,7 @@
               showPerchedCompanion
                 ? 'border-t border-default/60 bg-default px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
                 : embedded && !popover
-                  ? 'mx-auto max-w-3xl px-6 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+                  ? 'mx-auto max-w-5xl px-6 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]'
                   : embedded
                     ? 'px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
                     : 'border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
