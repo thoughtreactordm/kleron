@@ -4,6 +4,14 @@
       Applied to every request Kleron sends this model. Chat and Delegates override the Model tab;
       anything left unset is inherited.
     </p>
+    <UAlert
+      v-if="contextClash"
+      color="warning"
+      variant="subtle"
+      icon="i-tabler-refresh-alert"
+      title="Chat and delegate jobs use different context sizes"
+      :description="contextClash"
+    />
     <UTabs
       v-model="tab"
       :items="TABS"
@@ -48,6 +56,7 @@ import {
 } from '@shared/ollamaRuntime'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
+import { formatCtx } from '@renderer/utils/ollamaCatalogText'
 import OllamaRuntimeFields from './OllamaRuntimeFields.vue'
 
 const props = defineProps<{
@@ -95,6 +104,23 @@ watch(
   },
   { immediate: true }
 )
+
+/** Only sizes someone set: the automatic ones follow whatever is loaded. */
+const contextClash = computed(() => {
+  const { numCtx, surfaces } = profile.value
+  const chat =
+    surfaces?.chat?.numCtx ??
+    numCtx ??
+    (settingsStore.overrideKeys.has('ollama.numCtx')
+      ? settingsStore.get('ollama.numCtx')
+      : undefined)
+  const delegate =
+    surfaces?.delegate?.numCtx ??
+    numCtx ??
+    (settingsStore.get('ollama.delegateNumCtx') || undefined)
+  if (!chat || !delegate || chat === delegate) return null
+  return `Chat uses ${formatCtx(chat)} and delegate jobs use ${formatCtx(delegate)}, so Ollama reloads this model each time you switch between them. Set both to the same size to avoid that.`
+})
 
 function save(next: OllamaModelProfile): void {
   const profiles = setOllamaModelProfile(

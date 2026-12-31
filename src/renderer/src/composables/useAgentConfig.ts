@@ -539,6 +539,7 @@ export function ensureLazyCatalogsLoaded(): void {
   useAntigravityModels().ensureModelsLoaded()
   useMuseModels().ensureModelsLoaded()
   useKiroModels().ensureModelsLoaded()
+  useOllamaModels().ensureModelsLoaded()
 }
 
 /** The capability that gates an agent, or undefined if its brand isn't gated. */
@@ -702,6 +703,7 @@ export function useAgentConfig() {
   const settingsStore = useSettingsStore()
   const ollama = useOllamaModels()
   const catalogs = catalogBrands().map((brand) => ({ brand, state: useCatalogModels(brand) }))
+  const localModelsOn = (): boolean => settingsStore.get('ollama.enabled') !== false
   const antigravity = useAntigravityModels()
   const muse = useMuseModels()
   const kiro = useKiroModels()
@@ -737,7 +739,7 @@ export function useAgentConfig() {
     return [
       ...baseAgents.value,
       ...buildMuseAgents(muse.models.value),
-      ...buildOllamaAgents(ollama.installed.value),
+      ...buildOllamaAgents(localModelsOn() ? ollama.installed.value : []),
       ...catalogs.flatMap((c) => buildCatalogAgents(c.brand, c.state.models.value)),
       ...buildAntigravityAgents(antigravity.models.value, antigravityAdapter.value),
       ...buildKiroAgents(kiro.catalog.value)
@@ -790,9 +792,15 @@ export function useAgentConfig() {
       )[0]
     }
 
-    // Same provisional synthesis for a restored Muse selection the loaded catalog (or static
-    // fallback) doesn't list. The agent id is the model id; the ACP session falls back to Muse's
-    // default model if it no longer offers it.
+    // An Ollama chat keeps its model while the list is unknown (local models off,
+    // Ollama not running): sending then fails with the reason, instead of the chat
+    // silently moving to the default agent, which may be a cloud model.
+    if (id.startsWith(OLLAMA_AGENT_PREFIX) && (!localModelsOn() || !ollama.installedLoaded.value)) {
+      return buildOllamaAgents([{ name: id.slice(OLLAMA_AGENT_PREFIX.length) }])[0]
+    }
+
+    // Provisional entry for a restored Muse model outside the loaded catalog: the ACP session
+    // falls back to Muse's default model if the server rejects it.
     if (id.startsWith('muse-')) {
       return buildMuseAgents([{ key: id, displayName: id }])[0]
     }

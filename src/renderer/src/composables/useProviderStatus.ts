@@ -120,6 +120,9 @@ export function useProviderStatus(): { statusFor: (brand: AgentBrand) => Provide
   function ollamaStatus(): ProviderStatus {
     const s = ollama.status.value
     if (!s) return { dot: 'busy', text: 'Checking…', detail: null }
+    if (s.disabled) {
+      return { dot: 'off', text: 'Off', detail: 'Turn on Use local models in Local Models.' }
+    }
     if (!s.installed) return { dot: 'off', text: 'Not installed', detail: null }
     if (!s.running) return { dot: 'idle', text: 'Stopped', detail: null }
     const n = ollama.installed.value.length

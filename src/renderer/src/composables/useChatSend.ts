@@ -396,6 +396,10 @@ export function useChatSend() {
 
     try {
       let isAlive = await window.api.claudeStreamIsAlive(convId)
+      // An HTTP session takes a new effort between turns; the CLIs read theirs at start.
+      if (isAlive && isHttp && !retry) {
+        await window.api.claudeStreamSetEffort(convId, chatStore.effectiveEffortFor(convId))
+      }
       if (retry) {
         // The live session holds the turn being retried. Its delegates run on until the retry is
         // accepted. Ended behind the open bubble, so Stop already works.

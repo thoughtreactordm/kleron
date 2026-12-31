@@ -58,7 +58,32 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description:
       'Named dev-server commands for each project folder, and which one the Preview panel runs'
   },
-  // The Discord page's controls that aren't settings keys.
+  {
+    id: 'ollama.hardwareFit',
+    section: 'ollama',
+    label: 'Hardware fit',
+    description:
+      "Which installed Ollama models fit this machine's GPU, for chat, coding and delegates"
+  },
+  {
+    id: 'ollama.abTest',
+    section: 'ollama',
+    label: 'A/B test',
+    description: 'Run one prompt on several local models and compare their speed and answers'
+  },
+  {
+    id: 'ollama.catalog',
+    section: 'ollama',
+    label: 'Model catalog',
+    description: 'Browse and fetch local models, and review quarantined ones before they run'
+  },
+  {
+    id: 'ollama.evaluation',
+    section: 'ollama',
+    label: 'Model evaluation',
+    description: 'Measure your installed local models and find the best one for each kind of work'
+  },
+  // Discord page controls that aren't backed by settings keys.
   {
     id: 'squad.discord.connection',
     section: 'squad',

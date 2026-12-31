@@ -1,3 +1,4 @@
+import { ollamaModelKey } from '@shared/ollamaRuntime'
 import { useSettingsStore } from '../stores/settings'
 
 export type OllamaFeature = 'tabNaming' | 'commitDraft' | 'chatTitle'
@@ -22,24 +23,20 @@ export interface UseOllamaReturn {
 /** The model helper features (chat titles, tab names, commit drafts) use when none is set. */
 export const DEFAULT_HELPER_MODEL = 'gemma3:4b'
 
-/** Ollama lists untagged models as `<name>:latest`. */
-function sameModel(a: string, b: string): boolean {
-  const norm = (m: string): string => (m.includes(':') ? m : `${m}:latest`)
-  return norm(a) === norm(b)
-}
-
 /**
- * Returns the configured model if installed, else the default helper model, else the smallest
- * installed one; embedding models are skipped since they cannot generate text. With nothing usable
- * installed it returns the configured model, so the call reports Ollama's own error.
+ * The configured model if it is installed, else the default helper model, else the smallest
+ * one that isn't for embeddings. With nothing usable installed it returns the configured
+ * model, so the call reports Ollama's own error.
  */
 export function pickInstalledModel(
   configured: string,
   installed: Array<{ name: string; size: number }>
 ): string {
-  if (installed.length === 0 || installed.some((m) => sameModel(m.name, configured)))
+  const configuredKey = ollamaModelKey(configured)
+  if (installed.length === 0 || installed.some((m) => ollamaModelKey(m.name) === configuredKey))
     return configured
-  if (installed.some((m) => sameModel(m.name, DEFAULT_HELPER_MODEL))) return DEFAULT_HELPER_MODEL
+  const defaultKey = ollamaModelKey(DEFAULT_HELPER_MODEL)
+  if (installed.some((m) => ollamaModelKey(m.name) === defaultKey)) return DEFAULT_HELPER_MODEL
   const usable = installed.filter((m) => !/embed/i.test(m.name))
   if (usable.length === 0) return configured
   return usable.reduce((min, m) => (m.size < min.size ? m : min)).name
@@ -57,8 +54,13 @@ export function useOllama(): UseOllamaReturn {
 
   async function resolveModelFor(feature: OllamaFeature): Promise<string> {
     const configured = modelFor(feature)
+    if (settingsStore.get('ollama.enabled') === false) return configured
     const res = await window.api.ollamaListModels().catch(() => null)
-    return res?.ok ? pickInstalledModel(configured, res.result) : configured
+    if (!res?.ok) return configured
+    return pickInstalledModel(
+      configured,
+      res.result.filter((m) => !m.quarantined)
+    )
   }
 
   async function generate(
@@ -66,6 +68,12 @@ export function useOllama(): UseOllamaReturn {
     feature: OllamaFeature,
     options?: { format?: 'json'; images?: string[] }
   ): Promise<string> {
+    if (settingsStore.get('ollama.enabled') === false) {
+      throw new OllamaCallError({
+        type: 'OLLAMA_DISABLED',
+        message: 'Local models are turned off. Turn them on in Settings → Local Models.'
+      })
+    }
     const model = await resolveModelFor(feature)
     const res = await window.api.ollamaGenerate(prompt, model, options?.format, options?.images)
     if (!res.ok) throw new OllamaCallError(res.error)

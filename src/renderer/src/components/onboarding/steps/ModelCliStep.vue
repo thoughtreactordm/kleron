@@ -26,7 +26,15 @@
               {{ brand.hint }}
             </p>
           </div>
+          <UButton
+            v-if="brand.key === 'ollama' && !localModelsOn"
+            label="Turn on"
+            size="xs"
+            variant="soft"
+            @click="turnOnLocalModels"
+          />
           <UBadge
+            v-else
             v-bind="STATUS_BADGES[brand.status]"
             variant="subtle"
             size="sm"
@@ -186,6 +194,9 @@ const STATUS_BADGES: Record<
 
 const probingAntigravity = ref(true)
 
+/** Local Ollama models are opt-in (off until the user turns them on). */
+const localModelsOn = computed(() => settingsStore.get('ollama.enabled') !== false)
+
 const isDetecting = computed(
   () => capStore.isDetecting || probingAntigravity.value || antigravity.loading.value
 )
@@ -245,16 +256,22 @@ const brands = computed<BrandRow[]>(() => {
     label: 'Ollama (local)',
     icon: AGENT_BRAND_ICONS.ollama,
     status: hasOllama ? 'detected' : 'missing',
-    hint: hasOllama
-      ? undefined
-      : 'Requires the Ollama daemon running with at least one model pulled.'
+    hint: !localModelsOn.value
+      ? 'Runs models on this machine. Off until you turn it on.'
+      : hasOllama
+        ? undefined
+        : 'Requires the Ollama daemon running with at least one model pulled.'
   })
   return rows
 })
 
-// OpenRouter and Vercel list their models as soon as a key is saved (useCatalogModels listens for
-// secrets:changed), which lifts the Next gate. TypeSafe adds no chat models; it only backs Smart
-// Routing's decision model.
+async function turnOnLocalModels(): Promise<void> {
+  // The store reports a failed write itself.
+  if (await settingsStore.set('ollama.enabled', true)) await ollama.listInstalled()
+}
+
+// OpenRouter and Vercel list models once a key is saved (`secrets:changed`), lifting the Next gate.
+// TypeSafe adds no chat models; it only backs Smart Routing's decision model.
 interface ProviderRow {
   secretKey: SecretSettingKey
   label: string
@@ -350,9 +367,7 @@ async function recheck(): Promise<void> {
 }
 
 onMounted(async () => {
-  // chatStore.init() lists Ollama models at startup, but the wizard can open before that settles
-  // (or after the user installs something), so refresh here so detection reflects reality.
-  // Capabilities are hydrated at app start.
+  // Nothing lists Ollama models at launch, so look here. Capabilities are hydrated at app start.
   if (ollama.installed.value.length === 0) void ollama.listInstalled()
   // Antigravity discovery is lazy (it spawns `agy`), so only run it once the
   // cheap install probe says `agy` is on PATH.

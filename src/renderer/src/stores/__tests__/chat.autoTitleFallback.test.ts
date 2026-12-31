@@ -26,8 +26,9 @@ const PINNED = '[Context: 1 item pinned]\n\n--- pasted text: Spec ---\nbody'
 
 let h: ApiMock
 
-beforeEach(() => {
+beforeEach(async () => {
   h = setupHarness()
+  await useSettingsStore().set('ollama.enabled', true)
 })
 
 /** A chat whose one user message carries `parts` and, unless given, no text of the user's own. */

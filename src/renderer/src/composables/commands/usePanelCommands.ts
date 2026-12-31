@@ -98,6 +98,15 @@ export function usePanelCommands(): void {
   }
   registerAction('settings:open-ollama', openOllamaSettings)
   registerAction('ollama:pull-model', openOllamaSettings)
+  registerAction('ollama:open-catalog', () => {
+    openSettingsAt({ section: 'ollama', query: 'Model catalog' })
+  })
+  registerAction('ollama:open-hardware-fit', () => {
+    openSettingsAt({ section: 'ollama', query: 'Hardware fit' })
+  })
+  registerAction('ollama:open-ab-test', () => {
+    openSettingsAt({ section: 'ollama', query: 'A/B test' })
+  })
 
   registerAction('settings:open-runtime-adapter', () => {
     openSettingsSection('providers')

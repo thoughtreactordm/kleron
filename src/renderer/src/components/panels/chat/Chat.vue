@@ -766,7 +766,7 @@ import {
   usesStreamSession,
   supportsInlineImages
 } from '@renderer/composables/useAgentConfig'
-import { EFFORT_ORDER } from '@renderer/composables/useComposerTuning'
+import { effortChoices } from '@renderer/composables/useComposerTuning'
 import { compactUnsupportedReason, useChatSend } from '@renderer/composables/useChatSend'
 import { useChatRetry } from '@renderer/composables/useChatRetry'
 import { useChatScroll } from '@renderer/composables/useChatScroll'
@@ -1295,10 +1295,9 @@ const mentionFamiliars = computed(() => {
 
 const composerEffortOptions = computed(() => {
   const agent = composerAgent.value
-  if (!agent || agent.brand === 'ollama' || !agent.supportsEffort) return []
+  if (!agent?.supportsEffort) return []
   if (settingsStore.get('chat.showEffortPicker') === false) return []
-  const offered = chatStore.effortOptionsFor(agent)
-  return EFFORT_ORDER.filter((o) => offered.includes(o.value))
+  return effortChoices(agent, chatStore.effortOptionsFor(agent))
 })
 
 const {

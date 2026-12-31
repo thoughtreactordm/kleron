@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
+import { useSettingsStore } from '../settings'
 import type { ConversationSummary } from '@shared/chatDb'
 import { notifyError } from '@renderer/utils/notifyError'
 
@@ -76,8 +77,9 @@ describe('auto-title first pass', () => {
 describe('auto-title Ollama pass', () => {
   let h: ApiMock
 
-  beforeEach(() => {
+  beforeEach(async () => {
     h = setupHarness()
+    await useSettingsStore().set('ollama.enabled', true)
     vi.mocked(notifyError).mockClear()
   })
 

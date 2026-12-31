@@ -97,6 +97,25 @@ describe('useChatSend: sending after the composer model changed', () => {
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'hello', undefined, 'u1')
   })
 
+  it('hands a changed thinking choice to a live local session instead of restarting it', async () => {
+    selected = {
+      ...OPUS,
+      id: 'ollama:m:1b',
+      brand: 'ollama',
+      model: 'm:1b',
+      supportsEffort: true,
+      validEfforts: ['none', 'medium']
+    } as AgentConfig
+    liveSessionOn(selected)
+    h.api.claudeStreamSetEffort = vi.fn(async () => true)
+    vi.spyOn(chat, 'effectiveEffortFor').mockReturnValue('none')
+
+    await useChatSend().sendMessage(CONV, queued('u1', 'hello'))
+
+    expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
+    expect(h.api.claudeStreamSetEffort).toHaveBeenCalledWith(CONV, 'none')
+  })
+
   // The store has no record of the live session here (as after a reload), so the composer's switch
   // ended nothing, and the turn would go to the session still running the old model.
   it('restarts on the new brand when the live session runs another one', async () => {
