@@ -12,10 +12,11 @@
       :class="containerClass"
       @keydown.esc="onEscape"
     >
-      <!-- Fixed inner width in docked mode prevents text reflow while the panel glides open/shut. -->
+      <!-- Fixed inner width in docked mode prevents text reflow and prevents UTextarea autoresize
+           from measuring at 0px width during the width: 0 -> full glide transition. -->
       <div
         class="flex h-full min-h-0 flex-col"
-        :class="mode === 'docked' ? 'w-96 max-w-full shrink-0 xl:w-[27rem]' : 'w-full'"
+        :class="mode === 'docked' ? 'max-lg:w-full lg:w-96 shrink-0 xl:w-[27rem]' : 'w-full'"
       >
         <Transition
           name="sidechat-swap"

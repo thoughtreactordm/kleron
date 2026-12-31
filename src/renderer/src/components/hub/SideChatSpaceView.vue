@@ -112,31 +112,35 @@
       </div>
     </div>
 
-    <div class="flex shrink-0 items-end gap-1.5 border-t border-default px-3 py-2">
-      <UTextarea
+    <div class="shrink-0 border-t border-default px-3 py-2.5">
+      <UChatPrompt
         v-model="draft"
+        variant="subtle"
         :rows="1"
         :maxrows="4"
         autoresize
-        size="sm"
         :placeholder="`Message ${spaceName}…`"
         :aria-label="`Message ${spaceName}`"
-        class="min-w-0 flex-1"
         :disabled="sending"
+        class="w-full"
         data-sidechat-steer-input
-        @keydown.enter.exact.prevent="sendSteer"
-      />
-      <UButton
-        icon="i-tabler-arrow-up"
-        size="sm"
-        color="primary"
-        variant="soft"
-        aria-label="Send message"
-        :loading="sending"
-        :disabled="!draft.trim() || sending"
-        data-sidechat-steer-send
-        @click="sendSteer"
-      />
+        @submit="sendSteer"
+      >
+        <template #footer>
+          <UChatPromptSubmit
+            type="button"
+            color="primary"
+            variant="solid"
+            size="xs"
+            aria-label="Send message"
+            class="ms-auto"
+            :loading="sending"
+            :disabled="!draft.trim() || sending"
+            data-sidechat-steer-send
+            @click="sendSteer"
+          />
+        </template>
+      </UChatPrompt>
     </div>
   </div>
 </template>

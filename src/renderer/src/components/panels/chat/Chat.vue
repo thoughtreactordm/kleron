@@ -87,7 +87,7 @@
         <div class="relative w-full">
           <ContextCardStrip
             :conversation-id="effectiveConvId"
-            :hide-empty-hint="inline"
+            :hide-empty-hint="inline || popover"
             @action="onContextCardAction"
           />
           <ChatUsageHUD :conversation-id="effectiveConvId" />
@@ -313,8 +313,8 @@
           <UChatPrompt
             ref="promptRef"
             v-model="input"
-            :maxrows="COMPOSER_MAX_ROWS"
-            :rows="composerAutoresize ? 1 : COMPOSER_MAX_ROWS"
+            :maxrows="popover ? 5 : COMPOSER_MAX_ROWS"
+            :rows="composerAutoresize ? 1 : popover ? 5 : COMPOSER_MAX_ROWS"
             :autoresize="composerAutoresize"
             :placeholder="promptPlaceholder"
             aria-label="Message"
