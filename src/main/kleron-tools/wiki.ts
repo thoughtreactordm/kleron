@@ -1,6 +1,16 @@
 import { z } from 'zod'
 import { broadcast } from '../services/windowBroadcast'
-import { slog, textResult, errMessage, declined, gateOr, defineTool, wikiFor } from './core'
+import {
+  slog,
+  textResult,
+  errMessage,
+  declined,
+  gateOr,
+  defineTool,
+  wikiFor,
+  isHubVaultCtx
+} from './core'
+import { hubVaultService } from '../services/HubVaultService'
 import { gateWiki } from './gate'
 
 const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
@@ -8,9 +18,9 @@ const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
 export const wikiList = defineTool({
   name: 'kleron_wiki_list',
   description:
-    'List all wiki documents in the `.kleron/wiki/` vault. Returns an empty array when no vault exists yet.',
+    'List all wiki documents in the `.kleron/wiki/` vault (or the global Hub vault in Hub chats when `space` is omitted). Returns an empty array when no vault exists yet.',
   inputSchema: {},
-  hubScope: 'read',
+  hubScope: 'read-or-hub',
   gate: gateWiki,
   async handler(_args, ctx) {
     try {
@@ -25,11 +35,11 @@ export const wikiList = defineTool({
 export const wikiRead = defineTool({
   name: 'kleron_wiki_read',
   description:
-    'Read a single wiki document by its vault-relative name (without the `.md` extension). Returns null when not found.',
+    'Read a single wiki document by its vault-relative name (without the `.md` extension). In Hub chats, defaults to the global Hub vault when `space` is omitted. Returns null when not found.',
   inputSchema: {
     name: z.string().describe('Vault-relative document name, e.g. "architecture" or "notes/setup"')
   },
-  hubScope: 'read',
+  hubScope: 'read-or-hub',
   gate: gateWiki,
   async handler({ name }, ctx) {
     try {
@@ -44,11 +54,11 @@ export const wikiRead = defineTool({
 export const wikiSearch = defineTool({
   name: 'kleron_wiki_search',
   description:
-    'Search wiki documents and board cards by title and content. Returns scored results.',
+    'Search wiki documents and board cards by title and content. In Hub chats, defaults to the global Hub vault when `space` is omitted. Returns scored results.',
   inputSchema: {
     query: z.string().describe('Search query')
   },
-  hubScope: 'read',
+  hubScope: 'read-or-hub',
   gate: gateWiki,
   async handler({ query }, ctx) {
     try {
@@ -63,7 +73,7 @@ export const wikiSearch = defineTool({
 export const wikiCreate = defineTool({
   name: 'kleron_wiki_create',
   description:
-    'Create a new wiki document in the vault. The vault is created lazily on first write. Requires user approval.',
+    'Create a new wiki document in the vault (or the global Hub vault in Hub chats when `space` is omitted). The vault is created lazily on first write. Requires user approval.',
   inputSchema: {
     title: z.string().describe('Document title (required)'),
     name: z
@@ -72,7 +82,7 @@ export const wikiCreate = defineTool({
       .describe('Explicit vault-relative name/slug. Derived from title when omitted.'),
     body: z.string().optional().describe('Initial markdown body')
   },
-  hubScope: 'write',
+  hubScope: 'write-or-hub',
   gate: gateWiki,
   async handler({ title, name, body }, ctx) {
     const gate = await gateOr(
@@ -85,6 +95,7 @@ export const wikiCreate = defineTool({
     if (!gate.allowed) return declined('create the wiki doc', gate.message)
     try {
       const doc = await wikiFor(ctx).create({ title, name, body })
+      if (isHubVaultCtx(ctx)) hubVaultService.notifyChanged()
       return textResult(JSON.stringify(doc))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -96,13 +107,13 @@ export const wikiCreate = defineTool({
 export const wikiUpdate = defineTool({
   name: 'kleron_wiki_update',
   description:
-    'Update the title or body of an existing wiki document. The filename is immutable so wikilinks stay valid. Requires user approval.',
+    'Update the title or body of an existing wiki document (in the space vault, or the global Hub vault in Hub chats when `space` is omitted). The filename is immutable so wikilinks stay valid. Requires user approval.',
   inputSchema: {
     name: z.string().describe('Vault-relative document name (immutable identifier)'),
     title: z.string().optional().describe('New document title'),
     body: z.string().optional().describe('Replacement markdown body')
   },
-  hubScope: 'write',
+  hubScope: 'write-or-hub',
   gate: gateWiki,
   async handler({ name, title, body }, ctx) {
     const gate = await gateOr(
@@ -115,6 +126,7 @@ export const wikiUpdate = defineTool({
     if (!gate.allowed) return declined('update the wiki doc', gate.message)
     try {
       const doc = await wikiFor(ctx).update(name, { title, body })
+      if (isHubVaultCtx(ctx)) hubVaultService.notifyChanged()
       return textResult(JSON.stringify(doc))
     } catch (err) {
       // surfaced: becomes the tool's error result

@@ -21,6 +21,13 @@ import type {
 } from '../artifacts'
 import type { BlueprintDefinition, SaveSpaceAsBlueprintInput } from '../blueprints'
 import type {
+  HubSpaceSources,
+  HubVaultFileContent,
+  HubVaultFileEntry,
+  HubVaultSnapshot,
+  HubVaultSubdir
+} from '../hubVault'
+import type {
   ProjectCreateInput,
   ProjectCreateResult,
   ProjectOpenConfirmedPayload,
@@ -1213,6 +1220,27 @@ export interface IpcInvokeMap {
     patch: UpdateMilestoneInput
   ) => MissionMilestoneRecord | null
   'mission:settle': (input: MissionSettlementRequest) => MissionSettlementResult
+
+  'hubVault:snapshot': () => HubVaultSnapshot
+  'hubVault:readFile': (relPath: string) => HubVaultFileContent | null
+  'hubVault:writeFile': (relPath: string, content: string) => HubVaultFileEntry
+  'hubVault:importFiles': (sourcePaths?: string[]) => HubVaultFileEntry[]
+  'hubVault:deleteFile': (relPath: string) => boolean
+  'hubVault:readWiki': (name: string) => WikiDoc | null
+  'hubVault:createWiki': (input: WikiDocCreate) => WikiDoc
+  'hubVault:updateWiki': (name: string, patch: WikiDocUpdate) => WikiDoc
+  'hubVault:deleteWiki': (name: string) => boolean
+  'hubVault:readArtifact': (id: string, ref?: ArtifactVersionRef) => ArtifactVersionContent | null
+  'hubVault:artifactVersionPath': (id: string, ref?: ArtifactVersionRef) => string | null
+  'hubVault:deleteArtifact': (id: string) => boolean
+  'hubVault:openFolder': (subdir?: HubVaultSubdir) => void
+  'hubVault:openFile': (relPath: string) => void
+  'hubVault:listSpaceSources': (spacePath: string) => HubSpaceSources
+  'hubVault:spaceArtifactVersionPath': (
+    spacePath: string,
+    id: string,
+    ref?: ArtifactVersionRef
+  ) => string | null
 }
 
 export interface IpcSendMap {
@@ -1267,6 +1295,7 @@ export interface IpcEventMap {
   'hub:dispatch': (request: HubDispatchRequest) => void
   'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
   'mission:changed': () => void
+  'hubVault:changed': () => void
   'mission:event': (event: MissionChildEvent) => void
   'mission:auto-resume': (event: MissionAutoResumeEvent) => void
   'spaces:changed': () => void

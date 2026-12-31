@@ -1,3 +1,4 @@
+import * as path from 'node:path'
 import { broadcast } from '../services/windowBroadcast'
 import {
   captureArtifactScreenshot,
@@ -21,8 +22,10 @@ import {
   defineTool,
   artifactsFor,
   toolRoot,
-  boundRoot
+  boundRoot,
+  isHubVaultCtx
 } from './core'
+import { hubVaultService } from '../services/HubVaultService'
 import { getCurrentProjectPath } from '../services/projectState'
 import { gateArtifacts } from './gate'
 
@@ -32,6 +35,7 @@ export const createArtifact = defineTool({
   name: 'kleron_create_artifact',
   description: CREATE_ARTIFACT_DESCRIPTION,
   inputSchema: createArtifactShape,
+  hubScope: 'write-or-hub',
   gate: gateArtifacts,
   async handler({ id, type, title, path: sourcePath, network }, ctx) {
     const gate = await gateOr(
@@ -45,13 +49,23 @@ export const createArtifact = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('create the artifact', gate.message)
 
+    const hubVault = isHubVaultCtx(ctx)
+    // Hub vault's store root is ~/.kleron/hub/artifacts, not the agent's cwd;
+    // resolve relative paths against ctx.cwd so ArtifactStoreService finds them.
+    const resolvedSource =
+      hubVault && !path.isAbsolute(sourcePath) && ctx.cwd
+        ? path.resolve(ctx.cwd, sourcePath)
+        : sourcePath
+
     let result: ReturnType<ArtifactStoreService['ingest']>
     try {
-      result = artifactsFor(ctx).ingest({ id, type, title, path: sourcePath, network })
+      result = artifactsFor(ctx).ingest({ id, type, title, path: resolvedSource, network })
     } catch (err) {
       // surfaced: becomes the tool's error result
       return textResult(errMessage(err), true)
     }
+
+    if (hubVault) hubVaultService.notifyChanged()
 
     const openPayload = {
       id: result.id,
@@ -59,9 +73,9 @@ export const createArtifact = defineTool({
       title: result.meta.title,
       version: result.version
     }
-    // A bound session's artifact lives in a project the window may not have
-    // open, so only an unbound one routes the panel to it.
-    if (!boundRoot(ctx)) broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
+    // A bound session's or Hub chat's artifact shouldn't hijack a dockview panel in a Space behind the Hub.
+    const openRequested = !ctx.hub && !boundRoot(ctx)
+    if (openRequested) broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
     // Separate from the open broadcast: that one routes a panel, while this one lands a persisted
     // card in the chat the tool call came from, so the artifact stays reachable after a restart.
     ctx.emit({
@@ -86,7 +100,7 @@ export const createArtifact = defineTool({
         // new version was written — tell the model rather than implying a bump.
         changed: result.changed,
         channel: KLERON_OPEN_ARTIFACT_CHANNEL,
-        openRequested: !boundRoot(ctx)
+        openRequested
       })
     )
   }
@@ -101,13 +115,14 @@ export const screenshotArtifact = defineTool({
   name: 'kleron_screenshot_artifact',
   description: SCREENSHOT_ARTIFACT_DESCRIPTION,
   inputSchema: screenshotArtifactShape,
+  hubScope: 'read-or-hub',
   gate: gateArtifacts,
   async handler({ id, version }, ctx) {
     // The capture mounts through the window's artifact protocol, which serves
-    // the open project only.
-    if (toolRoot(ctx) !== getCurrentProjectPath()) {
+    // the open project and registered extra stores (including the Hub vault).
+    if (!isHubVaultCtx(ctx) && toolRoot(ctx) !== getCurrentProjectPath()) {
       return textResult(
-        'Artifact screenshots only work for the project open in the Kleron window.',
+        'Artifact screenshots only work for the project open in the Kleron window or the Hub vault.',
         true
       )
     }

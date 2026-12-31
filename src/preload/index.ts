@@ -8,6 +8,7 @@ import { chatApi } from './domains/chat'
 import { editorApi } from './domains/editor'
 import { fsApi } from './domains/fs'
 import { gitApi } from './domains/git'
+import { hubVaultApi } from './domains/hubVault'
 import { kanbanApi } from './domains/kanban'
 import { missionsApi } from './domains/missions'
 import { modelApi } from './domains/model'
@@ -62,6 +63,7 @@ const api = {
   ...wikiApi,
   ...chatApi,
   ...missionsApi,
+  ...hubVaultApi,
   ...agentsApi,
   ...squadApi,
   ...editorApi,
