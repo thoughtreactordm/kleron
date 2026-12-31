@@ -331,7 +331,12 @@ app.whenReady().then(() => {
   registerArtifactHandlers(() => getMainWindow())
   registerExtraArtifactStoresProvider('hub-vault', () => [hubVaultService.artifacts])
   allowAppRoot(hubVaultService.rootDir)
-  registerArtifactProtocolHandler()
+  registerArtifactProtocolHandler(undefined, undefined, {
+    getHtmlCspAllowlist: () => {
+      const configured = settingsService.get('artifacts.networkAllowlist')
+      return Array.isArray(configured) ? (configured as string[]) : []
+    }
+  })
   registerWorkstreamHandlers()
   registerTrackerHandlers()
 

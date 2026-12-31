@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { decideRequest, normalizeAllowlist, normalizeAllowlistEntry } from './artifactNetworkPolicy'
+import {
+  buildArtifactCsp,
+  decideRequest,
+  normalizeAllowlist,
+  normalizeAllowlistEntry
+} from './artifactNetworkPolicy'
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../../../shared/artifacts'
 
 const ALLOW = DEFAULT_ARTIFACT_NETWORK_ALLOWLIST
@@ -86,5 +91,139 @@ describe('decideRequest', () => {
 
   it('denies everything when the allowlist is emptied', () => {
     expect(decideRequest('https://unpkg.com/react.js', []).allow).toBe(false)
+  })
+})
+
+function parseCsp(header: string): Map<string, string[]> {
+  const map = new Map<string, string[]>()
+  for (const part of header.split(';')) {
+    const tokens = part.trim().split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) continue
+    map.set(tokens[0], tokens.slice(1))
+  }
+  return map
+}
+
+describe('buildArtifactCsp', () => {
+  it('builds a deny-by-default policy for the default allowlist with inline, data/blob, and CDN hosts', () => {
+    const csp = buildArtifactCsp(ALLOW)
+    const directives = parseCsp(csp)
+
+    expect(directives.get('default-src')).toEqual(["'none'"])
+    expect(directives.get('frame-src')).toEqual(["'none'"])
+    expect(directives.get('object-src')).toEqual(["'none'"])
+    expect(directives.get('base-uri')).toEqual(["'none'"])
+    expect(directives.get('form-action')).toEqual(["'none'"])
+    expect(directives.get('worker-src')).toEqual(['blob:'])
+
+    for (const key of ['script-src', 'style-src'] as const) {
+      const tokens = directives.get(key) ?? []
+      expect(tokens).toContain("'unsafe-inline'")
+      expect(tokens).toContain('data:')
+      expect(tokens).toContain('blob:')
+    }
+
+    for (const key of ['img-src', 'font-src', 'media-src', 'connect-src'] as const) {
+      const tokens = directives.get(key) ?? []
+      expect(tokens).not.toContain("'unsafe-inline'")
+      expect(tokens).toContain('data:')
+      expect(tokens).toContain('blob:')
+    }
+
+    for (const host of ALLOW) {
+      for (const key of [
+        'script-src',
+        'style-src',
+        'img-src',
+        'font-src',
+        'media-src',
+        'connect-src'
+      ] as const) {
+        const tokens = directives.get(key) ?? []
+        expect(tokens).toContain(`https://${host}:*`)
+        expect(tokens).toContain(`http://${host}:*`)
+        expect(tokens).toContain(`https://*.${host}:*`)
+        expect(tokens).toContain(`http://*.${host}:*`)
+      }
+    }
+  })
+
+  it('normalizes and dedupes an edited allowlist', () => {
+    const csp = buildArtifactCsp([
+      'https://CDN.Example.com:8443/pkg',
+      '*.cdn.example.com',
+      'assets.acme.org/'
+    ])
+    const scriptTokens = parseCsp(csp).get('script-src') ?? []
+
+    expect(scriptTokens).toContain('https://cdn.example.com:*')
+    expect(scriptTokens).toContain('http://cdn.example.com:*')
+    expect(scriptTokens).toContain('https://*.cdn.example.com:*')
+    expect(scriptTokens).toContain('https://assets.acme.org:*')
+    expect(scriptTokens.filter((t) => t === 'https://cdn.example.com:*')).toHaveLength(1)
+    expect(csp).not.toContain('unpkg.com')
+  })
+
+  it('emits no remote hosts when the allowlist is empty while keeping inline, data and blob', () => {
+    const csp = buildArtifactCsp([])
+    const directives = parseCsp(csp)
+
+    expect(csp).not.toContain('http://')
+    expect(csp).not.toContain('https://')
+    expect(directives.get('default-src')).toEqual(["'none'"])
+    expect(directives.get('script-src')).toEqual(["'unsafe-inline'", 'data:', 'blob:'])
+    expect(directives.get('style-src')).toEqual(["'unsafe-inline'", 'data:', 'blob:'])
+    expect(directives.get('img-src')).toEqual(['data:', 'blob:'])
+    expect(directives.get('font-src')).toEqual(['data:', 'blob:'])
+    expect(directives.get('media-src')).toEqual(['data:', 'blob:'])
+    expect(directives.get('connect-src')).toEqual(['data:', 'blob:'])
+    expect(directives.get('frame-src')).toEqual(["'none'"])
+    expect(directives.get('form-action')).toEqual(["'none'"])
+  })
+
+  it('never emits loopback entries in any form', () => {
+    const csp = buildArtifactCsp([
+      'localhost',
+      'LOCALHOST:5173',
+      'http://localhost:8080/api',
+      'dev.localhost',
+      '*.localhost',
+      '127.0.0.1',
+      '127.1.2.3',
+      '0.0.0.0',
+      '::1',
+      '[::1]',
+      'http://[::1]:3000',
+      '::',
+      'unpkg.com'
+    ])
+
+    expect(csp).not.toMatch(/localhost|127\.|0\.0\.0\.0|::/)
+    expect(csp).toContain('https://unpkg.com:*')
+  })
+
+  it('omits invalid wildcard subdomains for non-loopback IPv4 literals', () => {
+    const scriptTokens = parseCsp(buildArtifactCsp(['192.0.2.10'])).get('script-src') ?? []
+    expect(scriptTokens).toContain('https://192.0.2.10:*')
+    expect(scriptTokens).toContain('http://192.0.2.10:*')
+    expect(scriptTokens).not.toContain('https://*.192.0.2.10:*')
+  })
+
+  it('drops malformed entries that could inject CSP directives', () => {
+    const csp = buildArtifactCsp([
+      'unpkg.com; default-src *',
+      'evil.com bar.com',
+      "'unsafe-eval'",
+      '*',
+      'foo..bar.com',
+      'cdn.jsdelivr.net'
+    ])
+    const directives = parseCsp(csp)
+
+    expect(directives.get('default-src')).toEqual(["'none'"])
+    expect(csp).not.toContain('unsafe-eval')
+    expect(csp).not.toContain('evil.com')
+    expect(csp).not.toContain('foo..bar.com')
+    expect(csp).toContain('https://cdn.jsdelivr.net:*')
   })
 })

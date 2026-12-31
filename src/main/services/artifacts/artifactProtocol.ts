@@ -9,6 +9,17 @@ import {
 } from './ArtifactStoreService'
 import { createRepeatCollapser, serializeError } from '../../../shared/diagnostics'
 import { recordDiagnostic } from '../../diagnostics/record'
+import { buildArtifactCsp } from './artifactNetworkPolicy'
+
+export interface ArtifactProtocolOptions {
+  /**
+   * When set, HTML artifact responses carry a `Content-Security-Policy` built from this allowlist
+   * on every request. Used on the default session (which cannot attach a second `webRequest`
+   * listener alongside `widgetProtocol`); partitioned `artifact:<id>` sessions omit this so
+   * `applyArtifactNetworkPolicy` remains the sole enforcer and keeps reporting `onBlocked`.
+   */
+  getHtmlCspAllowlist?: () => readonly string[]
+}
 
 const artifactReadFold = createRepeatCollapser(60_000)
 
@@ -85,16 +96,18 @@ export function registerArtifactScheme(): void {
  */
 export function registerArtifactProtocolHandler(
   session?: Session,
-  store: ArtifactStoreService = artifactStoreService
+  store: ArtifactStoreService = artifactStoreService,
+  options?: ArtifactProtocolOptions
 ): void {
   const target = session ? session.protocol : protocol
   if (target.isProtocolHandled(ARTIFACT_SCHEME)) return
-  target.handle(ARTIFACT_SCHEME, (request) => serveArtifactRequest(request.url, store))
+  target.handle(ARTIFACT_SCHEME, (request) => serveArtifactRequest(request.url, store, options))
 }
 
 export function serveArtifactRequest(
   url: string,
-  store: ArtifactStoreService = artifactStoreService
+  store: ArtifactStoreService = artifactStoreService,
+  options?: ArtifactProtocolOptions
 ): Response {
   let parsed: URL
   try {
@@ -130,22 +143,32 @@ export function serveArtifactRequest(
   }
   if (!found) return text(404, 'Not found')
 
+  const headers: Record<string, string> = {
+    'content-type': found.mime,
+    'x-content-type-options': 'nosniff',
+
+    // `latest` is mutable and versions are re-ingestable during authoring — never let a sandboxed
+    // view hold a stale copy.
+    'cache-control': 'no-store',
+    'x-artifact-version': String(found.version.version)
+  }
+
+  if (found.meta.type === 'html' && options?.getHtmlCspAllowlist) {
+    headers['content-security-policy'] = buildArtifactCsp(options.getHtmlCspAllowlist())
+  }
+
   return new Response(new Uint8Array(found.bytes), {
     status: 200,
-    headers: {
-      'content-type': found.mime,
-
-      // `latest` is mutable and versions are re-ingestable during authoring — never let a sandboxed
-      // view hold a stale copy.
-      'cache-control': 'no-store',
-      'x-artifact-version': String(found.version.version)
-    }
+    headers
   })
 }
 
 function text(status: number, message: string): Response {
   return new Response(message, {
     status,
-    headers: { 'content-type': 'text/plain; charset=utf-8' }
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'x-content-type-options': 'nosniff'
+    }
   })
 }

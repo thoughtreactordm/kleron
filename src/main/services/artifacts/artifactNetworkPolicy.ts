@@ -12,6 +12,14 @@ const INERT_SCHEMES = new Set([`${ARTIFACT_SCHEME}:`, 'data:', 'blob:', 'about:'
 /** Hosts that resolve back to the user's own machine. Never allowlistable. */
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]', '::', '[::]'])
 
+/**
+ * Valid hostname or IPv4 literal for a CSP host-source expression. Rejects whitespace,
+ * semicolons, quotes, wildcards and IPv6 syntax so a malformed setting entry cannot inject
+ * directives into the Content-Security-Policy header.
+ */
+const CSP_SAFE_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/
+const IPV4_HOST = /^\d{1,3}(?:\.\d{1,3}){3}$/
+
 export type ArtifactRequestDecision = { allow: true } | { allow: false; reason: string }
 
 export { normalizeAllowlist, normalizeAllowlistEntry }
@@ -25,6 +33,48 @@ function isLoopback(host: string): boolean {
   if (host.endsWith('.localhost')) return true
   // The whole 127.0.0.0/8 block, not just 127.0.0.1.
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+}
+
+function cspHostSources(allowlist: readonly string[]): string[] {
+  const sources: string[] = []
+  for (const host of normalizeAllowlist(allowlist)) {
+    if (isLoopback(host)) continue
+    if (!CSP_SAFE_HOST.test(host)) continue
+    // `:*` matches both default and non-default ports, matching decideRequest's port-agnostic check.
+    sources.push(`https://${host}:*`, `http://${host}:*`)
+    if (!IPV4_HOST.test(host)) {
+      sources.push(`https://*.${host}:*`, `http://*.${host}:*`)
+    }
+  }
+  return sources
+}
+
+function cspDirective(name: string, sources: readonly string[]): string {
+  return `${name} ${sources.join(' ')}`
+}
+
+/**
+ * Content-Security-Policy for HTML artifacts served on the default session (e.g. Hub Vault
+ * iframes), where no per-partition `webRequest` egress listener is attached. Mirrors
+ * `decideRequest`: deny by default, inline script/style + `data:`/`blob:` permitted, allowlisted
+ * http(s) hosts and their subdomains permitted, loopback hosts never emitted.
+ */
+export function buildArtifactCsp(allowlist: readonly string[]): string {
+  const remote = cspHostSources(allowlist)
+  return [
+    "default-src 'none'",
+    cspDirective('script-src', ["'unsafe-inline'", 'data:', 'blob:', ...remote]),
+    cspDirective('style-src', ["'unsafe-inline'", 'data:', 'blob:', ...remote]),
+    cspDirective('img-src', ['data:', 'blob:', ...remote]),
+    cspDirective('font-src', ['data:', 'blob:', ...remote]),
+    cspDirective('media-src', ['data:', 'blob:', ...remote]),
+    cspDirective('connect-src', ['data:', 'blob:', ...remote]),
+    'worker-src blob:',
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'"
+  ].join('; ')
 }
 
 /**
