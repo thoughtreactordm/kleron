@@ -65,7 +65,9 @@ export function malformedToolCallError(err: unknown): string | undefined {
   const known =
     err instanceof ProviderStreamError || (err instanceof ProviderHttpError && err.status === 500)
   if (!known || !MALFORMED_TOOL_CALL.test(err.detail)) return undefined
-  return errorText(err.detail).slice(0, MAX_QUOTED_ERROR_CHARS)
+  // Ollama can echo the whole call ahead of the reason; only the reason helps.
+  const reason = errorText(err.detail).replace(/raw='[\s\S]*', err=/, '')
+  return reason.slice(0, MAX_QUOTED_ERROR_CHARS)
 }
 
 /** The message inside a `{"error":"..."}` body, or the text itself. */

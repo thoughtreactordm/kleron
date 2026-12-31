@@ -296,16 +296,53 @@ const malformedCorrection = (error: string): string =>
   `Your last tool call was not run because it could not be parsed: ${error}\n` +
   'Send the same tool call again, complete and correctly formed.'
 
+const CUT_OFF_CORRECTION =
+  'Your last tool call was cut off before it was complete, so it was not run. ' +
+  'Send a smaller one: change fewer lines at a time, and split the work into several calls.'
+
+/**
+ * True when the reply ran into its length limit inside a tool call. Ollama's Qwen parser then
+ * hands the unfinished call back as plain text, which would pass for the final answer.
+ */
+function endsInsideToolCall({ text, toolCalls, usage }: OnceResult): boolean {
+  const opened = text.lastIndexOf('<tool_call>')
+  return (
+    usage?.doneReason === 'length' &&
+    toolCalls.length === 0 &&
+    opened !== -1 &&
+    !text.includes('</tool_call>', opened)
+  )
+}
+
 /**
  * Safe to re-issue after a `tools[]` rejection: a 4xx arrives before any text streams. If the
  * provider can't steer around it, the rejection propagates and the session drops to the marker
- * grammar. A tool call the server could not read is sent again once, taking back what streamed.
+ * grammar. A tool call that arrived unreadable or cut off is asked for again once, taking back
+ * what streamed.
  */
 async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
   const { provider, model, tools, temperature, numCtx, signal, emit } = args
-  // Set once the server has refused a tool call it could not parse: the retry carries a
-  // correction, which is never written into the session history.
+  // Set once a tool call has arrived unreadable or cut off: the retry carries a correction, which
+  // is never written into the session history.
   let correction: string | undefined
+  const askAgain = (next: string, midReply: boolean): void => {
+    const cutOff = next === CUT_OFF_CORRECTION
+    if (correction) {
+      throw new Error(
+        cutOff
+          ? `${model} reached its output cap or context limit in the middle of a tool call twice in a row, so the turn was stopped. Ask for a smaller change, or raise its output cap in the model's runtime profile.`
+          : `${model} produced a malformed tool call twice in a row, so the turn was stopped. Send the message again to retry.`
+      )
+    }
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'http-agentic:tool-call-parse',
+      msg: 'could not read a tool call; retrying once with a correction',
+      data: { provider: provider.id, model, midReply, cutOff }
+    })
+    emit.discardRequest?.()
+    correction = next
+  }
   for (let attempt = 0; ; attempt++) {
     const messages = requestMessages(args)
     const body = provider.buildBody({
@@ -319,24 +356,18 @@ async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
       reasoningEffort: args.reasoningEffort,
       ollamaRuntime: args.ollamaRuntime
     })
+    let once: OnceResult
     try {
-      return await streamOnce(provider, body, signal, emit)
+      once = await streamOnce(provider, body, signal, emit)
     } catch (err) {
       const malformed = malformedToolCallError(err)
       if (malformed !== undefined) {
-        if (correction) {
-          throw new Error(
-            `${model} produced a malformed tool call twice in a row, so the turn was stopped. Send the message again to retry.`
-          )
-        }
-        recordDiagnostic({
-          level: 'warn',
-          tag: 'http-agentic:tool-call-parse',
-          msg: 'could not parse a tool call; retrying once with a correction',
-          data: { provider: provider.id, model, midReply: err instanceof ProviderStreamError }
-        })
-        emit.discardRequest?.()
-        correction = malformedCorrection(malformed)
+        // JSON that stops short was cut off; an XML error says nothing about length.
+        const cutOff = malformed.includes('unexpected end of JSON input')
+        askAgain(
+          cutOff ? CUT_OFF_CORRECTION : malformedCorrection(malformed),
+          err instanceof ProviderStreamError
+        )
         continue
       }
       const reroute =
@@ -346,7 +377,12 @@ async function streamWithReroute(args: RunLoopArgs): Promise<OnceResult> {
         provider.recoverToolRejection !== undefined &&
         (await provider.recoverToolRejection(model, err))
       if (!reroute) throw err
+      continue
     }
+    if (tools.length === 0 || !endsInsideToolCall(once)) return once
+    // The failed attempt's tokens were still spent.
+    if (once.usage) emit.usage(once.usage)
+    askAgain(CUT_OFF_CORRECTION, true)
   }
 }
 
