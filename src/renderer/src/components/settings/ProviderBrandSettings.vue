@@ -276,6 +276,13 @@
       >
         <SettingControl setting-key="muse.idleTimeoutMinutes" />
       </UFormField>
+      <UFormField
+        :id="settingRowId('muse.trustedFolders')"
+        :label="label('muse.trustedFolders')"
+        :description="desc('muse.trustedFolders')"
+      >
+        <MuseTrustedFolders />
+      </UFormField>
     </template>
 
     <template v-else-if="brand === 'openrouter'">
@@ -398,6 +405,7 @@ import { openExternal } from '@renderer/utils/openExternal'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { isWindows } from '@shared/platform'
 import SecretInput from './SecretInput.vue'
+import MuseTrustedFolders from './MuseTrustedFolders.vue'
 import SettingControl from './SettingControl.vue'
 import StatusDot from './StatusDot.vue'
 

@@ -217,6 +217,9 @@ export function createMuseHarness(
   entries: FixtureEntry[],
   opts?: {
     attachMcp?: MuseSessionDeps['attachMcp']
+    mcpContacted?: MuseSessionDeps['mcpContacted']
+    mcpNoticeText?: MuseSessionDeps['mcpNoticeText']
+    modeSteer?: MuseSessionDeps['modeSteer']
     turnTimeoutMs?: () => number
     idleTimeoutMs?: () => number
     suspendTimeoutDuringTools?: () => boolean
@@ -246,7 +249,10 @@ export function createMuseHarness(
     clientVersion: () => '0.0.0-test',
     spawnEnv: () => ({ PATH: process.env.PATH ?? '' }),
     log: (event, _id, meta) => void logs.push({ event, meta }),
-    ...(opts?.attachMcp ? { attachMcp: opts.attachMcp } : {})
+    ...(opts?.attachMcp ? { attachMcp: opts.attachMcp } : {}),
+    ...(opts?.mcpContacted ? { mcpContacted: opts.mcpContacted } : {}),
+    ...(opts?.mcpNoticeText ? { mcpNoticeText: opts.mcpNoticeText } : {}),
+    ...(opts?.modeSteer ? { modeSteer: opts.modeSteer } : {})
   } as MuseSessionDeps)
   return {
     session,

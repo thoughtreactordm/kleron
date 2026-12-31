@@ -170,6 +170,7 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `theme.colorSource` | ungated, every mode | Optional Linux appearance preference, off by default; desktop palette sync does not add workflow complexity. |
 | `agents.mcp.enabled` | min lite | MCP carries the kanban, wiki and `ask_user` tools, and it is how the WS24-4 gate reaches agents at all. Lite needs it. |
 | `agents.planFlow.enabled` | min lite | Lite keeps Plan permission (D9), and plan cards are how a plan reaches the user. |
+| `muse.trustedFolders` | ungated | Folders the user trusted for Muse by hand from the chat, empty by default. A chat in a worktree trusts its project's main folder, which covers every worktree. Agents can read but not change it, because it lets a folder's own MCP servers run. |
 | `agents.delegator.enabled` | min advanced | Off by default, so no mode changes it. The tier marks it as an orchestration extra. |
 | `workstreams.enabled`, `wellbeing.enabled`, `chat.speech.enabled` | min lite | Off by default everywhere (§ 3 principle 2). The tier only records that Lite may turn them on. |
 | `history` panel | nimble via `panels.enabled.git` | Commit history is part of the Git surface, so it shares Git's flag. |

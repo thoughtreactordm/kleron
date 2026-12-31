@@ -1,6 +1,6 @@
-// One live interaction per conversation: wait() refuses a second one, and must run before the card
-// is emitted. With `ackSeconds`, the tool call is released before its client gives up, but the
-// interaction stays pending and resolve() reports `detached`.
+// One live interaction per conversation: wait() refuses a second one and must run before the card
+// emits; callers that queue await whenFree() first. With `ackSeconds`, the tool call detaches
+// before client timeout while the card stays pending and resolve() reports `detached`.
 
 import type { PermissionDecision } from './ClaudeStreamSession'
 import { KLERON_MCP_REQUEST_PREFIX } from '../../shared/permissions'
@@ -57,8 +57,15 @@ interface PendingInteraction {
   detached: boolean
 }
 
+interface SlotWaiter {
+  conversationId: string
+  wake(): void
+  reject(err: Error): void
+}
+
 export class KleronMcpInteractionBroker {
   private pending = new Map<string, PendingInteraction>()
+  private slotWaiters = new Set<SlotWaiter>()
   private seq = 0
 
   /** Native approvals expire with their turn and must never resume as user text. */
@@ -77,7 +84,7 @@ export class KleronMcpInteractionBroker {
 
   /**
    * Must be called before emitting the permission card. Throws InteractionBusyError synchronously
-   * if the conversation already has one pending (no queueing). Rejects with
+   * if the conversation already has one pending; see whenFree() to queue. Rejects with
    * InteractionDetachedError when ackSeconds elapses; pass ackSeconds only over MCP HTTP.
    */
   wait(opts: {
@@ -128,6 +135,7 @@ export class KleronMcpInteractionBroker {
         const wasDetached = this.pending.get(opts.requestId)?.detached ?? false
         this.pending.delete(opts.requestId)
         reject(new Error(`No user response within ${timeoutMs / 60_000} minutes`))
+        this.wakeSlotWaiters(opts.conversationId)
         if (wasDetached) opts.onDetachedExpiry?.()
       }, timeoutMs)
       // Don't let a pending question keep the app process alive on quit.
@@ -191,6 +199,7 @@ export class KleronMcpInteractionBroker {
     // A detached entry's promise already rejected; resolving it is a no-op, so
     // the delivery verdict is the only channel back to the renderer.
     entry.resolve(decision)
+    this.wakeSlotWaiters(entry.conversationId)
     return entry.detached ? 'detached' : 'delivered'
   }
 
@@ -207,6 +216,43 @@ export class KleronMcpInteractionBroker {
     return false
   }
 
+  /**
+   * Resolves when the conversation's live interaction ends. Every waiter wakes, in arrival order,
+   * so re-check hasPendingFor() and claim the slot with no await in between. Rejects when `signal`
+   * aborts or the conversation's interactions are cancelled.
+   */
+  whenFree(conversationId: string, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.reject(new Error('Cancelled'))
+    if (!this.hasPendingFor(conversationId)) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      const done = (): void => {
+        this.slotWaiters.delete(waiter)
+        signal?.removeEventListener('abort', onAbort)
+      }
+      const waiter: SlotWaiter = {
+        conversationId,
+        wake: () => {
+          done()
+          resolve()
+        },
+        reject: (err) => {
+          done()
+          reject(err)
+        }
+      }
+      const onAbort = (): void => waiter.reject(new Error('Cancelled'))
+      this.slotWaiters.add(waiter)
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+
+  /** Call after settling the interaction, so its card is dropped before the next one is raised. */
+  private wakeSlotWaiters(conversationId: string): void {
+    for (const waiter of [...this.slotWaiters]) {
+      if (waiter.conversationId === conversationId) waiter.wake()
+    }
+  }
+
   /** Cancel one pending interaction (its owner gave up on it). False when it wasn't pending. */
   cancel(requestId: string, reason = 'Cancelled'): boolean {
     return this.cancelWhere((e) => e.requestId === requestId, reason).length > 0
@@ -214,6 +260,7 @@ export class KleronMcpInteractionBroker {
 
   /** Cancel all pending interactions for a conversation (process exit, interrupt, chat end). */
   cancelByConversation(conversationId: string, reason = 'Cancelled by user'): string[] {
+    this.rejectSlotWaiters((w) => w.conversationId === conversationId, reason)
     return this.cancelWhere((e) => e.conversationId === conversationId, reason)
   }
 
@@ -223,7 +270,15 @@ export class KleronMcpInteractionBroker {
   }
 
   cancelAll(reason = 'Shutting down'): string[] {
+    this.rejectSlotWaiters(() => true, reason)
     return this.cancelWhere(() => true, reason)
+  }
+
+  /** Must run before the slot is freed, or a queued caller would raise its card after the cancel. */
+  private rejectSlotWaiters(predicate: (waiter: SlotWaiter) => boolean, reason: string): void {
+    for (const waiter of [...this.slotWaiters]) {
+      if (predicate(waiter)) waiter.reject(new Error(reason))
+    }
   }
 
   private pendingIdsFor(conversationId: string): string[] {
@@ -234,10 +289,7 @@ export class KleronMcpInteractionBroker {
     return ids
   }
 
-  /**
-   * Only the active interaction lives in `pending`. If a queue is added, queued entries must also
-   * live here, or interrupt and revoke could strand a held-open MCP response.
-   */
+  /** Ends live interactions only; queued callers are in `slotWaiters`. */
   private cancelWhere(predicate: (entry: PendingInteraction) => boolean, reason: string): string[] {
     const cancelled: string[] = []
     for (const [id, entry] of this.pending) {
@@ -248,6 +300,7 @@ export class KleronMcpInteractionBroker {
       // No-op for a detached entry (already rejected) — the caller still gets
       // the id back so the card is dropped either way.
       entry.reject(new Error(reason))
+      this.wakeSlotWaiters(entry.conversationId)
       cancelled.push(id)
     }
     return cancelled

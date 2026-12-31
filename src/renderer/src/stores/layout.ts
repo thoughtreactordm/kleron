@@ -11,6 +11,7 @@ import type {
   Direction,
   EdgeGroupPosition
 } from 'dockview-core'
+import { useCapabilitiesStore } from './capabilities'
 import { useSettingsStore } from './settings'
 import { dockviewApi } from './dockviewApi'
 import { onAppEvent } from '@renderer/utils/appEvents'
@@ -1039,6 +1040,7 @@ export const useLayoutStore = defineStore('layout', () => {
   function isCommandOffered(commandId: string): boolean {
     if (commandId === 'settings:open-noctalia') return isLinux()
     if (commandId === 'layout:toggle-mode') return editorModeAllowed.value
+    if (commandId.startsWith('muse:')) return useCapabilitiesStore().isAvailable('cli.muse')
     const gate = COMMAND_SETTING_GATES[commandId]
     if (gate) return useSettingsStore().get(gate) !== false
     const panelId = commandPanelId(commandId)

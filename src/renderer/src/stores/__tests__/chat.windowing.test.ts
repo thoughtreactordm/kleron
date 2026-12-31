@@ -33,7 +33,12 @@ function persistedMsg(
 
 function mockPage(
   h: ApiMock,
-  page: { messages: unknown[]; hasMore: boolean; nextBeforeSortOrder: number | null }
+  page: {
+    messages: unknown[]
+    hasMore: boolean
+    nextBeforeSortOrder: number | null
+    nextBeforeRowId?: number | null
+  }
 ): void {
   ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce(page)
 }
@@ -113,6 +118,30 @@ describe('chat store — windowed rendering (WS20-9)', () => {
     expect(chat.hasMoreOlderFor('conv-big')).toBe(false)
     const olderCall = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls[1]
     expect(olderCall[1]).toMatchObject({ beforeSortOrder: 50 })
+  })
+
+  it('asks for each older page by the row id of the oldest loaded message too', async () => {
+    mockPage(h, {
+      messages: [persistedMsg('m50', 50)],
+      hasMore: true,
+      nextBeforeSortOrder: 50,
+      nextBeforeRowId: 7
+    })
+    await chat.hydrateConversation('conv-tied')
+    mockPage(h, {
+      messages: [persistedMsg('tied', 50)],
+      hasMore: true,
+      nextBeforeSortOrder: 50,
+      nextBeforeRowId: 6
+    })
+    await chat.loadOlderMessages('conv-tied')
+    mockPage(h, { messages: [], hasMore: false, nextBeforeSortOrder: null, nextBeforeRowId: null })
+    await chat.loadOlderMessages('conv-tied')
+
+    expect(chat.getMessagesFor('conv-tied').map((m) => m.id)).toEqual(['tied', 'm50'])
+    const calls = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls
+    expect(calls[1][1]).toMatchObject({ beforeSortOrder: 50, beforeRowId: 7 })
+    expect(calls[2][1]).toMatchObject({ beforeSortOrder: 50, beforeRowId: 6 })
   })
 
   it('is a no-op when there are no older messages', async () => {

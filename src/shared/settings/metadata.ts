@@ -3199,6 +3199,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'muse'
   },
   {
+    key: 'muse.trustedFolders',
+    label: 'Folders Trusted for Muse',
+    valueType: 'string[]',
+    default: [],
+    description:
+      "Muse chats here and in their worktrees get Kleron's tools, and load the folder's own skills, rules and MCP servers.",
+    group: 'providers',
+    agentAccess: 'read', // it lets a folder's own servers run, so only the user adds one
+    item: 'muse'
+  },
+  {
     key: 'secrets.allowPlaintextFallback',
     label: 'Allow Plaintext Fallback',
     valueType: 'boolean',

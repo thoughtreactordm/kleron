@@ -30,8 +30,13 @@ const UNPRICED_SOURCES: ReadonlySet<UsageSource> = new Set(['ollama', 'kiro'])
 /** Sources whose run model ids already are catalog ids. */
 export const CATALOG_SOURCES = ['openrouter', 'vercel-gateway'] as const satisfies UsageSource[]
 
-/** Codex's input tokens already include its cached reads; everyone else's exclude them. */
-const INPUT_INCLUDES_CACHE_READ: ReadonlySet<UsageSource> = new Set(['codex'])
+/** Codex and Ollama report total prompt tokens including cached reads; others exclude them. */
+const INPUT_INCLUDES_CACHE_READ: ReadonlySet<UsageSource> = new Set(['codex', 'ollama'])
+
+/** Whether a source's reported `inputTokens` already includes `cacheReadTokens`. */
+export function inputIncludesCacheRead(source: UsageSource | undefined): boolean {
+  return source !== undefined && INPUT_INCLUDES_CACHE_READ.has(source)
+}
 
 export function isPricedSource(source: UsageSource | undefined): source is UsageSource {
   return source !== undefined && !UNPRICED_SOURCES.has(source)
