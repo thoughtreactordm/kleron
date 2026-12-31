@@ -48,7 +48,9 @@
   --fx-glass-surface: color-mix(in oklab, var(--ui-bg) 45%, var(--ui-bg-elevated));
   --fx-glass-bg: 80%; /* keeps muted/dimmed text at WCAG AA over bright areas */
   --fx-glass-filter: blur(14px) saturate(1.5);
-  --fx-scrim-bg: 56%;
+  /* Dark scrim dims the window instead of inheriting lighter --ui-bg-elevated and washing sheets out. */
+  --fx-scrim-surface: oklch(from var(--ui-bg) calc(l * 0.35) calc(c * 0.7) h);
+  --fx-scrim-bg: 64%;
   --fx-groove-dark: color-mix(
     in oklab,
     var(--ui-border) 46%,
@@ -1321,8 +1323,8 @@ html[data-fx-glass='on'][data-fx-glass-window='on']
   background: linear-gradient(
     to right,
     transparent,
-    color-mix(in oklab, var(--ui-bg) 68%, transparent) 10%,
-    color-mix(in oklab, var(--ui-bg) 68%, transparent) 90%,
+    color-mix(in oklab, var(--ui-bg) 68%, transparent) 28px,
+    color-mix(in oklab, var(--ui-bg) 68%, transparent) calc(100% - 28px),
     transparent
   );
   -webkit-mask-image: linear-gradient(
@@ -1344,8 +1346,8 @@ html[data-fx-glass='on'] .hub-reading-scrim {
   background: linear-gradient(
     to right,
     transparent,
-    color-mix(in oklab, var(--ui-bg) 74%, transparent) 10%,
-    color-mix(in oklab, var(--ui-bg) 74%, transparent) 90%,
+    color-mix(in oklab, var(--ui-bg) 74%, transparent) 28px,
+    color-mix(in oklab, var(--ui-bg) 74%, transparent) calc(100% - 28px),
     transparent
   );
 }
@@ -1353,8 +1355,8 @@ html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
   background: linear-gradient(
     to right,
     transparent,
-    color-mix(in oklab, var(--ui-bg) 82%, transparent) 10%,
-    color-mix(in oklab, var(--ui-bg) 82%, transparent) 90%,
+    color-mix(in oklab, var(--ui-bg) 82%, transparent) 28px,
+    color-mix(in oklab, var(--ui-bg) 82%, transparent) calc(100% - 28px),
     transparent
   );
 }

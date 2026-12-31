@@ -301,7 +301,7 @@
       v-show="anyVis('chat.rolodex.enabled', ...ROLODEX_MARK_KEYS)"
       class="mt-8"
     >
-      <p class="type-section-label text-muted mb-4">Rolodex</p>
+      <p class="type-section-label text-muted mb-4">Chat Radar</p>
       <div class="space-y-6">
         <UFormField
           v-show="vis('chat.rolodex.enabled')"

@@ -324,7 +324,10 @@ describe('polish.css invariants', () => {
   it('blurs modal, slideover, and drawer scrims under Glass with reduced-transparency and forced-colors guards', () => {
     expect(POLISH_CSS).toContain('--fx-scrim-surface: var(--ui-bg-elevated);')
     expect(POLISH_CSS).toContain('--fx-scrim-bg: 52%;')
-    expect(POLISH_CSS).toContain('--fx-scrim-bg: 56%;')
+    expect(POLISH_CSS).toContain(
+      '--fx-scrim-surface: oklch(from var(--ui-bg) calc(l * 0.35) calc(c * 0.7) h);'
+    )
+    expect(POLISH_CSS).toContain('--fx-scrim-bg: 64%;')
     expect(POLISH_CSS).toContain('--fx-scrim-filter: blur(8px);')
     expect(POLISH_CSS).toMatch(
       /html\[data-fx-glass='on'\]\s*\.fx-scrim\s*\{\s*backdrop-filter:\s*var\(--fx-scrim-filter\);\s*\}/

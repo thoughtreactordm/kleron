@@ -41,7 +41,7 @@ function rolodexMark(
 ): SettingMetadata {
   return {
     key: `chat.rolodex.marks.${kind}` as SettingMetadata['key'],
-    label: `Rolodex: ${label}`,
+    label: `Chat Radar: ${label}`,
     valueType: 'string',
     default: def,
     description,
@@ -1669,11 +1669,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.rolodex.enabled',
-    label: 'Chat Rolodex',
+    label: 'Chat Radar',
     valueType: 'boolean',
     default: true,
     description:
-      'Show a strip of dots on the right edge of each chat. Hover to preview a mark, click to jump to it.',
+      'Show a strip of dots on the left edge of each chat. Hover to preview a mark, click to jump to it.',
     group: 'chat',
     agentAccess: 'write-gated'
   },

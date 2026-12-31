@@ -11,6 +11,7 @@ import {
 } from '@shared/familiar/squad'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import {
+  HUB_ADDRESS_SIGILS,
   SQUAD_THREAD_LINE_CHANNEL,
   THREAD_SUMMARY_HEADING,
   compactionTranscript,
@@ -127,7 +128,7 @@ function queuedFrom(text: string): QueuedChatMessage {
   }
 }
 
-/** Preserve pinned context and parts when forwarding an `!name …` message to a Familiar. */
+/** Preserve pinned context and parts when forwarding an addressed message to a Familiar. */
 export function forwardAddressedQueued(
   queued: QueuedChatMessage,
   strippedText: string
@@ -136,9 +137,10 @@ export function forwardAddressedQueued(
     queued.text && queued.agentPrompt.endsWith(queued.text)
       ? queued.agentPrompt.slice(0, queued.agentPrompt.length - queued.text.length)
       : ''
+  const agentPrompt = queued.text ? prefix + strippedText : queued.agentPrompt
   return {
     id: crypto.randomUUID(),
-    agentPrompt: prefix + strippedText,
+    agentPrompt,
     text: strippedText,
     displayContent: strippedText,
     ...(queued.imageBlocks ? { imageBlocks: queued.imageBlocks } : {}),
@@ -159,7 +161,11 @@ export interface SquadThreadsApi {
     by?: 'name' | 'sole' | 'jev',
     opts?: { fromChatApp?: boolean; queued?: QueuedChatMessage }
   ): Promise<SquadRouteOutcome>
-  intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean>
+  intercept(
+    convKey: string | null,
+    queued: QueuedChatMessage,
+    opts?: { targetFamiliar?: FamiliarId | null }
+  ): Promise<boolean>
   openThread(familiar: FamiliarId): Promise<void>
   openJobChat(spaceId: string, chatId: string): Promise<void>
   install(): void
@@ -367,21 +373,36 @@ export function useSquadThreads(): SquadThreadsApi {
 
   /**
    * The composer's hook, ahead of its own send. True when handled. A message in a thread whose
-   * Familiar has a running job steers it; `!name …` in a Hub chat goes to that Familiar, leaving a
-   * route card where you typed it.
+   * Familiar has a running job steers it; `!name …`, `@name …`, or an explicit dropdown target in
+   * a Hub chat goes to that Familiar, leaving a route card where you typed it.
    */
-  async function intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean> {
+  async function intercept(
+    convKey: string | null,
+    queued: QueuedChatMessage,
+    opts?: { targetFamiliar?: FamiliarId | null }
+  ): Promise<boolean> {
     const inHubChat = convKey ? chat.inHub(convKey) : atHub.value
-    // The list may not have loaded yet when you send the first !name.
-    if (inHubChat && queued.text.trimStart().startsWith('!') && !roster.value.length) {
+    const trimmed = queued.text.trimStart()
+    // The list may not have loaded yet when you send the first !name / @name or pick from dropdown.
+    if (
+      inHubChat &&
+      (trimmed.startsWith('!') || trimmed.startsWith('@') || opts?.targetFamiliar) &&
+      !roster.value.length
+    ) {
       await refreshRoster()
     }
-    const addressed = inHubChat
-      ? parseAddress(
-          queued.text,
-          roster.value.filter((f) => f.on)
-        )
-      : null
+    const activeRoster = roster.value.filter((f) => f.on)
+    let addressed = inHubChat ? parseAddress(queued.text, activeRoster, HUB_ADDRESS_SIGILS) : null
+    if (!addressed && inHubChat && opts?.targetFamiliar) {
+      const targetEntry = activeRoster.find((f) => f.id === opts.targetFamiliar)
+      const body = queued.text.trim()
+      if (targetEntry && (body || queued.agentPrompt.trim())) {
+        addressed = {
+          familiar: targetEntry.id,
+          text: body || 'Review the attached context.'
+        }
+      }
+    }
     const threadOf = familiarOfThread(convKey)
     // In a Familiar's own thread, `!` itself is just a message to it; `!another` goes there.
     if (threadOf && convKey && (!addressed || addressed.familiar === threadOf)) {
@@ -394,7 +415,7 @@ export function useSquadThreads(): SquadThreadsApi {
       return true
     }
     if (!addressed) return false
-    const target = convKey ?? (await chat.ensureConversation(queued.text))
+    const target = convKey ?? (await chat.ensureConversation(queued.text || addressed.text))
     await append(target, {
       id: queued.id,
       role: 'user',

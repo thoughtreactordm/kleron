@@ -6,8 +6,33 @@ import { recentlyShown, warmSpaceIds } from './spaceGrids'
 
 // 4rem = the strip's w-16 (64px), which aligns under the header logo cell; 18.75rem = the Hub's
 // Spaces column (w-75).
+export const HUB_STRIP_PX = 64
+export const HUB_COLUMN_PX = 300
 const STRIP_W = '4rem'
 const COLUMN_W = '18.75rem'
+
+/**
+ * Computes left/right stage insets for the full-viewport Hub so the reading column (including its
+ * Chat Radar rail and scrollbar) stays locked to its own width at the viewport center — moving 0px
+ * when the sidebar collapses or SideChat opens/resizes until an edge actually nears the column.
+ */
+export function computeHubStageInsets(
+  viewportW: number,
+  leftInset: number,
+  rightInset: number,
+  colMaxW = 1024
+): { padLeft: number; padRight: number } {
+  const safeViewport = Math.max(viewportW, 320)
+  const availW = Math.max(320, safeViewport - leftInset - rightInset)
+  const colW = Math.min(colMaxW, availW)
+  const idealLeft = (safeViewport - colW) / 2
+  const clampedLeft = Math.max(leftInset, Math.min(safeViewport - rightInset - colW, idealLeft))
+  const clampedRight = Math.max(rightInset, safeViewport - clampedLeft - colW)
+  return {
+    padLeft: Math.round(clampedLeft),
+    padRight: Math.round(clampedRight)
+  }
+}
 
 export interface ShellLayout {
   /** What the left column shows: the Hub's Spaces list, the strip, or nothing. */
@@ -100,9 +125,11 @@ export function useShellLayout(): ShellLayout {
     right: '0px'
   }))
 
+  // The Hub spans full viewport width behind the fixed z-10 left column so collapsing the sidebar
+  // or opening SideChat never forces the viewport-centered Hub reading column to jump horizontally.
   const hubStyle = computed(() => ({
     top: 'var(--ui-header-height)',
-    left: spacesStrip.hubColumnExpanded.value ? COLUMN_W : STRIP_W
+    left: '0px'
   }))
 
   return { columnContent, columnStyle, spaceStyle, hubStyle, warmGrids, onColumnLeft }

@@ -116,11 +116,14 @@
           </Transition>
         </div>
 
-        <BottomBar
-          v-if="store.currentProject"
-          class="transition-opacity duration-200 motion-reduce:transition-none"
-          :class="spacesStrip.atHub.value && 'pointer-events-none opacity-0'"
-        />
+        <Transition
+          enter-active-class="transition-opacity duration-200 ease-out motion-reduce:transition-none"
+          enter-from-class="opacity-0"
+          leave-active-class="pointer-events-none transition-opacity duration-150 ease-in motion-reduce:transition-none"
+          leave-to-class="opacity-0"
+        >
+          <BottomBar v-if="store.currentProject && !spacesStrip.atHub.value" />
+        </Transition>
 
         <CommandPalette
           v-model="commandPalette.isOpen"

@@ -771,19 +771,19 @@ const CHAT_SEEDS: CommandSeed[] = [
   },
   {
     id: 'chat:rolodex-toggle',
-    label: 'Chat: Toggle Rolodex',
+    label: 'Chat: Toggle Chat Radar',
     category: 'Chat',
     icon: 'i-tabler-versions'
   },
   {
     id: 'chat:rolodex-next',
-    label: 'Chat: Jump to Next Rolodex Mark',
+    label: 'Chat: Jump to Next Radar Mark',
     category: 'Chat',
     icon: 'i-tabler-chevron-down'
   },
   {
     id: 'chat:rolodex-previous',
-    label: 'Chat: Jump to Previous Rolodex Mark',
+    label: 'Chat: Jump to Previous Radar Mark',
     category: 'Chat',
     icon: 'i-tabler-chevron-up'
   },

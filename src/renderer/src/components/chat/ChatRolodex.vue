@@ -1,6 +1,6 @@
 <template>
   <nav
-    aria-label="Chat rolodex"
+    aria-label="Chat radar"
     class="flex w-4 flex-col items-center py-3"
   >
     <UButton
@@ -57,7 +57,7 @@
       :key="tooltipMark.key"
       :reference="activeEl"
       :text="tooltipMark.label"
-      :content="{ side: 'left', sideOffset: 10, updatePositionStrategy: 'always' }"
+      :content="{ side: 'right', sideOffset: 10, updatePositionStrategy: 'always' }"
       open
       disable-hoverable-content
     >

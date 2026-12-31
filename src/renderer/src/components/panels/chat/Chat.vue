@@ -85,7 +85,7 @@
             name="i-tabler-file-plus"
             class="size-8 text-primary"
           />
-          <span class="type-item-title text-primary select-none">Drop files to add context</span>
+          <span class="type-item-title text-primary select-none">Drop to add context</span>
         </div>
       </div>
 
@@ -185,7 +185,7 @@
               <div class="py-1">
                 <button
                   v-for="(item, idx) in mentionMenu.filtered.value"
-                  :key="item.kind === 'file' ? item.path : `familiar:${item.familiar.id}`"
+                  :key="mentionItemKey(item)"
                   :ref="
                     (el) => {
                       if (idx === mentionMenu.selectedIndex.value)
@@ -216,6 +216,53 @@
                         }}</span>
                       </div>
                     </div>
+                    <UBadge
+                      label="Familiar"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="shrink-0"
+                    />
+                  </template>
+                  <template v-else-if="item.kind === 'hub-file'">
+                    <UIcon
+                      name="i-tabler-file"
+                      class="size-4 shrink-0 text-muted"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-baseline gap-2">
+                        <span class="font-medium">{{ item.name }}</span>
+                        <span class="text-xs text-dimmed truncate"
+                          >Hub file · {{ item.relPath }}</span
+                        >
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else-if="item.kind === 'hub-wiki'">
+                    <UIcon
+                      name="i-tabler-book"
+                      class="size-4 shrink-0 text-muted"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-baseline gap-2">
+                        <span class="font-medium">{{ item.title || item.name }}</span>
+                        <span class="text-xs text-dimmed truncate">Hub note</span>
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else-if="item.kind === 'hub-artifact'">
+                    <UIcon
+                      name="i-tabler-category"
+                      class="size-4 shrink-0 text-muted"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-baseline gap-2">
+                        <span class="font-medium">{{ item.title || item.id }}</span>
+                        <span class="text-xs text-dimmed truncate"
+                          >Hub artifact · {{ item.artifactType }}</span
+                        >
+                      </div>
+                    </div>
                   </template>
                   <template v-else>
                     <UIcon
@@ -239,7 +286,9 @@
                   {{
                     input.trimStart().startsWith('!')
                       ? 'No Familiar by that name'
-                      : 'No matching files'
+                      : isHubChat
+                        ? 'No matching Familiars or Hub items'
+                        : 'No matching files'
                   }}
                 </div>
               </div>
@@ -335,10 +384,11 @@
             @keydown="onPromptKeydown"
           >
             <template
-              v-if="isMissionDraftActive"
+              v-if="isMissionDraftActive || selectedFamiliar"
               #header
             >
               <div
+                v-if="isMissionDraftActive"
                 data-mission-composer-chip
                 class="flex flex-wrap items-center gap-2"
               >
@@ -364,6 +414,35 @@
                   </button>
                 </span>
                 <span class="text-xs text-muted"> Nothing starts until you approve the plan. </span>
+              </div>
+              <div
+                v-else-if="selectedFamiliar"
+                data-familiar-composer-chip
+                class="flex flex-wrap items-center gap-2"
+              >
+                <span
+                  class="inline-flex items-center gap-1.5 rounded-full bg-primary/12 px-2 py-0.5 text-xs font-medium text-primary"
+                >
+                  <FamiliarAvatar
+                    :look="squadLook(selectedFamiliar)"
+                    expression="idle"
+                    :size="14"
+                  />
+                  <span>To {{ selectedFamiliar.name }}</span>
+                  <button
+                    type="button"
+                    :aria-label="`Clear target Familiar ${selectedFamiliar.name}`"
+                    data-familiar-clear-target
+                    class="ms-0.5 inline-flex size-4 items-center justify-center rounded-full hover:bg-primary/15 cursor-pointer"
+                    @click="selectedFamiliarId = null"
+                  >
+                    <UIcon
+                      name="i-tabler-x"
+                      class="size-3"
+                    />
+                  </button>
+                </span>
+                <span class="text-xs text-muted truncate">{{ selectedFamiliar.outcome }}</span>
               </div>
             </template>
             <template #footer>
@@ -393,8 +472,19 @@
                   <template #leading>
                     <AttachPicker
                       :conversation-id="effectiveConvId"
+                      :is-hub="isHubChat"
                       :disabled="convReadOnly"
                       @browse="openFilePicker"
+                    />
+                  </template>
+                  <template
+                    v-if="showHubFamiliarSelector"
+                    #after-agent
+                  >
+                    <HubFamiliarSelector
+                      v-model="selectedFamiliarId"
+                      :familiars="mentionFamiliars"
+                      :disabled="convReadOnly"
                     />
                   </template>
                   <template #actions>
@@ -505,23 +595,30 @@
       </DefineSidebarTrigger>
 
       <!-- Pinned hairline Mission top bar for active Hub Mission threads and pending drafts. -->
-      <MissionTopBar
-        v-if="showMissionTopBar"
-        :mission="activeMission"
-        :pending-draft="activeMissionDraft"
+      <Transition
+        enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+        enter-from-class="opacity-0 -translate-y-1.5"
+        leave-active-class="transition-[opacity,transform] duration-150 ease-in motion-reduce:transition-none"
+        leave-to-class="opacity-0 -translate-y-1.5"
       >
-        <template
-          v-if="showSidebar"
-          #leading
+        <MissionTopBar
+          v-if="showMissionTopBar"
+          :mission="activeMission"
+          :pending-draft="activeMissionDraft"
         >
-          <ReuseSidebarTrigger :integrated="true" />
-        </template>
-      </MissionTopBar>
+          <template
+            v-if="showSidebar"
+            #leading
+          >
+            <ReuseSidebarTrigger :integrated="true" />
+          </template>
+        </MissionTopBar>
+      </Transition>
 
       <!-- A Familiar's Hub thread owns its full-width tab/action bar and identity strip, hosting the
            Chats trigger on the leading edge of the tab bar. -->
       <SquadThreadHeader
-        v-else-if="hasSquadThreadHeader && threadFamiliar"
+        v-if="!showMissionTopBar && hasSquadThreadHeader && threadFamiliar"
         :key="threadFamiliar.id"
         v-model:tab="threadTab"
         :familiar="threadFamiliar"
@@ -536,7 +633,7 @@
 
       <!-- Optional single-row chat header strip: integrates the Chats trigger at its leading edge. -->
       <div
-        v-else-if="hasCustomHeader"
+        v-else-if="!showMissionTopBar && hasCustomHeader"
         class="flex shrink-0 items-center border-b border-default"
         :class="hasTintedHeader && 'bg-elevated/30'"
       >
@@ -611,7 +708,8 @@
         <div class="relative z-[1] flex flex-1 min-h-0 flex-col">
           <div
             v-if="showSidebar && !hasCustomHeader"
-            class="absolute top-2.5 start-3 z-10"
+            class="absolute top-2.5 z-10"
+            :class="showRolodex ? 'start-5' : 'start-3'"
           >
             <ReuseSidebarTrigger />
           </div>
@@ -619,10 +717,10 @@
           <!-- Size containment stops the column's flex pass from measuring the whole thread on every
                layout: each composer keystroke cost ~25 ms per layout on a 17k-node chat (×3 with
                autoresize), now <1 ms. -->
-          <!-- Chat Rolodex: jump-to dots beside the scroller (not over its scrollbar). -->
+          <!-- Chat Radar: jump-to dots along the left edge (clear of the right scrollbar). -->
           <ChatRolodex
             v-if="showRolodex"
-            class="absolute inset-y-0 end-0 z-10"
+            class="absolute inset-y-0 start-0 z-10"
             :marks="rolodex.marks.value"
             :in-view="rolodex.inView.value"
             :current="rolodex.currentKey.value"
@@ -635,8 +733,12 @@
             ref="scrollContainerRef"
             class="flex-1 min-h-0 overflow-y-auto [contain:size_layout]"
             :class="[
-              showHubWelcome ? '' : scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom),
-              showRolodex ? 'me-4' : ''
+              showHubWelcome
+                ? ''
+                : scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom, {
+                    bottom: showPerchedCompanion ? 'deep' : 'default'
+                  }),
+              showRolodex ? 'ms-4' : ''
             ]"
           >
             <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
@@ -645,222 +747,232 @@
               ref="scrollContentRef"
               :class="[
                 showHubWelcome ? 'flex min-h-full flex-col' : '',
-                showPerchedCompanion ? 'pb-16' : ''
+                showPerchedCompanion ? 'pb-24' : ''
               ]"
             >
               <!-- Centered Calm Pulse empty state with the real opaque Hub composer inline. -->
-              <HubChatWelcome
-                v-if="showHubWelcome"
-                @pick="applySuggestion"
-                @start-mission="onStartMission"
-                @start-project="onStartProject"
+              <Transition
+                mode="out-in"
+                enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+                enter-from-class="opacity-0 translate-y-1"
+                leave-active-class="transition-[opacity,transform] duration-150 ease-in motion-reduce:transition-none"
+                leave-to-class="opacity-0 -translate-y-1"
               >
-                <template #composer>
-                  <div
-                    class="w-full"
-                    data-tour-id="chat-bar"
-                    @paste="onPaste"
-                  >
-                    <ReuseComposer :inline="true" />
-                  </div>
-                </template>
-              </HubChatWelcome>
-
-              <div
-                v-else
-                :class="embedded && !popover ? 'min-h-full' : ''"
-              >
-                <div
-                  :class="
-                    embedded && !popover ? 'mx-auto min-h-full w-full max-w-5xl px-8 py-4' : ''
-                  "
-                  :data-hub-reading-column="embedded && !popover ? '' : undefined"
+                <HubChatWelcome
+                  v-if="showHubWelcome"
+                  key="hub-welcome"
+                  @pick="applySuggestion"
+                  @start-mission="onStartMission"
+                  @start-project="onStartProject"
                 >
-                  <!-- Only the tail window is mounted; older pages load on demand, anchored so the
-                       viewport doesn't jump. -->
+                  <template #composer>
+                    <div
+                      class="w-full"
+                      data-tour-id="chat-bar"
+                      @paste="onPaste"
+                    >
+                      <ReuseComposer :inline="true" />
+                    </div>
+                  </template>
+                </HubChatWelcome>
+
+                <div
+                  v-else
+                  :key="embedded && !popover ? (effectiveConvId ?? 'hub-thread') : 'thread'"
+                  :class="embedded && !popover ? 'min-h-full' : ''"
+                >
                   <div
-                    v-if="convHasMoreOlder"
-                    class="flex justify-center py-2"
+                    :class="
+                      embedded && !popover ? 'mx-auto min-h-full w-full max-w-5xl px-8 py-4' : ''
+                    "
+                    :data-hub-reading-column="embedded && !popover ? '' : undefined"
                   >
-                    <UButton
-                      :loading="convLoadingOlder"
-                      :label="
-                        convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'
-                      "
-                      icon="i-tabler-chevron-up"
-                      color="neutral"
-                      variant="soft"
-                      size="sm"
-                      @click="showEarlierMessages"
-                    />
-                  </div>
-                  <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
+                    <!-- Only the tail window is mounted; older pages load on demand, anchored so the
+                       viewport doesn't jump. -->
+                    <div
+                      v-if="convHasMoreOlder"
+                      class="flex justify-center py-2"
+                    >
+                      <UButton
+                        :loading="convLoadingOlder"
+                        :label="
+                          convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'
+                        "
+                        icon="i-tabler-chevron-up"
+                        color="neutral"
+                        variant="soft"
+                        size="sm"
+                        @click="showEarlierMessages"
+                      />
+                    </div>
+                    <!-- Scrolling is owned by the auto-scroll block in <script>: Nuxt's
                    auto-scroll only runs with a `status` we don't pass, and its arrow
                    anchors to 86% of the thread under this scroller's containment. -->
-                  <UChatMessages
-                    :should-scroll-to-bottom="false"
-                    :should-auto-scroll="false"
-                    :auto-scroll="false"
-                    :compact="false"
-                    :spacing-offset="densitySpacingOffset"
-                    :ui="{ root: densityMessagesRootClass }"
-                    :data-chat-density="chatDensity"
-                  >
-                    <template
-                      v-if="convMessages.length === 0"
-                      #default
+                    <UChatMessages
+                      :should-scroll-to-bottom="false"
+                      :should-auto-scroll="false"
+                      :auto-scroll="false"
+                      :compact="false"
+                      :spacing-offset="densitySpacingOffset"
+                      :ui="{ root: densityMessagesRootClass }"
+                      :data-chat-density="chatDensity"
                     >
-                      <!-- Cold hydrate in flight: paint the already-loaded summary (title + last
+                      <template
+                        v-if="convMessages.length === 0"
+                        #default
+                      >
+                        <!-- Cold hydrate in flight: paint the already-loaded summary (title + last
                            preview) plus shimmer bubbles so the panel is never a dead void. Cached
                            conversations never turn the flag on (hydrated short-circuit), so no skeleton
                            flash. -->
-                      <div
-                        v-if="convIsHydrating"
-                        class="flex w-full flex-col gap-4 py-6"
-                        aria-busy="true"
-                        aria-label="Loading conversation"
-                      >
                         <div
-                          v-if="hydratingSummary"
-                          class="flex items-start gap-2 pb-2"
+                          v-if="convIsHydrating"
+                          class="flex w-full flex-col gap-4 py-6"
+                          aria-busy="true"
+                          aria-label="Loading conversation"
                         >
-                          <UIcon
-                            :name="hydratingSummary.agentIcon || 'i-tabler-robot'"
-                            class="size-4 shrink-0 mt-0.5 text-muted"
-                          />
-                          <div class="min-w-0 flex-1">
-                            <p class="type-item-title text-highlighted truncate">
-                              {{ hydratingSummary.title }}
-                            </p>
-                            <p class="text-xs text-muted truncate mt-0.5">
-                              {{ hydratingSummary.lastMessagePreview || 'Loading messages…' }}
-                            </p>
+                          <div
+                            v-if="hydratingSummary"
+                            class="flex items-start gap-2 pb-2"
+                          >
+                            <UIcon
+                              :name="hydratingSummary.agentIcon || 'i-tabler-robot'"
+                              class="size-4 shrink-0 mt-0.5 text-muted"
+                            />
+                            <div class="min-w-0 flex-1">
+                              <p class="type-item-title text-highlighted truncate">
+                                {{ hydratingSummary.title }}
+                              </p>
+                              <p class="text-xs text-muted truncate mt-0.5">
+                                {{ hydratingSummary.lastMessagePreview || 'Loading messages…' }}
+                              </p>
+                            </div>
+                          </div>
+                          <div
+                            v-for="(row, i) in hydrationSkeletonRows"
+                            :key="i"
+                            class="flex"
+                            :class="row.align === 'end' ? 'justify-end' : 'justify-start'"
+                          >
+                            <USkeleton
+                              class="rounded-2xl"
+                              :class="row.size"
+                            />
                           </div>
                         </div>
                         <div
-                          v-for="(row, i) in hydrationSkeletonRows"
-                          :key="i"
-                          class="flex"
-                          :class="row.align === 'end' ? 'justify-end' : 'justify-start'"
+                          v-else-if="threadFamiliar"
+                          class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
                         >
-                          <USkeleton
-                            class="rounded-2xl"
-                            :class="row.size"
+                          <FamiliarAvatar
+                            v-if="!hideFamiliarAvatars"
+                            :look="squadLook(threadFamiliar)"
+                            expression="idle"
+                            :size="56"
+                            :badge="false"
+                          />
+                          <p class="type-item-title text-highlighted">
+                            Your thread with {{ threadFamiliar.name }}
+                          </p>
+                          <p class="type-supporting max-w-sm text-muted">
+                            Ask it anything. Work that changes code becomes a job, and the job's
+                            progress shows up here.
+                          </p>
+                        </div>
+                        <div
+                          v-else-if="!embedded"
+                          class="flex flex-1 flex-col items-center justify-center py-16 text-center"
+                        >
+                          <UIcon
+                            name="i-tabler-message"
+                            class="mx-auto mb-3 size-10 text-muted"
+                          />
+                          <p class="text-sm text-muted">
+                            Begin a conversation to explore the codebase or start new work.
+                          </p>
+                        </div>
+                      </template>
+                      <template
+                        v-else
+                        #default
+                      >
+                        <ChatMessageList
+                          ref="messageListRef"
+                          :messages="convMessages"
+                          :timestamps="!!threadFamiliar"
+                          :familiar="threadFamiliar"
+                          @select-choice="submitChoice"
+                          @select-binary-choice="submitBinaryChoice"
+                          @approve-plan="approvePlan"
+                          @reject-plan="rejectPlan"
+                          @open-plan-markdown="openPlanInMarkdown"
+                          @retry="retryReported"
+                          @backfill="onTranscriptBackfill"
+                        />
+                      </template>
+                    </UChatMessages>
+                    <!-- Mission pre-start confirmation gate and live collapsible milestone JobRows. -->
+                    <div
+                      v-if="
+                        activeMissionDraft || (activeMission && activeMission.milestones.length > 0)
+                      "
+                      :class="
+                        embedded && !popover ? 'w-full pb-2' : 'mx-auto w-full max-w-3xl px-8 pb-4'
+                      "
+                    >
+                      <MissionDraftGate
+                        v-if="activeMissionDraft"
+                        :draft="activeMissionDraft"
+                        :starting="startingMission"
+                        @confirm="onConfirmStartMission"
+                        @cancel="onCancelMissionDraft"
+                      />
+                      <template v-if="activeMission && activeMission.milestones.length > 0">
+                        <USeparator
+                          :label="missionStreamLabel"
+                          class="my-4"
+                          data-mission-stream-separator
+                        />
+                        <div
+                          class="divide-y divide-default overflow-hidden rounded-xl border border-default bg-default"
+                          data-mission-job-list
+                        >
+                          <MissionJobRow
+                            v-for="ms in activeMission.milestones"
+                            :key="ms.id"
+                            :mission="activeMission"
+                            :milestone="ms"
                           />
                         </div>
-                      </div>
-                      <div
-                        v-else-if="threadFamiliar"
-                        class="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center"
-                      >
-                        <FamiliarAvatar
-                          v-if="!hideFamiliarAvatars"
-                          :look="squadLook(threadFamiliar)"
-                          expression="idle"
-                          :size="56"
-                          :badge="false"
-                        />
-                        <p class="type-item-title text-highlighted">
-                          Your thread with {{ threadFamiliar.name }}
-                        </p>
-                        <p class="type-supporting max-w-sm text-muted">
-                          Ask it anything. Work that changes code becomes a job, and the job's
-                          progress shows up here.
-                        </p>
-                      </div>
-                      <div
-                        v-else-if="!embedded"
-                        class="flex flex-1 flex-col items-center justify-center py-16 text-center"
-                      >
-                        <UIcon
-                          name="i-tabler-message"
-                          class="mx-auto mb-3 size-10 text-muted"
-                        />
-                        <p class="text-sm text-muted">
-                          Begin a conversation to explore the codebase or start new work.
-                        </p>
-                      </div>
-                    </template>
-                    <template
-                      v-else
-                      #default
-                    >
-                      <ChatMessageList
-                        ref="messageListRef"
-                        :messages="convMessages"
-                        :timestamps="!!threadFamiliar"
-                        :familiar="threadFamiliar"
-                        @select-choice="submitChoice"
-                        @select-binary-choice="submitBinaryChoice"
-                        @approve-plan="approvePlan"
-                        @reject-plan="rejectPlan"
-                        @open-plan-markdown="openPlanInMarkdown"
-                        @retry="retryReported"
-                        @backfill="onTranscriptBackfill"
-                      />
-                    </template>
-                  </UChatMessages>
-                  <!-- Mission pre-start confirmation gate and live collapsible milestone JobRows. -->
-                  <div
-                    v-if="
-                      activeMissionDraft || (activeMission && activeMission.milestones.length > 0)
-                    "
-                    :class="
-                      embedded && !popover ? 'w-full pb-2' : 'mx-auto w-full max-w-3xl px-8 pb-4'
-                    "
-                  >
-                    <MissionDraftGate
-                      v-if="activeMissionDraft"
-                      :draft="activeMissionDraft"
-                      :starting="startingMission"
-                      @confirm="onConfirmStartMission"
-                      @cancel="onCancelMissionDraft"
+                      </template>
+                    </div>
+                    <!-- A stuck job ends with its ways out. -->
+                    <SquadJobStuck
+                      v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
+                      :job="jobChat.job.value"
+                      :familiar="jobChat.familiar.value"
                     />
-                    <template v-if="activeMission && activeMission.milestones.length > 0">
-                      <USeparator
-                        :label="missionStreamLabel"
-                        class="my-4"
-                        data-mission-stream-separator
-                      />
-                      <div
-                        class="divide-y divide-default overflow-hidden rounded-xl border border-default bg-default"
-                        data-mission-job-list
-                      >
-                        <MissionJobRow
-                          v-for="ms in activeMission.milestones"
-                          :key="ms.id"
-                          :mission="activeMission"
-                          :milestone="ms"
-                        />
-                      </div>
-                    </template>
                   </div>
-                  <!-- A stuck job ends with its ways out. -->
-                  <SquadJobStuck
-                    v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
-                    :job="jobChat.job.value"
-                    :familiar="jobChat.familiar.value"
-                  />
                 </div>
-              </div>
+              </Transition>
             </div>
           </div>
         </div>
 
         <div
           v-if="!showHubWelcome"
-          class="relative shrink-0 w-full"
+          class="relative z-[2] shrink-0 w-full"
           data-tour-id="chat-bar"
           @paste="onPaste"
         >
-          <!-- Perched Familiar companion + tight soft fade anchored to the dock's top edge -->
+          <!-- Perched Familiar companion + generous soft fade anchored to the dock's top edge -->
           <div
             v-if="showPerchedCompanion && threadFamiliar"
-            class="pointer-events-none absolute inset-x-0 bottom-full z-0 flex justify-center"
+            class="pointer-events-none absolute inset-x-0 bottom-full z-10 flex justify-center"
             data-familiar-perched-companion
           >
             <div
-              class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-default via-default/70 to-transparent"
+              class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-default via-default/85 to-transparent"
               aria-hidden="true"
             />
             <FamiliarAvatar
@@ -950,11 +1062,16 @@ import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/Familiar
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { atHub } from '@renderer/composables/hubState'
 import { useHubNewProject } from '@renderer/composables/useHubNewProject'
+import { useHubVault } from '@renderer/composables/useHubVault'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { buildMissionKickoffPrompt, useMissionsStore } from '@renderer/stores/missions'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
-import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
+import {
+  useChatTypeaheads,
+  type HubMentionItem,
+  type MentionItem
+} from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useAppStore } from '@renderer/stores/app'
@@ -989,7 +1106,9 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import ChatChangesCard from '@renderer/components/chat/ChatChangesCard.vue'
 import HubChatWelcome from '@renderer/components/hub/HubChatWelcome.vue'
+import HubFamiliarSelector from '@renderer/components/hub/HubFamiliarSelector.vue'
 import MidChatNeedsBar from '@renderer/components/hub/MidChatNeedsBar.vue'
+import type { FamiliarId } from '@shared/familiar/squad'
 import MissionDraftGate from '@renderer/components/hub/MissionDraftGate.vue'
 import MissionJobRow from '@renderer/components/hub/MissionJobRow.vue'
 import MissionTopBar from '@renderer/components/hub/MissionTopBar.vue'
@@ -1468,6 +1587,9 @@ const canSubmit = computed(
 const promptPlaceholder = computed(() => {
   if (convReadOnly.value) return 'This chat is read-only (project closed)...'
   if (isMissionDraftActive.value) return "What should be true when it's done?"
+  if (selectedFamiliar.value) {
+    return `Message ${selectedFamiliar.value.name}…`
+  }
   if (threadFamiliar.value && !convIsStreaming.value) {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
     return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
@@ -1583,12 +1705,98 @@ watch(
   { immediate: true }
 )
 
-/** Familiars `!name` can address: the switched-on ones, in a Hub chat. */
-const mentionFamiliars = computed(() => {
+const hubVault = useHubVault()
+
+const isHubChat = computed(() => {
   const id = effectiveConvId.value
-  const hub = id ? chatStore.inHub(id) : atHub.value
-  return hub ? squadThreads.roster.value.filter((f) => f.on) : []
+  return id ? chatStore.inHub(id) : atHub.value
 })
+
+/** Familiars `!name` / `@name` can address: the switched-on ones, in a Hub chat. */
+const mentionFamiliars = computed(() =>
+  isHubChat.value ? squadThreads.roster.value.filter((f) => f.on) : []
+)
+
+const selectedFamiliarId = ref<FamiliarId | null>(null)
+const selectedFamiliar = computed(() =>
+  selectedFamiliarId.value
+    ? (mentionFamiliars.value.find((f) => f.id === selectedFamiliarId.value) ?? null)
+    : null
+)
+const showHubFamiliarSelector = computed(
+  () => embedded && !threadFamiliar.value && mentionFamiliars.value.length > 0
+)
+
+watch(isMissionDraftActive, (active) => {
+  if (active) selectedFamiliarId.value = null
+})
+watch(selectedFamiliarId, (id) => {
+  if (id && isMissionDraftActive.value) missionsStore.cancelMissionDraftMode()
+})
+watch(effectiveConvId, () => {
+  selectedFamiliarId.value = null
+})
+watch(
+  isHubChat,
+  (hub) => {
+    if (hub) void hubVault.ensureLoaded()
+  },
+  { immediate: true }
+)
+
+const hubMentionItems = computed<HubMentionItem[]>(() => {
+  if (!isHubChat.value) return []
+  return [
+    ...hubVault.files.value.map((f) => ({
+      kind: 'hub-file' as const,
+      relPath: f.relPath,
+      fullPath: f.fullPath,
+      name: f.name
+    })),
+    ...hubVault.wiki.value.map((w) => ({
+      kind: 'hub-wiki' as const,
+      name: w.name,
+      title: w.title,
+      filePath: w.filePath
+    })),
+    ...hubVault.artifacts.value.map((a) => ({
+      kind: 'hub-artifact' as const,
+      id: a.id,
+      title: a.title,
+      artifactType: a.type
+    }))
+  ]
+})
+
+function onSelectHubMention(item: HubMentionItem): void {
+  if (item.kind === 'hub-file') {
+    const entry = hubVault.files.value.find((f) => f.relPath === item.relPath)
+    if (entry) hubVault.pinFile(entry, effectiveConvId.value)
+    return
+  }
+  if (item.kind === 'hub-wiki') {
+    const entry = hubVault.wiki.value.find((w) => w.name === item.name)
+    if (entry) hubVault.pinWiki(entry, effectiveConvId.value)
+    return
+  }
+  const meta = hubVault.artifacts.value.find((a) => a.id === item.id)
+  if (meta) void hubVault.pinArtifact(meta, effectiveConvId.value)
+}
+
+function mentionItemKey(item: MentionItem): string {
+  switch (item.kind) {
+    case 'familiar':
+      return `familiar:${item.familiar.id}`
+    case 'file':
+      return `file:${item.path}`
+    case 'hub-file':
+      return `hub-file:${item.relPath}`
+    case 'hub-wiki':
+      return `hub-wiki:${item.name}`
+    case 'hub-artifact':
+      return `hub-artifact:${item.id}`
+  }
+}
 
 const composerEffortOptions = computed(() => {
   const agent = composerAgent.value
@@ -1609,6 +1817,9 @@ const {
 } = useChatTypeaheads({
   input,
   projectFiles,
+  isHub: isHubChat,
+  hubItems: hubMentionItems,
+  onSelectHubItem: onSelectHubMention,
   familiars: mentionFamiliars,
   brand: computed(() => composerAgent.value?.brand),
   agentCommands: computed(() => {
@@ -1790,7 +2001,7 @@ watch(
     if (!sig || sig.convId !== effectiveConvId.value || stepRolodex(sig.dir)) return
     toast.add({
       title: !showRolodex.value
-        ? 'No Rolodex marks in this chat'
+        ? 'No Chat Radar marks in this chat'
         : sig.dir === 1
           ? 'Already at the last mark'
           : 'Already at the first mark',
@@ -2321,12 +2532,15 @@ async function onSubmit(reply?: string): Promise<void> {
   }
   followThread({ smooth: true })
 
-  // A Familiar's thread with a running job steers that job, and `!name …` in a Hub chat goes to
-  // that Familiar: neither runs this chat's turn.
+  // A Familiar's thread with a running job steers that job, and `!name …`, `@name …`, or a
+  // dropdown-selected Familiar in a Hub chat goes to that Familiar: neither runs this chat's turn.
   const convKey = effectiveConvId.value
+  const targetFamiliar = selectedFamiliarId.value
+  if (targetFamiliar) selectedFamiliarId.value = null
   try {
-    if (await squadThreads.intercept(convKey, queued)) return
+    if (await squadThreads.intercept(convKey, queued, { targetFamiliar })) return
   } catch (err) {
+    if (targetFamiliar) selectedFamiliarId.value = targetFamiliar
     addToDraft(text)
     notifyError({ title: "Couldn't send it to your Familiars", error: err })
     return
