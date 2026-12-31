@@ -338,8 +338,8 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
     expect(wrapper.find('[data-stub-activate-modal]').exists()).toBe(true)
   })
 
-  it('renders pure FamiliarAvatar tiles in folded strip with bg-default ring + wide gaze and routes clicks to HubSideChat', async () => {
-    mockAtHub.value = false
+  it('renders pure FamiliarAvatar tiles in folded strip: Hub routes to HubSideChat, Space opens resizable joined mini chat', async () => {
+    mockAtHub.value = true
     mockSummary.value = {
       ...mockSummary.value!,
       paused: { since: Date.now() - 10_000, parked: 0 }
@@ -348,6 +348,7 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
     ;({ wrapper } = mountInApp(FamiliarTiles, {
       global: {
         stubs: {
+          Chat: { template: '<div data-stub-mini-chat />' },
           FamiliarAvatar: {
             props: ['expression', 'size', 'gaze'],
             template:
@@ -372,11 +373,32 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
     expect(
       Number(orinTile.find('[data-stub-tile-avatar]').attributes('data-gaze'))
     ).toBeGreaterThanOrEqual(400)
+
+    // On the Hub: clicking a folded strip Familiar tile opens docked HubSideChat
     await orinTile.trigger('click')
     await settle()
-
     expect(sideChat.target.value).toEqual({ kind: 'familiar', familiarId: 'orin' })
     expect(mockOpenThread).not.toHaveBeenCalled()
+    sideChat.close()
+
+    // Inside a Space: clicking opens a joined resizable mini chat popover instead of HubSideChat
+    mockAtHub.value = false
+    await settle(4)
+
+    await orinTile.trigger('click')
+    await settle(6)
+
+    expect(sideChat.target.value).toBeNull()
+    const miniChat = document.body.querySelector('[data-familiar-mini-chat="orin"]')
+    expect(miniChat).not.toBeNull()
+    expect(miniChat!.querySelector('[data-popover-resize="top"]')).not.toBeNull()
+    expect(miniChat!.querySelector('[data-popover-resize="right"]')).not.toBeNull()
+    expect(miniChat!.querySelector('[data-popover-resize="top-right"]')).not.toBeNull()
+
+    // Clicking the tile again toggles the mini chat closed
+    await orinTile.trigger('click')
+    await settle(4)
+    expect(document.body.querySelector('[data-familiar-mini-chat="orin"]')).toBeNull()
   })
 
   it('renders SideChatFamiliarView using presentFamiliarStatus with working Domain File and Pause controls', async () => {

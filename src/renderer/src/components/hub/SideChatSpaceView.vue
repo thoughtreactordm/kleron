@@ -127,18 +127,26 @@
         @submit="sendSteer"
       >
         <template #footer>
-          <UChatPromptSubmit
-            type="button"
-            color="primary"
-            variant="solid"
-            size="xs"
-            aria-label="Send message"
-            class="ms-auto"
-            :loading="sending"
-            :disabled="!draft.trim() || sending"
-            data-sidechat-steer-send
-            @click="sendSteer"
-          />
+          <AgentSelectorBar
+            :streaming="isStreaming"
+            :conversation-id="composerKey"
+            :hide-clear="true"
+            @agent-change="onAgentChange"
+          >
+            <template #actions>
+              <UChatPromptSubmit
+                type="button"
+                color="primary"
+                variant="solid"
+                size="xs"
+                aria-label="Send message"
+                :loading="sending"
+                :disabled="!draft.trim() || sending"
+                data-sidechat-steer-send
+                @click="sendSteer"
+              />
+            </template>
+          </AgentSelectorBar>
         </template>
       </UChatPrompt>
     </div>
@@ -149,9 +157,12 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import SpaceMark from './SpaceMark.vue'
 import MissionSettlementBadge from './MissionSettlementBadge.vue'
+import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import type { MissionSettlementMode } from '@shared/missions'
+import { normalizeReasoningEffort } from '@shared/modelCapabilities'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatSend } from '@renderer/composables/useChatSend'
@@ -178,6 +189,7 @@ const appStore = useAppStore()
 const missionsStore = useMissionsStore()
 missionsStore.ensureLoaded()
 const { sendOrQueue } = useChatSend()
+const { agents } = useAgentConfig()
 
 const space = computed(() => strip.spaces.value.find((s) => s.id === props.spaceId) ?? null)
 const spaceName = computed(
@@ -197,6 +209,24 @@ const activeConvId = computed<string | null>(() => {
   if (waitingItem?.target.kind === 'conversation') return waitingItem.target.conversationId
   return chatStore.spaceConversationIdFor(props.spaceId)
 })
+
+// Stable draft composer key when the Space has no conversation yet, so model/effort/mode picks
+// carry cleanly into the newly created conversation on first send.
+const composerKey = computed(() => activeConvId.value ?? `space-sidechat:${props.spaceId}`)
+
+function onAgentChange(id: string): void {
+  const currentId = chatStore.agentConfigFor(composerKey.value)?.id ?? null
+  if (activeConvId.value && id !== currentId) {
+    chatStore.endSession(activeConvId.value, 'model-switch')
+  }
+  const agent = agents.value.find((a) => a.id === id)
+  if (!agent) return
+  chatStore.setComposerAgent(composerKey.value, agent)
+  const effort = chatStore.effortFor(composerKey.value)
+  if (agent.capability && effort && !normalizeReasoningEffort(agent.capability, effort)) {
+    chatStore.setComposerEffort(composerKey.value, null)
+  }
+}
 
 const missionMilestone = computed(() => missionsStore.missionForChildChat(activeConvId.value))
 
@@ -293,11 +323,18 @@ async function sendSteer(): Promise<void> {
   try {
     let convId = activeConvId.value
     if (!convId) {
+      const draftKey = composerKey.value
+      const draftAgent = chatStore.agentConfigFor(draftKey)
+      const draftEffort = chatStore.effortFor(draftKey)
+      const draftMode = chatStore.permissionModeFor(draftKey)
       const cwd = appStore.projectFor(props.spaceId)?.path ?? space.value?.path
       convId = await chatStore.createConversation(text.split('\n')[0], {
         spaceId: props.spaceId,
         ...(cwd ? { cwd } : {})
       })
+      if (draftAgent) chatStore.setComposerAgent(convId, draftAgent)
+      if (draftEffort) chatStore.setComposerEffort(convId, draftEffort)
+      chatStore.setPermissionModeFor(convId, draftMode)
       sideChat.openSpace(props.spaceId, convId)
     }
     await sendOrQueue(convId, buildQueuedMessage(text))

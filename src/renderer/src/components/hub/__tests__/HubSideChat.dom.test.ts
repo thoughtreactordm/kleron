@@ -31,6 +31,7 @@ vi.mock('@renderer/composables/useSpacesStrip', () => ({
   useSpacesStrip: () => ({
     spaces: mockSpaces,
     atHub: ref(true),
+    hubColumnExpanded: ref(true),
     currentId: ref('space-a'),
     registry: {
       entries: ref([
@@ -72,6 +73,7 @@ vi.mock('@renderer/composables/useSquadThreads', () => ({
 vi.mock('@renderer/stores/chat', () => ({
   useChatStore: () => ({
     scrollGeneration: 0,
+    agentPickerRequest: { nonce: 0, key: null },
     createConversation: mockCreateConversation,
     hydrateConversation: mockHydrateConversation,
     getMessagesFor: mockGetMessagesFor,
@@ -82,7 +84,16 @@ vi.mock('@renderer/stores/chat', () => ({
     spaceConversationIdFor: mockSpaceConversationIdFor,
     setDraftFor: mockSetDraftFor,
     decidePermission: mockDecidePermission,
-    switchConversation: mockSwitchConversation
+    switchConversation: mockSwitchConversation,
+    agentConfigFor: vi.fn(() => null),
+    effortFor: vi.fn(() => null),
+    effectiveEffortFor: vi.fn(() => null),
+    numCtxFor: vi.fn(() => null),
+    permissionModeFor: vi.fn(() => 'default'),
+    setComposerAgent: vi.fn(),
+    setComposerEffort: vi.fn(),
+    setPermissionModeFor: vi.fn(),
+    endSession: vi.fn()
   })
 }))
 
@@ -162,8 +173,12 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     const aside = wrapper.find('[data-hub-side-chat]')
     expect(aside.exists()).toBe(true)
     expect(aside.attributes('data-side-chat-mode')).toBe('docked')
-    expect(aside.classes()).toContain('fx-panel')
-    expect(aside.classes()).toContain('w-96')
+    expect(aside.find('.fx-panel').exists()).toBe(true)
+    expect(aside.attributes('style')).toContain('width:')
+    const sash = aside.find('[data-sidechat-resize-handle]')
+    expect(sash.exists()).toBe(true)
+    expect(sash.classes()).toContain('kleron-sash')
+    expect(sash.classes()).toContain('cursor-ew-resize')
     wrapper.unmount()
 
     ;({ wrapper } = mountInApp(HubSideChat, {
@@ -176,6 +191,21 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     expect(floating.attributes('data-side-chat-mode')).toBe('floating')
     expect(floating.classes()).toContain('bottom-10')
     expect(floating.classes()).toContain('left-2')
+    expect(floating.find('[data-popover-resize="top"]').exists()).toBe(true)
+    expect(floating.find('[data-popover-resize="right"]').exists()).toBe(true)
+    expect(floating.find('[data-popover-resize="top-right"]').exists()).toBe(true)
+
+    // Clicking inside floating HubSideChat keeps it open; clicking outside closes it
+    floating.element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await settle()
+    expect(sideChat.isOpen.value).toBe(true)
+
+    const outside = document.createElement('div')
+    document.body.appendChild(outside)
+    outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await settle()
+    expect(sideChat.isOpen.value).toBe(false)
+    outside.remove()
   })
 
   it('creates a space conversation and sends steer messages from Space Quick-Act', async () => {

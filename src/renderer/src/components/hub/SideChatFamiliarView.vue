@@ -1,7 +1,26 @@
 <template>
-  <!-- Familiar thread inside HubSideChat: hosts the Familiar's conversation without hijacking the
-       center Hub thread. -->
-  <div class="flex h-full min-h-0 flex-col">
+  <!-- Familiar thread inside HubSideChat (on the Hub) or a joined resizable PeekPopover (in a
+       Space): hosts the Familiar's conversation without hijacking the center thread. -->
+  <div
+    class="relative flex min-h-0 flex-col bg-default"
+    :class="
+      embeddedPopover
+        ? [
+            'max-h-[calc(100vh-4rem)] max-w-[calc(100vw-6rem)] overflow-hidden rounded-xl',
+            popoverResize?.resizing.value && 'select-none'
+          ]
+        : 'h-full'
+    "
+    :style="embeddedPopover ? popoverResize?.style.value : undefined"
+    :data-familiar-mini-chat="embeddedPopover ? familiarId : undefined"
+  >
+    <PopoverResizeHandles
+      v-if="embeddedPopover && popoverResize"
+      :horizontal-edge="horizontalEdge"
+      label="familiar thread"
+      @resize-start="popoverResize.startResize"
+      @reset="popoverResize.resetSize()"
+    />
     <header class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-2">
       <FamiliarAvatar
         v-if="familiar"
@@ -69,7 +88,7 @@
           variant="ghost"
           size="xs"
           data-sidechat-close
-          @click="sideChat.close()"
+          @click="closeView"
         />
       </div>
     </header>
@@ -99,6 +118,7 @@ import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
+import PopoverResizeHandles from './PopoverResizeHandles.vue'
 import {
   familiarToneTextClass,
   presentFamiliarStatus
@@ -106,6 +126,7 @@ import {
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useFamiliarControls } from '@renderer/composables/useFamiliarControls'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
+import { usePopoverResize } from '@renderer/composables/usePopoverResize'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
@@ -114,12 +135,32 @@ import { notifyError } from '@renderer/utils/notifyError'
 const props = defineProps<{
   familiarId: string
   threadId?: string | null
+  /** Rendered inside the Space Strip's joined resizable popover instead of HubSideChat. */
+  embeddedPopover?: boolean
+  /** Which side of the trigger the embedded popover opened on, so free edges resize cleanly. */
+  side?: 'top' | 'right' | 'left'
 }>()
+
+const emit = defineEmits<{ close: [] }>()
 
 const sideChat = useHubSideChat()
 const threads = useSquadThreads()
 const squadStatus = useSquadStatusStore()
 squadStatus.ensureLoaded()
+
+const popoverResize = props.embeddedPopover
+  ? usePopoverResize({
+      storageKey: 'kleron:familiar-thread-popover-size',
+      defaultSize: { width: 560, height: 680 },
+      minSize: { width: 360, height: 360 }
+    })
+  : null
+const horizontalEdge = computed<'left' | 'right'>(() => (props.side === 'left' ? 'left' : 'right'))
+
+function closeView(): void {
+  if (props.embeddedPopover) emit('close')
+  else sideChat.close()
+}
 
 const fallbackEntry = computed<SquadRosterEntry>(() => ({
   id: props.familiarId,
