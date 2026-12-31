@@ -1,173 +1,180 @@
 <template>
-  <!-- Pinned hairline Mission header with zero-layout-shift floating UPopover milestone list,
-       Auto-resume toggle, and interrupted/paused resume banner. -->
+  <!-- Floating centered Mission capsule with zero-layout-shift UPopover milestone list,
+       Auto-resume toggle, and nested interrupted/paused resume banner. -->
   <div
     data-mission-top-bar
-    class="shrink-0"
+    class="shrink-0 px-6 pt-3 pb-1"
   >
     <div
-      class="flex items-center justify-between gap-3 border-b border-default/70 bg-canvas/85 px-4 py-2 backdrop-blur-sm"
+      class="fx-card mx-auto flex w-fit max-w-full flex-col overflow-hidden rounded-2xl bg-default/90 ring-1 ring-default backdrop-blur-md"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <slot name="leading" />
+      <div class="flex min-w-0 items-center gap-2.5 px-3 py-1.5">
+        <div class="flex min-w-0 items-center gap-2">
+          <slot name="leading" />
 
-        <UPopover
-          v-if="mission"
-          v-model:open="milestonesOpen"
-          :content="{ align: 'start', side: 'bottom', sideOffset: 6 }"
-        >
-          <button
-            type="button"
-            data-mission-milestones-trigger
-            class="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-elevated/70 focus-visible:outline-2 focus-visible:outline-primary"
+          <UPopover
+            v-if="mission"
+            v-model:open="milestonesOpen"
+            :content="{ align: 'start', side: 'bottom', sideOffset: 8 }"
+          >
+            <button
+              type="button"
+              data-mission-milestones-trigger
+              class="flex min-w-0 max-w-full items-center gap-2 rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-elevated/70 focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <UIcon
+                name="i-tabler-target-arrow"
+                class="size-4 shrink-0 text-primary"
+              />
+              <span class="type-item-title max-w-xs truncate text-highlighted sm:max-w-md">
+                {{ mission.title }}
+              </span>
+              <span
+                class="shrink-0 text-xs tabular-nums text-muted"
+                data-mission-progress
+              >
+                · {{ doneCount }} of {{ totalCount }} complete
+              </span>
+              <UIcon
+                name="i-tabler-chevron-down"
+                class="size-3.5 shrink-0 text-muted transition-transform duration-150"
+                :class="milestonesOpen && 'rotate-180'"
+              />
+            </button>
+
+            <template #content>
+              <div
+                data-mission-milestones-overlay
+                class="w-96 max-w-[calc(100vw-2rem)] p-1.5"
+              >
+                <div
+                  v-if="mission.milestones.length === 0"
+                  class="px-3 py-4 text-center text-xs text-muted"
+                >
+                  No milestones yet — they will appear here once planned.
+                </div>
+                <ul
+                  v-else
+                  class="max-h-80 divide-y divide-default overflow-y-auto"
+                >
+                  <li
+                    v-for="ms in mission.milestones"
+                    :key="ms.id"
+                    class="flex items-start gap-2.5 px-2.5 py-2 transition-colors hover:bg-elevated/60"
+                    :data-mission-overlay-milestone="ms.id"
+                  >
+                    <button
+                      type="button"
+                      class="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left"
+                      @click="openMilestoneTarget(ms)"
+                    >
+                      <UIcon
+                        :name="milestoneStatusMeta(ms.status).icon"
+                        class="mt-0.5 size-4 shrink-0"
+                        :class="milestoneStatusMeta(ms.status).tone"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <p
+                          class="truncate text-xs"
+                          :class="
+                            ms.status === 'done'
+                              ? 'line-through text-muted'
+                              : 'font-medium text-highlighted'
+                          "
+                        >
+                          {{ ms.title }}
+                        </p>
+                        <p class="truncate text-xs text-muted">
+                          {{ targetLabel(ms) }}
+                        </p>
+                      </div>
+                    </button>
+                    <div
+                      v-if="ms.worktreePath || ms.settlementStatus"
+                      class="shrink-0"
+                      @click.stop
+                    >
+                      <MissionSettlementBadge
+                        :status="ms.settlementStatus"
+                        :has-worktree="Boolean(ms.worktreePath)"
+                        :show-actions="ms.status === 'done' && Boolean(ms.worktreePath)"
+                        :busy-mode="missionsStore.settlingByMilestone[ms.id] ?? null"
+                        @settle="onSettle(ms, $event)"
+                      />
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </template>
+          </UPopover>
+
+          <div
+            v-else-if="pendingDraft"
+            class="flex min-w-0 items-center gap-2 px-1"
+            data-mission-draft-header
           >
             <UIcon
               name="i-tabler-target-arrow"
               class="size-4 shrink-0 text-primary"
             />
-            <span class="type-item-title truncate text-highlighted">
-              {{ mission.title }}
+            <span class="type-item-title max-w-xs truncate text-highlighted sm:max-w-md">
+              {{ draftTitle }}
             </span>
-            <span
-              class="shrink-0 text-xs tabular-nums text-muted"
-              data-mission-progress
-            >
-              · {{ doneCount }} of {{ totalCount }} complete
-            </span>
-            <UIcon
-              name="i-tabler-chevron-down"
-              class="size-3.5 shrink-0 text-muted transition-transform duration-150"
-              :class="milestonesOpen && 'rotate-180'"
+            <UBadge
+              label="Draft"
+              color="primary"
+              variant="subtle"
+              size="xs"
             />
-          </button>
-
-          <template #content>
-            <div
-              data-mission-milestones-overlay
-              class="w-96 max-w-[calc(100vw-2rem)] p-1.5"
-            >
-              <div
-                v-if="mission.milestones.length === 0"
-                class="px-3 py-4 text-center text-xs text-muted"
-              >
-                No milestones yet — they will appear here once planned.
-              </div>
-              <ul
-                v-else
-                class="max-h-80 divide-y divide-default overflow-y-auto"
-              >
-                <li
-                  v-for="ms in mission.milestones"
-                  :key="ms.id"
-                  class="flex items-start gap-2.5 px-2.5 py-2 transition-colors hover:bg-elevated/60"
-                  :data-mission-overlay-milestone="ms.id"
-                >
-                  <button
-                    type="button"
-                    class="flex min-w-0 flex-1 items-start gap-2.5 text-left cursor-pointer"
-                    @click="openMilestoneTarget(ms)"
-                  >
-                    <UIcon
-                      :name="milestoneStatusMeta(ms.status).icon"
-                      class="mt-0.5 size-4 shrink-0"
-                      :class="milestoneStatusMeta(ms.status).tone"
-                    />
-                    <div class="min-w-0 flex-1">
-                      <p
-                        class="truncate text-xs"
-                        :class="
-                          ms.status === 'done'
-                            ? 'line-through text-muted'
-                            : 'font-medium text-highlighted'
-                        "
-                      >
-                        {{ ms.title }}
-                      </p>
-                      <p class="truncate text-xs text-muted">
-                        {{ targetLabel(ms) }}
-                      </p>
-                    </div>
-                  </button>
-                  <div
-                    v-if="ms.worktreePath || ms.settlementStatus"
-                    class="shrink-0"
-                    @click.stop
-                  >
-                    <MissionSettlementBadge
-                      :status="ms.settlementStatus"
-                      :has-worktree="Boolean(ms.worktreePath)"
-                      :show-actions="ms.status === 'done' && Boolean(ms.worktreePath)"
-                      :busy-mode="missionsStore.settlingByMilestone[ms.id] ?? null"
-                      @settle="onSettle(ms, $event)"
-                    />
-                  </div>
-                </li>
-              </ul>
-            </div>
-          </template>
-        </UPopover>
-
-        <div
-          v-else-if="pendingDraft"
-          class="flex min-w-0 items-center gap-2"
-          data-mission-draft-header
-        >
-          <UIcon
-            name="i-tabler-target-arrow"
-            class="size-4 shrink-0 text-primary"
-          />
-          <span class="type-item-title truncate text-highlighted">
-            {{ draftTitle }}
-          </span>
-          <UBadge
-            label="Draft"
-            color="primary"
-            variant="subtle"
-            size="xs"
-          />
+          </div>
         </div>
+
+        <template v-if="mission">
+          <div
+            class="h-3.5 w-px shrink-0 bg-accented/70"
+            aria-hidden="true"
+          />
+          <div
+            class="flex shrink-0 items-center gap-2 pe-0.5"
+            data-mission-auto-resume
+          >
+            <span class="text-xs text-muted select-none">Auto-resume</span>
+            <USwitch
+              :model-value="mission.autoResume"
+              size="xs"
+              aria-label="Auto-resume"
+              :disabled="togglingAutoResume"
+              data-mission-auto-resume-switch
+              @update:model-value="onToggleAutoResume"
+            />
+          </div>
+        </template>
       </div>
 
       <div
-        v-if="mission"
-        class="flex shrink-0 items-center gap-2"
-        data-mission-auto-resume
+        v-if="showPauseBanner && mission"
+        data-mission-pause-banner
+        class="flex items-center justify-between gap-3 border-t border-warning/25 bg-warning/10 px-3.5 py-1.5 text-xs"
       >
-        <span class="text-xs text-muted select-none">Auto-resume</span>
-        <USwitch
-          :model-value="mission.autoResume"
+        <div class="flex min-w-0 items-center gap-2 text-default">
+          <UIcon
+            name="i-tabler-alert-triangle"
+            class="size-4 shrink-0 text-warning"
+          />
+          <span class="truncate">{{ pauseBannerText }}</span>
+        </div>
+        <UButton
+          label="Resume Mission"
+          icon="i-tabler-player-play"
           size="xs"
-          aria-label="Auto-resume"
-          :disabled="togglingAutoResume"
-          data-mission-auto-resume-switch
-          @update:model-value="onToggleAutoResume"
+          color="primary"
+          variant="solid"
+          class="shrink-0"
+          :loading="resuming"
+          data-mission-resume-btn
+          @click="onResumeMission"
         />
       </div>
-    </div>
-
-    <div
-      v-if="showPauseBanner && mission"
-      data-mission-pause-banner
-      class="flex items-center justify-between gap-3 border-b border-warning/25 bg-warning/5 px-4 py-2 text-xs"
-    >
-      <div class="flex min-w-0 items-center gap-2 text-default">
-        <UIcon
-          name="i-tabler-alert-triangle"
-          class="size-4 shrink-0 text-warning"
-        />
-        <span class="truncate">{{ pauseBannerText }}</span>
-      </div>
-      <UButton
-        label="Resume Mission"
-        icon="i-tabler-player-play"
-        size="xs"
-        color="primary"
-        variant="solid"
-        class="shrink-0"
-        :loading="resuming"
-        data-mission-resume-btn
-        @click="onResumeMission"
-      />
     </div>
   </div>
 </template>
