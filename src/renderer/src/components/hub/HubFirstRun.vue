@@ -20,7 +20,7 @@
         >
           {{
             step === 1
-              ? 'Connect an agent to get started. There are no Experience Modes to pick — Kleron starts quiet and your agent tunes panels and settings as you work.'
+              ? 'Connect an agent to get started. Kleron starts quiet and your agent tunes panels and settings as you work.'
               : 'Set your visual comfort and accessibility defaults. You can adjust anything later in Settings.'
           }}
         </p>

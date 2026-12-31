@@ -187,7 +187,9 @@ describe('HubFirstRun (WS73-11 / HB19)', () => {
     // Inline surface with zero modal dialog overlay.
     expect(w.find('[data-hub-first-run]').exists()).toBe(true)
     expect(w.find('[role="dialog"]').exists()).toBe(false)
-    expect(w.find('[data-first-run-subtitle]').text()).toContain('no Experience Modes')
+    const subtitle = w.find('[data-first-run-subtitle]').text()
+    expect(subtitle).toContain('Connect an agent to get started.')
+    expect(subtitle).not.toMatch(/experience mode/i)
 
     // Local CLIs, Antigravity (when enabled), Ollama, and hosted API providers render.
     expect(w.find('[data-provider-row="claude"] [data-provider-status="detected"]').exists()).toBe(
