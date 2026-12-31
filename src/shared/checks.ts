@@ -129,6 +129,16 @@ export interface CheckResult {
   /** Parsed failures, capped; `failureCount` is the full count. */
   failures: CheckFailure[]
   failureCount: number
+  /** One fingerprint per failure, uncapped and without line numbers: what a later run compares with. */
+  keys?: string[]
+  /**
+   * Failures an earlier run didn't have, capped; `freshCount` is the full
+   * count. Unset when no comparison was asked for or none was possible.
+   */
+  fresh?: CheckFailure[]
+  freshCount?: number
+  /** When the earlier run of this check began. A file changed since may hold someone else's error. */
+  comparedAt?: number
   /** Delegate summary or tail lines when parsing found nothing (failed checks only). */
   summary?: string[]
   digestSource?: CheckDigestSource
