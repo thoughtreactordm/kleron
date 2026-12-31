@@ -4,6 +4,7 @@
  * `invoke_subagent` into one spec shape, and returns `[]` for other tools.
  */
 
+import { isWriteTool, toolTarget } from '@shared/delegate/writtenFiles'
 import { cleanSubagentTitle } from './useSubagentStatus'
 import type { SubagentStep } from '@shared/streamEvents'
 
@@ -131,8 +132,6 @@ export interface SubagentProgress {
   writtenFiles: string[]
 }
 
-const WRITE_TOOL_PATTERN = /write|edit|file_change|replace/i
-
 export function subagentProgress(steps: readonly SubagentStep[] = []): SubagentProgress {
   if (!steps || steps.length === 0) {
     return { writtenFiles: [] }
@@ -151,19 +150,12 @@ export function subagentProgress(steps: readonly SubagentStep[] = []): SubagentP
 
   for (const step of steps) {
     if (step.kind === 'tool-use' && typeof step.toolName === 'string' && step.toolName.length > 0) {
-      const target = pickStr(
-        asRecord(step.toolInput),
-        'file_path',
-        'path',
-        'notebook_path',
-        'TargetFile',
-        'AbsolutePath'
-      )
+      const target = toolTarget(step.toolInput)
       lastTool = { name: step.toolName, ...(target ? { target } : {}) }
 
       if (
         target &&
-        WRITE_TOOL_PATTERN.test(step.toolName) &&
+        isWriteTool(step.toolName) &&
         (!step.callId || !failedCallIds.has(step.callId))
       ) {
         if (!seenFiles.has(target)) {

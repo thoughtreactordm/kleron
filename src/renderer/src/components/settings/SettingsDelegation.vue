@@ -8,6 +8,8 @@
           'agents.delegator.assertiveness',
           'agents.delegator.playbookWikiDoc',
           'agents.delegator.allowBash',
+          'agents.delegator.steering.enabled',
+          'agents.delegator.steering.mode',
           'agents.delegator.commandAllowlist',
           'agents.delegator.timeoutMinutes',
           'agents.delegator.idleTimeoutSeconds',
@@ -84,6 +86,28 @@
         <USwitch
           v-model="delegatorAllowBash"
           :disabled="!delegatorEnabled"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.steering.enabled')"
+        :label="label('agents.delegator.steering.enabled')"
+        :description="desc('agents.delegator.steering.enabled')"
+      >
+        <USwitch
+          v-model="delegatorSteeringEnabled"
+          :disabled="!delegatorEnabled"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('agents.delegator.steering.mode')"
+        :label="label('agents.delegator.steering.mode')"
+        :description="desc('agents.delegator.steering.mode')"
+      >
+        <SettingControl
+          setting-key="agents.delegator.steering.mode"
+          :items="steeringModeItems"
+          :disabled="!delegatorEnabled || !delegatorSteeringEnabled"
+          width-class="w-64"
         />
       </UFormField>
       <UFormField
@@ -190,16 +214,80 @@
         />
       </UFormField>
     </div>
+
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-3">
+        <UFormField
+          label="Delegate results"
+          description="Per model and job kind over the last 30 days. Pass rates count only checked jobs."
+        />
+        <UButton
+          variant="ghost"
+          size="xs"
+          icon="i-tabler-refresh"
+          :loading="resultsLoading"
+          aria-label="Refresh delegate results"
+          @click="loadResults"
+        />
+      </div>
+      <div
+        v-if="resultsError"
+        class="flex items-center gap-3"
+      >
+        <p class="text-sm text-error">Couldn't load delegate results: {{ resultsError }}</p>
+        <UButton
+          size="xs"
+          icon="i-tabler-refresh"
+          @click="loadResults"
+          >Retry</UButton
+        >
+      </div>
+      <UTable
+        v-else-if="resultsRows.length"
+        :data="resultsRows"
+        :columns="resultsColumns"
+      >
+        <template #jobKind-cell="{ row }">
+          {{ row.original.jobKind ?? '—' }}
+        </template>
+        <template #checksPassed-cell="{ row }">
+          {{ checksLabel(row.original) }}
+        </template>
+        <template #medianDurationMs-cell="{ row }">
+          {{ durationLabel(row.original.medianDurationMs) }}
+        </template>
+        <template #medianCalls-cell="{ row }">
+          {{ row.original.medianCalls ?? '—' }}
+        </template>
+      </UTable>
+      <p
+        v-else
+        class="text-sm text-muted"
+      >
+        No delegate jobs recorded in the last 30 days.
+      </p>
+    </div>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import type { TableColumn } from '@nuxt/ui'
+import {
+  lacksChecks,
+  MIN_CHECKED_FOR_RATE,
+  NO_CHECKS_LABEL,
+  type DelegateResultsRow
+} from '@shared/delegate/results'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
-import type { DelegateStopPolicy, DelegatorAssertiveness } from '@shared/settings/types'
+import type {
+  DelegateSteeringMode,
+  DelegateStopPolicy,
+  DelegatorAssertiveness
+} from '@shared/settings/types'
 import {
   DEFAULT_DELEGATE_COMMAND_ALLOWLIST,
   normalizeCommandAllowlist
@@ -290,6 +378,7 @@ const playbookWikiItems = computed(() => {
 })
 
 const delegatorAllowBash = settingModel('agents.delegator.allowBash')
+const delegatorSteeringEnabled = settingModel('agents.delegator.steering.enabled')
 
 // The stored list is normalized on the way out (trim, dedupe, drop empties) so
 // what the tag editor shows is exactly what `commandPolicy` will match on.
@@ -319,7 +408,59 @@ const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
   { label: 'Force — imperative + disable native subagents', value: 'force' }
 ]
 
+const steeringModeItems: { label: string; value: DelegateSteeringMode }[] = [
+  { label: 'Enforce: apply the defaults', value: 'enforce' },
+  { label: 'Warn: only report them', value: 'warn' }
+]
+
 const exposePreviewTool = settingModel('agents.delegator.router.exposePreviewTool')
+
+const resultsRows = ref<DelegateResultsRow[]>([])
+const resultsError = ref<string | null>(null)
+const resultsLoading = ref(false)
+
+const resultsColumns: TableColumn<DelegateResultsRow>[] = [
+  { accessorKey: 'model', header: 'Model' },
+  { accessorKey: 'jobKind', header: 'Kind' },
+  { accessorKey: 'jobs', header: 'Jobs' },
+  { accessorKey: 'finishedCleanly', header: 'Finished cleanly' },
+  { accessorKey: 'checksPassed', header: 'Checks passed' },
+  { accessorKey: 'medianDurationMs', header: 'Median time' },
+  { accessorKey: 'medianCalls', header: 'Median calls' }
+]
+
+function checksLabel(row: DelegateResultsRow): string {
+  if (lacksChecks(row, resultsRows.value)) return NO_CHECKS_LABEL
+  if (row.checksRun === 0) return '—'
+  const pct =
+    row.checksRun >= MIN_CHECKED_FOR_RATE
+      ? ` (${Math.round((row.checksPassed / row.checksRun) * 100)}%)`
+      : ''
+  return `${row.checksPassed}/${row.checksRun}${pct}`
+}
+
+function durationLabel(ms: number | null): string {
+  if (ms === null) return '—'
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  return `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`
+}
+
+async function loadResults(): Promise<void> {
+  resultsLoading.value = true
+  resultsError.value = null
+  try {
+    resultsRows.value = (await window.api.delegateResultsSummary?.()) ?? []
+  } catch (err) {
+    resultsError.value = err instanceof Error ? err.message : String(err)
+    resultsRows.value = []
+  } finally {
+    resultsLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadResults()
+})
 
 const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
   { label: 'Cancel all — running and queued', value: 'cancel-all' },

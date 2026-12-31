@@ -390,6 +390,42 @@ describe('Queued delegate rows (WS21-20)', () => {
     expect(offers(makeDelegateTask('dlg-1', 'abandoned', { rerunId: 'dlg-2' }))).toBe(false)
   })
 
+  it('shows where the post-write checks stand once they report on a finished job', async () => {
+    setActivePinia(createPinia())
+    const store = useBackgroundTasksStore()
+    const conv = 'detached:test-conv'
+    const event = { agentId: conv, timestamp: Date.now(), message: 'dlg-1' }
+    store.ingestEvent({
+      ...event,
+      type: 'agent:task-started',
+      backgroundTask: makeDelegateTask('dlg-1', 'running')
+    })
+    store.ingestEvent({
+      ...event,
+      type: 'agent:task-done',
+      backgroundTask: makeDelegateTask('dlg-1', 'done')
+    })
+    store.ingestEvent({
+      ...event,
+      type: 'agent:task-updated',
+      backgroundTask: {
+        // Without the prompt, as main sends it: the card keeps the one it has.
+        ...makeDelegateTask('dlg-1', 'done', { subagent: undefined }),
+        checks: { state: 'failed', gates: [{ name: 'test', passed: false, summary: 'boom' }] }
+      }
+    })
+    const task = store.subagentTask(conv, 'dlg-1')
+    expect(task?.subagent?.prompt).toBe('Do work dlg-1')
+    expect(store.tasksFor(conv)).toHaveLength(0)
+
+    const spec: SubagentSpec = { source: 'kleron-delegate', prompt: 'Do work dlg-1' }
+    const { wrapper } = mountInApp(ChatSubagentCard, { props: { spec, task } })
+    expect(wrapper.text()).toContain('Checks failed')
+    await wrapper.find('[aria-label="Checks failed: show details"]').trigger('click')
+    expect(document.body.textContent).toContain('boom')
+    wrapper.unmount()
+  })
+
   it('ChatWaitingBar counts running and queued subagents accurately in its headline', () => {
     const tasks: BackgroundTask[] = [
       makeDelegateTask('dlg-1', 'running'),
