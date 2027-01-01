@@ -1,3 +1,4 @@
+import { startStartupSpan } from '@renderer/diagnostics/install'
 import { useCodeStore } from '@renderer/stores/code'
 import { useCommandRegistry } from '../useCommandRegistry'
 import { useEditorPanel } from '../useEditorPanel'
@@ -51,9 +52,14 @@ export function useEditorCommands(): void {
 
   requestIdleCallback(
     () => {
-      install().catch((err) => {
-        console.error('[editor] could not load the editor command palette entries', err)
-      })
+      // Loading CodeMirror can block the window for a while, and a packaged build's slow frames
+      // carry no script names, so this span is what names it.
+      const endSpan = startStartupSpan('editor.commands')
+      install()
+        .catch((err) => {
+          console.error('[editor] could not load the editor command palette entries', err)
+        })
+        .finally(endSpan)
     },
     { timeout: 3000 }
   )

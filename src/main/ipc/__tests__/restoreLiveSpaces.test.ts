@@ -15,7 +15,10 @@ const h = vi.hoisted(() => ({
   claimedElsewhere: new Set<string>(),
   setVisibleSpace: vi.fn(),
   syncUserServerProjectRoot: vi.fn(),
-  record: vi.fn()
+  record: vi.fn(),
+  watched: [] as string[],
+  protectBoard: vi.fn(async () => {}),
+  startFileWatcher: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -62,7 +65,14 @@ vi.mock('../../services/chatDbRouting', () => ({ chatDbRouter: {} }))
 vi.mock('../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 vi.mock('../../preview/PreviewSessionManager', () => ({ getPreviewSessionManager: vi.fn() }))
 vi.mock('../../services/ChatDatabase', () => ({ closeChatDatabase: vi.fn() }))
-vi.mock('../../services/pmWatchers', () => ({ syncPmWatchers: () => [] }))
+vi.mock('../../services/pmWatchers', () => ({
+  syncPmWatchers: (roots: string[]) => {
+    const started = roots.filter((r) => !h.watched.includes(r))
+    h.watched = [...roots]
+    return started
+  },
+  protectBoard: h.protectBoard
+}))
 vi.mock('../kanbanHandlers', () => ({ maybeAutoInitKanban: vi.fn() }))
 vi.mock('../wikiHandlers', () => ({ maybeAutoInitWiki: vi.fn() }))
 vi.mock('../../services/TaskWorktreeService', () => ({ pruneStaleBindings: vi.fn() }))
@@ -78,11 +88,12 @@ vi.mock('../../diagnostics/mainDiagnostics', () => ({
 }))
 
 const { registerProjectHandlers } = await import('../projectHandlers')
-const { restoreLiveSpacesInMain } = await import('../spaceLifecycle')
+const { dropWaitingSpaces, loadWaitingSpaces, restoreLiveSpacesInMain, spacesLoaded } =
+  await import('../spaceLifecycle')
 const { closeSpace, getVisibleSpaceId, listLiveSpaces } =
   await import('../../services/projectState')
 
-registerProjectHandlers({ start: vi.fn(), catchUpGitPoll: vi.fn() } as never)
+registerProjectHandlers({ start: h.startFileWatcher, catchUpGitPoll: vi.fn() } as never)
 
 let root: string
 const folder = (name: string): string => path.join(root, name)
@@ -105,9 +116,14 @@ beforeEach(() => {
   h.setVisibleSpace.mockClear()
   h.syncUserServerProjectRoot.mockClear()
   h.record.mockClear()
+  h.watched = []
+  h.protectBoard.mockReset().mockResolvedValue(undefined)
+  h.startFileWatcher.mockClear()
 })
 
 afterEach(() => {
+  dropWaitingSpaces()
+  vi.useRealTimers()
   for (const s of listLiveSpaces()) closeSpace(s.id, () => {})
   takeFailures()
   rmSync(root, { recursive: true, force: true })
@@ -220,5 +236,77 @@ describe('space diagnostics', () => {
       expect.objectContaining({ level: 'warn', msg: 'refused: unknown' })
     ])
     expect(lines('space:hide')).toEqual([expect.objectContaining({ level: 'info', data: a })])
+  })
+})
+
+describe('spaces that load after the window', () => {
+  const names = (roots: string[]): string[] => roots.map((r) => path.basename(r))
+  const fileWatched = (): string[] => names(h.startFileWatcher.mock.lastCall?.[0] ?? [])
+
+  beforeEach(() => {
+    h.store.set('liveSpaces', { ids: ['id-a', 'id-b', 'id-c'], visible: 'id-b' })
+  })
+
+  it('watches only the visible space, and leaves board git work, until the window is up', () => {
+    restoreLiveSpacesInMain(true)
+    expect(names(h.watched)).toEqual(['b'])
+    expect(fileWatched()).toEqual(['b'])
+    expect(h.protectBoard).not.toHaveBeenCalled()
+  })
+
+  it('then loads the rest, and says when it is done', async () => {
+    restoreLiveSpacesInMain(true)
+    await loadWaitingSpaces()
+    await spacesLoaded()
+    expect(names(h.watched)).toEqual(['a', 'b', 'c'])
+    expect(fileWatched()).toEqual(['a', 'b', 'c'])
+    expect(h.protectBoard.mock.calls.map(([r]: unknown[]) => path.basename(r as string))).toEqual([
+      'b',
+      'a',
+      'c'
+    ])
+    const done = h.record.mock.calls.map(([r]) => r).find((r) => r.tag === 'space:load')
+    expect(done).toMatchObject({ level: 'info', data: { count: 2 } })
+  })
+
+  it('loads a waiting space at once when it is shown', async () => {
+    restoreLiveSpacesInMain(true)
+    await h.handlers.get('space:show')!({}, 'id-c')
+    expect(names(h.watched)).toEqual(['b', 'c'])
+  })
+
+  it('loads everything after the window when it opened on the Hub', async () => {
+    h.store.set('liveSpaces', { ids: ['id-a', 'id-b'], visible: null })
+    restoreLiveSpacesInMain(true)
+    expect(h.watched).toEqual([])
+    await loadWaitingSpaces()
+    expect(names(h.watched)).toEqual(['a', 'b'])
+  })
+
+  it('loads the rest by itself when the window never reports in', async () => {
+    vi.useFakeTimers()
+    restoreLiveSpacesInMain(true)
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(names(h.watched)).toEqual(['b'])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(names(h.watched)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('moves on when one space hangs', async () => {
+    vi.useFakeTimers()
+    h.protectBoard.mockReturnValue(new Promise(() => {}))
+    restoreLiveSpacesInMain(true)
+    void loadWaitingSpaces()
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect(names(h.watched)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('starts nothing more once the app quits', async () => {
+    vi.useFakeTimers()
+    restoreLiveSpacesInMain(true)
+    void loadWaitingSpaces()
+    dropWaitingSpaces()
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(names(h.watched)).toEqual(['b'])
   })
 })

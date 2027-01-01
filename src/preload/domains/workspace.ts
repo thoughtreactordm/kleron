@@ -39,6 +39,8 @@ export const workspaceApi = {
   spaceList: () => invokeIpc('space:list'),
   spaceOpen: (input: SpaceOpenInput) => invokeIpc('space:open', input),
   spaceShow: (id: string) => invokeIpc('space:show', id),
+  /** Boot has drawn the shown space: main can load the others. */
+  spaceWindowReady: (): void => sendIpc('space:window-ready'),
   spaceTakeRestoreFailures: () => invokeIpc('space:takeRestoreFailures'),
   spaceHide: (id?: string) => invokeIpc('space:hide', id),
   spaceSuspend: (id: string) => invokeIpc('space:suspend', id),

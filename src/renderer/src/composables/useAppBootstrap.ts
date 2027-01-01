@@ -388,7 +388,8 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
         )
       )
       registerBuiltinWidgets()
-      useWidgetStore().loadExternalWidgets()
+      const endWidgetSpan = startStartupSpan('widgets.load-external')
+      void useWidgetStore().loadExternalWidgets().finally(endWidgetSpan)
       registerAppCommands()
       initWikiKickoffResolver()
       previewSessionsStore.subscribeEvents()
@@ -412,11 +413,18 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
 
     opts.onReady()
 
+    const gridReady = spaceId ? layoutStore.whenGridRestored(spaceId).then(elapsed, elapsed) : null
+    const shownSpaceReady = Promise.all([chatReady, gridReady])
+    // The shown space is drawn and usable: main can load the other spaces and the Familiars.
+    void shownSpaceReady.then(() => window.api.spaceWindowReady())
+
     // CLI probes spawn several processes. Give the grid and chat first use of main.
     const capabilities = useCapabilitiesStore()
     const probe = window.requestIdleCallback(
       () => {
-        if (!capabilities.hydrated && !capabilities.isDetecting) void capabilities.hydrate()
+        if (capabilities.hydrated || capabilities.isDetecting) return
+        const endProbeSpan = startStartupSpan('capabilities.hydrate')
+        void capabilities.hydrate().finally(endProbeSpan)
       },
       { timeout: 1000 }
     )
@@ -430,19 +438,8 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     }
     // Measure the asynchronous finishes without gating the splash on either one.
     if (window.api.diagnosticsEnabled) {
-      const gridReady = spaceId
-        ? layoutStore.whenGridRestored(spaceId).then(
-            () => {
-              endGridSpan?.()
-              return elapsed()
-            },
-            () => {
-              endGridSpan?.()
-              return elapsed()
-            }
-          )
-        : null
-      const [chatMs, gridMs] = await Promise.all([chatReady, gridReady])
+      void gridReady?.then(() => endGridSpan?.())
+      const [chatMs, gridMs] = await shownSpaceReady
       diagEvent('perf:startup', 'renderer startup milestones', {
         timeOrigin: Math.round(performance.timeOrigin),
         mountedMs,

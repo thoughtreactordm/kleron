@@ -10,6 +10,8 @@ import {
   isSpaceLive,
   listLiveSpaces,
   openSpace,
+  spacesOwningRoot,
+  spacesWithPmRoot,
   showSpace,
   hideSpace,
   closeSpace,
@@ -54,7 +56,7 @@ import { chatDbRouter } from '../services/chatDbRouting'
 import { broadcast } from '../services/windowBroadcast'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
-import { syncPmWatchers } from '../services/pmWatchers'
+import { protectBoard, syncPmWatchers } from '../services/pmWatchers'
 import { maybeAutoInitKanban } from './kanbanHandlers'
 import { maybeAutoInitWiki } from './wikiHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
@@ -122,12 +124,101 @@ function validateProjectPath(p: string): void {
   }
 }
 
-export function syncWatchers(): void {
-  fileWatcher?.start(getLiveRoots())
-  for (const root of syncPmWatchers(getLivePmRoots())) {
-    maybeAutoInitKanban(root)
-    maybeAutoInitWiki(root)
+// Boot registers every space at once, but each one costs the main process about 0.1 s of watchers
+// and git calls. So only the visible space starts its watchers before the window is up. The others
+// wait in `waitingSpaces`, and the git work that isn't needed to draw waits in `afterWindow`.
+/** Loads the rest anyway when the window never reports in (a broken or hidden window). */
+const WINDOW_READY_FALLBACK_MS = 10_000
+/** A stuck git call in one space must not hold up the next one. */
+const SPACE_LOAD_CAP_MS = 2_000
+const SPACE_LOAD_GAP_MS = 50
+
+const waitingSpaces = new Set<SpaceId>()
+let booting = false
+let afterWindow: (() => Promise<unknown>)[] = []
+let windowReadyFallback: ReturnType<typeof setTimeout> | null = null
+let resolveSpacesLoaded: () => void = () => {}
+const spacesLoadedPromise = new Promise<void>((resolve) => (resolveSpacesLoaded = resolve))
+
+/** Resolves once every space brought back at boot is fully loaded. */
+export function spacesLoaded(): Promise<void> {
+  return spacesLoadedPromise
+}
+
+function onceWindowReady(task: () => Promise<unknown>): Promise<unknown> {
+  if (!booting) return task()
+  afterWindow.push(task)
+  return Promise.resolve()
+}
+
+/** Auto-init comes after the heal, or it would write an empty board over a wiped one. */
+async function settlePmRoot(root: string): Promise<void> {
+  await protectBoard(root)
+  maybeAutoInitKanban(root)
+  maybeAutoInitWiki(root)
+}
+
+/** Watch every live root except those only waiting spaces own. Resolves once new ones settle. */
+export function syncWatchers(): Promise<unknown> {
+  const loaded = (ids: SpaceId[]): boolean => ids.some((id) => !waitingSpaces.has(id))
+  fileWatcher?.start(getLiveRoots().filter((root) => loaded(spacesOwningRoot(root).spaceIds)))
+  const started = syncPmWatchers(
+    getLivePmRoots().filter((root) => loaded(spacesWithPmRoot(root).spaceIds))
+  )
+  return Promise.all(started.map((root) => onceWindowReady(() => settlePmRoot(root))))
+}
+
+function loadSpace(id: SpaceId): Promise<unknown> {
+  if (!waitingSpaces.delete(id)) return Promise.resolve()
+  const root = getSpaceEntry(id)?.kind === 'project' ? spaceRoot(id) : null
+  return Promise.all([
+    syncWatchers(),
+    root ? onceWindowReady(async () => pruneStaleBindings(root)) : null
+  ])
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The window is up: load what boot left waiting, one space at a time. */
+export async function loadWaitingSpaces(): Promise<void> {
+  if (!booting) return
+  booting = false
+  if (windowReadyFallback) clearTimeout(windowReadyFallback)
+  windowReadyFallback = null
+  const startedAt = Date.now()
+  const tasks = afterWindow
+  afterWindow = []
+  const load = async (id: SpaceId | null, work: () => Promise<unknown>): Promise<void> => {
+    try {
+      await Promise.race([work(), pause(SPACE_LOAD_CAP_MS)])
+    } catch (err) {
+      recordSpace('warn', 'space:load', 'loading a space after the window failed', id, {
+        error: serializeError(err)
+      })
+    }
   }
+  await load(getVisibleSpaceId(), () => Promise.all(tasks.map((task) => task())))
+  const count = waitingSpaces.size
+  for (;;) {
+    const [next] = waitingSpaces
+    if (!next) break
+    await pause(SPACE_LOAD_GAP_MS)
+    await load(next, () => loadSpace(next))
+  }
+  recordSpace('info', 'space:load', 'every space is loaded', null, {
+    count,
+    ms: Date.now() - startedAt
+  })
+  resolveSpacesLoaded()
+}
+
+/** Quit: start nothing more. */
+export function dropWaitingSpaces(): void {
+  booting = false
+  if (windowReadyFallback) clearTimeout(windowReadyFallback)
+  windowReadyFallback = null
+  waitingSpaces.clear()
+  afterWindow = []
 }
 
 function pointLspAtVisible(): void {
@@ -232,8 +323,8 @@ function openSpaceUnlogged(input: SpaceOpenInput): SpaceOpenResult {
 
   if (restored || (input.kind === 'workspace' && pm?.available)) persistCurrentWorkspace(workspace)
 
-  if (input.kind === 'project') void pruneStaleBindings(input.path)
-  syncWatchers()
+  waitingSpaces.add(entry.id)
+  if (!restoring) void loadSpace(entry.id)
   broadcastLiveSpaces()
   return { ok: true, spaceId: entry.id, unavailable: built.unavailable }
 }
@@ -244,6 +335,7 @@ export function showSpaceInMain(id: SpaceId): SpaceLifecycleResult {
 
 function showSpaceUnlogged(id: SpaceId): SpaceLifecycleResult {
   if (!showSpace(id)) return { ok: false, reason: 'unknown' }
+  void loadSpace(id)
 
   if (lspSpaceId !== id) pointLspAtVisible()
   languageServerManager.setVisibleSpace(id)
@@ -270,6 +362,7 @@ export function hideSpaceInMain(id?: SpaceId): SpaceLifecycleResult {
 async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
   const released = closeSpace(id, releaseProject)
   if (!released) return { ok: false, reason: 'unknown' }
+  waitingSpaces.delete(id)
 
   agentSessionService.stopWhere((conv) => chatDbRouter.projectFor(conv) === null)
   languageServerManager.closeSpace(id)
@@ -287,7 +380,7 @@ async function closeSpaceInMain(id: SpaceId): Promise<SpaceLifecycleResult> {
         error: serializeError(err)
       })
     })
-  syncWatchers()
+  void syncWatchers()
   if (lspSpaceId === id) pointLspAtVisible()
   broadcastLiveSpaces()
   return { ok: true }
@@ -354,6 +447,7 @@ export function restoreLiveSpacesInMain(reopen: boolean): void {
     ? restoreTargets(saved, activeProject)
     : { targets: [], visible: -1 }
   restoring = true
+  booting = true
   let shown: SpaceId | null = null
   try {
     targets.forEach((target, i) => {
@@ -393,6 +487,7 @@ export function restoreLiveSpacesInMain(reopen: boolean): void {
     if (shown) showSpaceInMain(shown)
   } finally {
     restoring = false
+    windowReadyFallback = setTimeout(() => void loadWaitingSpaces(), WINDOW_READY_FALLBACK_MS)
   }
   persistLiveSpaces()
 }

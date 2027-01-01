@@ -85,7 +85,7 @@ import { setBoardMirrorBaseDirResolver } from './services/BoardBackupService'
 import { FileOpsService } from './services/fileOps'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
-import { restoreLiveSpacesInMain } from './ipc/spaceLifecycle'
+import { dropWaitingSpaces, restoreLiveSpacesInMain, spacesLoaded } from './ipc/spaceLifecycle'
 import { registerHubDispatchHandlers } from './ipc/hubDispatchHandlers'
 import { registerHubVaultHandlers } from './ipc/hubVaultHandlers'
 import { registerMissionHandlers } from './ipc/missionHandlers'
@@ -376,7 +376,8 @@ app.whenReady().then(() => {
 
   restoreLiveSpacesInMain(settingsService.get('startup.reopenLastProject') ?? true)
 
-  installSquad()
+  // Familiars read every space's board, so they start once all of them are loaded and healed.
+  installSquad(spacesLoaded())
 
   pruneRouteLog()
 
@@ -423,6 +424,7 @@ app.on('before-quit', () => {
   checkRunner.shutdown()
   closeAllChatDatabases()
   closeRouteLogDatabase()
+  dropWaitingSpaces()
   fileWatcherService.stop()
   searchService.disposeAll()
   stopPmWatchers()

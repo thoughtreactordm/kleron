@@ -236,4 +236,20 @@ describe('BoardBackupService — git-wipe protection & auto-recovery', { timeout
     expect(restored.workstreams.map((w) => w.tag)).toEqual(['WS1'])
     expect(restored.workstreams[0].name).toBe('Healthy')
   })
+
+  it('rewrites only the mirrored cards that changed', async () => {
+    const cards = path.join(repoDir, '.kleron', 'board')
+    fs.mkdirSync(cards, { recursive: true })
+    for (const name of ['a', 'b']) fs.writeFileSync(path.join(cards, `${name}.md`), name)
+    await snapshotBoard(repoDir)
+    const [hash] = fs.readdirSync(mirrorBaseDir)
+    const mirrored = (name: string): string => path.join(mirrorBaseDir, hash, 'board', `${name}.md`)
+    const past = new Date('2020-01-01T00:00:00Z')
+    for (const name of ['a', 'b']) fs.utimesSync(mirrored(name), past, past)
+
+    fs.writeFileSync(path.join(cards, 'b.md'), 'changed')
+    await snapshotBoard(repoDir)
+    expect(fs.statSync(mirrored('a')).mtimeMs).toBe(past.getTime())
+    expect(fs.readFileSync(mirrored('b'), 'utf8')).toBe('changed')
+  })
 })
