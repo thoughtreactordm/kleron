@@ -5,7 +5,12 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { resolveWindowsExecutable, resolvePosixExecutable } from '../../platform'
+import {
+  createDirLister,
+  resolveWindowsExecutable,
+  resolvePosixExecutable,
+  type DirLister
+} from '../../platform'
 
 export interface NodeRuntime {
   command: string
@@ -78,6 +83,18 @@ export function findTypescriptLib(startDir: string): string | null {
   return entry ? path.dirname(entry) : null
 }
 
+let scanLister: DirLister | null = null
+
+/** Runs a synchronous `scan` whose `findExecutable` calls share one listing of each PATH entry. */
+export function withPathListings<T>(scan: () => T): T {
+  scanLister = createDirLister()
+  try {
+    return scan()
+  } finally {
+    scanLister = null
+  }
+}
+
 /**
  * Finds `name` in `extraDirs`, then `PATH`, via the platform resolvers: PATHEXT on win32, the
  * execute bit on POSIX. PATH is split with the host's rules because the resolvers serve the
@@ -93,7 +110,8 @@ export function findExecutable(
     extraDirs: [...extraDirs],
     pathEnv: env.PATH,
     pathExt: env.PATHEXT,
-    noCache: true
+    noCache: true,
+    dirLister: scanLister ?? undefined
   }
   return platform === 'win32'
     ? resolveWindowsExecutable(name, options)
