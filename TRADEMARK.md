@@ -63,6 +63,10 @@ resources/kleron-icon-hex-rounded.svg  # rounded variant of the hex logomark
 resources/trayTemplate.png             # system tray mark
 resources/trayTemplate@2x.png
 src/renderer/src/components/layout/Logo.vue  # Vue component that renders the logomark
+docs/images/kleron-mark.svg            # README / social hex mark
+docs/images/kleron-mark.png            # raster export of the mark
+docs/images/kleron-logo-light.svg      # wordmark + mark for light backgrounds
+docs/images/kleron-logo-dark.svg       # wordmark + mark for dark backgrounds
 ```
 
 The logomark's vector path is also inlined in the boot splash in `src/renderer/index.html` (the
