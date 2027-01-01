@@ -4,9 +4,12 @@ import { ref } from 'vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useOllamaCatalog } from '@renderer/composables/useOllamaCatalog'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import type { CatalogList } from '@shared/catalog/types'
 import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -77,6 +80,64 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     quickBtn?.click()
     await settle()
     expect(document.body.textContent).toContain('No favorites or recent models yet')
+  })
+
+  it('opens a model you do not have in the catalog, and never downloads it', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+    await settings.set('ollama.enabled', true)
+    const row = { id: 'new:7b', installed: false, trust: 'external', scores: [{ band: 'good' }] }
+    const ollamaPull = vi.fn()
+    stubWindowApi({
+      settingsSet: vi.fn(async () => ({ ok: true })),
+      ollamaPull,
+      ollamaDetect: vi.fn(async () => ({ installed: true, running: true })),
+      ollamaListModels: vi.fn(async () => ({ ok: true, result: [{ name: 'here:1b', size: 1 }] }))
+    })
+    await useOllamaModels().listInstalled()
+    useOllamaCatalog().catalog.value = { rows: [row], warnings: [] } as unknown as CatalogList
+    mountSelector(pinia, { brands: ['ollama'], selectedId: 'ollama:here:1b', open: true })
+    await settle()
+    findOptionByLabel('new:7b')?.click()
+    await settle()
+    expect(useOllamaCatalog().shownModel.value).toEqual({ id: 'new:7b' })
+    const navigation = useSettingsNavigationStore()
+    expect(navigation.isOpen).toBe(true)
+    expect(navigation.requestedSection).toBe('ollama')
+    expect(navigation.requestedQuery).toBeNull()
+    expect(ollamaPull).not.toHaveBeenCalled()
+    useOllamaCatalog().shownModel.value = null
+    useOllamaCatalog().catalog.value = null
+  })
+
+  it('tells a blocked model from one that waits for a review', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const settings = useSettingsStore()
+    await settings.set('ollama.enabled', true)
+    stubWindowApi({
+      settingsSet: vi.fn(async () => ({ ok: true })),
+      ollamaDetect: vi.fn(async () => ({ installed: true, running: true })),
+      ollamaListModels: vi.fn(async () => ({
+        ok: true,
+        result: ['here:1b', 'bad:1b', 'new:1b'].map((name) => ({ name, size: 1 }))
+      }))
+    })
+    await useOllamaModels().listInstalled()
+    const row = { installed: true, scores: [] }
+    useOllamaCatalog().catalog.value = {
+      rows: [
+        { ...row, id: 'bad:1b', trust: 'blocked' },
+        { ...row, id: 'new:1b', trust: 'quarantined' }
+      ],
+      warnings: []
+    } as unknown as CatalogList
+    mountSelector(pinia, { brands: ['ollama'], selectedId: 'ollama:here:1b', open: true })
+    await settle()
+    expect(findOptionByLabel('bad:1b')?.textContent).toContain('Blocked')
+    expect(findOptionByLabel('new:1b')?.textContent).toContain('Quarantined')
+    useOllamaCatalog().catalog.value = null
   })
 
   it('defaults to Quick page when quickCount > 0, renders Favorites and deduplicated Recent with brand suffix', async () => {

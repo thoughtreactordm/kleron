@@ -1,5 +1,6 @@
 import { AGENT_MEMORY_LIMIT_VALUES } from '../agentMemory'
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
+import { EVAL_BEST_BY } from '../catalog/evalPlan'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
 import { DEFAULT_KANBAN_CARD_PROPERTIES } from '../kanban'
@@ -2868,6 +2869,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
 
   {
+    key: 'ollama.enabled',
+    label: 'Use local models (Ollama)',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Off: Kleron never contacts or starts Ollama. No startup checks, model lists or local pickers.',
+    group: 'ollama',
+    agentAccess: 'write-gated'
+  },
+  {
     key: 'ollama.baseUrl',
     label: 'Server URL',
     valueType: 'string',
@@ -2911,6 +2922,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated'
   },
   {
+    key: 'ollama.delegateNumCtx',
+    label: 'Delegate Context Window',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    max: 131072,
+    step: 1024,
+    description: 'Context (num_ctx) for delegate jobs. 0 = the same as Context Window.',
+    group: 'ollama',
+    agentAccess: 'write-gated'
+  },
+  {
     key: 'ollama.keepAlive',
     label: 'Keep Alive',
     valueType: 'string',
@@ -2919,6 +2942,67 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'How long Ollama keeps a model loaded after a request (keep_alive). Default leaves it to Ollama (5 minutes).',
     group: 'ollama',
     agentAccess: 'write-gated'
+  },
+  {
+    key: 'ollama.diskBudgetMiB',
+    label: 'Model Disk Budget',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    max: 10485760,
+    step: 1024,
+    unit: 'GB',
+    description: 'Disk space models pulled in Kleron may use, in GB. 0 = no limit.',
+    group: 'ollama',
+    agentAccess: 'read' // a disk limit is the user's safeguard, so agents can't lift it
+  },
+  {
+    key: 'ollama.diskReserveMiB',
+    label: 'Free Disk Space to Keep',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    max: 10485760,
+    step: 1024,
+    unit: 'GB',
+    description:
+      'Free space a pull must leave, in GB. 0 = 5 GB when a budget is set, else no limit.',
+    group: 'ollama',
+    agentAccess: 'read' // a disk limit is the user's safeguard, so agents can't lift it
+  },
+  {
+    key: 'ollama.evalAutoEvict',
+    label: 'Remove Losing Models',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'After an evaluation, delete the losing models you agreed to. Only ones Kleron pulled.',
+    group: 'ollama',
+    agentAccess: 'read' // it lets models be deleted, so only the user turns it on
+  },
+  {
+    key: 'ollama.evalBestBy',
+    label: 'Best Model Means',
+    valueType: 'string',
+    default: 'speed',
+    description:
+      'Which correct model wins an evaluation: the fastest, the smallest, or a balance of both.',
+    group: 'ollama',
+    agentAccess: 'read', // it decides which models may be deleted, so only the user changes it
+    enum: [...EVAL_BEST_BY]
+  },
+  {
+    key: 'ollama.hwfit.manualVramMiB',
+    label: 'GPU Memory Override',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    max: 1048576,
+    step: 1024,
+    unit: 'GB',
+    description: 'GPU memory to assume when checking which models fit, in GB. 0 = detect it.',
+    group: 'ollama',
+    agentAccess: 'read'
   },
   {
     key: 'ollama.modelProfiles',

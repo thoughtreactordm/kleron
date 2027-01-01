@@ -520,6 +520,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { swallowTransient } from '@shared/errorStrategy'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { TIER_COLOR, TIER_LABEL } from '@renderer/utils/delegateTier'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
 import {
@@ -862,6 +863,7 @@ const ladderDnd = useOrderedGroups<Tier>({
 })
 
 const { agents, isAgentAvailable } = useAgentConfig()
+useOllamaModels().ensureModelsLoaded()
 
 /** Claude CLI aliases: always resolve to the current haiku / sonnet / opus. */
 const CLAUDE_ALIASES = ['haiku', 'sonnet', 'opus']

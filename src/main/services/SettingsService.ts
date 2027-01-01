@@ -8,6 +8,7 @@ import fs from 'fs'
 import path from 'path'
 import { EventEmitter } from 'events'
 import {
+  keepLocalModelsOn,
   legacyBriefSchedule,
   migrateStoredSettings,
   redactSecrets,
@@ -158,11 +159,12 @@ export class SettingsService extends EventEmitter {
     // Read before the migration drops the old brief's keys; the squad moves it into Orin's file.
     // Load runs twice at launch (diagnostics first), and the second read finds it migrated.
     this.legacyBrief = legacyBriefSchedule(raw) ?? this.legacyBrief
-    const migrated = migrateStoredSettings(raw)
+    const localModelsDecided = keepLocalModelsOn(raw)
+    const migrated = migrateStoredSettings(raw) || localModelsDecided
     this.userOverrides = raw as Partial<SettingsSchema>
 
     if (!fs.existsSync(this.filePath)) {
-      writeJsonFile(this.filePath, {})
+      writeJsonFile(this.filePath, raw)
     } else if (migrated) {
       recordDiagnostic({
         level: 'info',

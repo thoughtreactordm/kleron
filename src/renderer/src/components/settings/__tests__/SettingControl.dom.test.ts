@@ -96,6 +96,29 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     expect(wrapper.find('[data-setting-unit]').text()).toBe('s')
   })
 
+  it('applies displayScale to the number input: shows GB, stores MiB', async () => {
+    const mounted = mountInApp(SettingControl, {
+      props: {
+        settingKey: 'ollama.diskBudgetMiB',
+        control: 'input',
+        displayScale: 1 / 1024,
+        modelValue: 16384
+      }
+    })
+    wrapper = mounted.wrapper
+    await settle()
+    const input = wrapper.findComponent({ name: 'InputNumber' })
+    expect(input.exists()).toBe(true)
+    expect(input.props('modelValue')).toBe(16)
+    expect(input.props('max')).toBe(10240)
+
+    input.vm.$emit('update:modelValue', 8)
+    await settle()
+    expect(wrapper.findComponent(SettingControl).emitted('update:modelValue')?.at(-1)).toEqual([
+      8192
+    ])
+  })
+
   it('renders a segmented toggle group with ARIA radio semantics and keyboard navigation for concise enums', async () => {
     const mounted = mountInApp(SettingControl, {
       props: {
@@ -186,6 +209,29 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     inputNum.vm.$emit('update:modelValue', null)
     await settle()
     expect(settings.get('terminal.scrollback')).toBe(5000)
+  })
+
+  it('shows a size stored in MiB as GB and keeps it when the field is only visited', async () => {
+    const mounted = mountInApp(SettingControl, {
+      props: { settingKey: 'ollama.diskBudgetMiB', control: 'input', displayScale: 1 / 1024 }
+    })
+    wrapper = mounted.wrapper
+    const settings = useSettingsStore()
+    await settings.set('ollama.diskBudgetMiB', 10_000)
+    await settle()
+
+    const input = wrapper.find<HTMLInputElement>('input')
+    expect(input.element.value).toBe('9.766')
+    await input.trigger('focus')
+    await input.trigger('blur')
+    await settle()
+    expect(settings.get('ollama.diskBudgetMiB')).toBe(10_000)
+
+    // Half a gigabyte is a fair thing to ask for, and what is stored stays a whole number.
+    await input.setValue('1.55')
+    await input.trigger('blur')
+    await settle()
+    expect(settings.get('ollama.diskBudgetMiB')).toBe(1587)
   })
 
   it('supports displayScale and controlled v-model mode without mutating store', async () => {

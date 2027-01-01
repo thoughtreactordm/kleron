@@ -3,6 +3,7 @@ import {
   brandEfforts,
   clampEffort,
   clampEffortForBrand,
+  isThinkToggle,
   resolveEffectiveEffort,
   resolvePermissionMode,
   type EffortAgent
@@ -94,6 +95,34 @@ describe('resolveEffectiveEffort', () => {
   it('leaves agents without effort support untouched', () => {
     expect(resolveEffectiveEffort(noEffort, null, { ceiling: 'medium', ...hidden })).toBeNull()
     expect(resolveEffectiveEffort(null, 'high', { ceiling: 'medium', ...hidden })).toBe('high')
+  })
+})
+
+describe('Ollama thinking choices', () => {
+  const toggle = {
+    brand: 'ollama' as const,
+    supportsEffort: true,
+    validEfforts: ['none' as const, 'medium' as const]
+  }
+
+  it('sends exactly what was picked, whatever the ceiling', () => {
+    const low = { ceiling: 'low' as const, ...shown }
+    expect(resolveEffectiveEffort(toggle, 'medium', low)).toBe('medium')
+    expect(resolveEffectiveEffort(toggle, 'none', low)).toBe('none')
+    expect(resolveEffectiveEffort(toggle, null, low)).toBeNull()
+    expect(resolveEffectiveEffort(toggle, 'high', low)).toBeNull()
+    expect(resolveEffectiveEffort(toggle, 'none', { ceiling: 'low', ...hidden })).toBeNull()
+  })
+
+  it('does not carry Off over to an agent that has no Off', () => {
+    const open = { ceiling: 'unlimited' as const, ...shown }
+    expect(resolveEffectiveEffort(claude, 'none', open)).toBeNull()
+  })
+
+  it('tells a toggle from levels', () => {
+    expect(isThinkToggle(toggle)).toBe(true)
+    expect(isThinkToggle({ ...toggle, validEfforts: ['low', 'medium', 'high'] })).toBe(false)
+    expect(isThinkToggle(claude)).toBe(false)
   })
 })
 

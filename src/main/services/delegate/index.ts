@@ -25,7 +25,7 @@ import { widgetIdFromMcpServerName, widgetMcpAttribution } from '../../../shared
 import type { ToolDefinition } from '../../adapters/http-agentic/request'
 import { hashProjectPath } from '../ChatDatabase'
 import { WikiService, wikiService } from '../WikiService'
-import { ollamaRuntimeFor } from '../ollamaRuntime'
+import { delegateNumCtx, ollamaRuntimeFor } from '../ollamaRuntime'
 import type { OllamaRuntimeOverride } from '@shared/ollamaRuntime'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
@@ -44,7 +44,7 @@ import {
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
 import { getAdapter } from '../../../shared/adapters'
-import { ollamaKeepAliveValue } from '../../../shared/ollama'
+import { ollamaBaseUrl, ollamaKeepAliveValue } from '../../../shared/ollama'
 import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
@@ -328,15 +328,6 @@ function delegateTimeouts(requestedSeconds?: number): {
   return {
     timeoutMs: requestedMs ? Math.min(requestedMs, ceilingMs) : ceilingMs,
     idleTimeoutMs
-  }
-}
-
-function delegateNumCtx(): number | undefined {
-  try {
-    const n = settingsService.get('ollama.numCtx')
-    return typeof n === 'number' && n > 0 ? n : undefined
-  } catch {
-    return undefined
   }
 }
 
@@ -1077,7 +1068,7 @@ async function recordDelegateJob(record: DelegateJobRecord): Promise<void> {
 function localOllamaKey(id: string): string | undefined {
   try {
     if (parseDelegateId(id).brand !== 'ollama') return undefined
-    const url = new URL(settingsService.get('ollama.baseUrl') || 'http://localhost:11434')
+    const url = new URL(ollamaBaseUrl(settingsService.get('ollama.baseUrl')))
     const local = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(url.hostname)
     return local ? `ollama-local:${url.port || '11434'}` : undefined
   } catch {

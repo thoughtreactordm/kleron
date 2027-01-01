@@ -489,7 +489,9 @@ export function useGitActions(): UseGitActions {
       const description =
         err instanceof OllamaCallError && err.type === 'MODEL_NOT_FOUND'
           ? `Model not found. Update the model in Settings > Local Models.`
-          : 'Could not reach Ollama. Check Settings > Local Models.'
+          : err instanceof OllamaCallError && err.type !== 'UNKNOWN'
+            ? err.message
+            : 'Could not reach Ollama. Check Settings > Local Models.'
       notifyError({ title: 'Commit draft failed', error: err, description })
     } finally {
       draftLoading.value = false

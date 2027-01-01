@@ -7,6 +7,7 @@ import { useCapabilitiesStore } from '../capabilities'
 import { useAgentConfig } from '../../composables/useAgentConfig'
 import { useAntigravityModels } from '../../composables/useAntigravityModels'
 import { useKiroModels } from '../../composables/useKiroModels'
+import { useOllamaModels } from '../../composables/useOllamaModels'
 import { EMPTY_KIRO_CATALOG, type KiroCatalogResult } from '@shared/kiroCatalog'
 import type { AgentConfig } from '../../types'
 import type { CapabilityMap } from '@shared/capabilities'
@@ -477,5 +478,38 @@ describe('per-conversation composer selection', () => {
     expect(h.api.settingsSet).not.toHaveBeenCalled()
     expect(h.api.chatUpdateConversation).not.toHaveBeenCalled()
     expect(settings.get('chat.lastComposerSelection').agentId).toBe('claude-sonnet')
+  })
+})
+
+describe('local models turned off', () => {
+  it('an Ollama chat keeps its model; the draft and new chats do not use one', async () => {
+    setupHarness()
+    const chat = useChatStore()
+    const settings = useSettingsStore()
+    await settings.set('ollama.enabled', true)
+    const { installed, installedLoaded } = useOllamaModels()
+    installed.value = [{ name: 'qwen3:8b', size: 1, modified_at: '' }]
+    installedLoaded.value = true
+    try {
+      chat.setDraftFor('conv-A', 'x')
+      chat.setComposerAgent('conv-A', catalogAgent('ollama:qwen3:8b'))
+      chat.setComposerAgent(null, catalogAgent('ollama:qwen3:8b'))
+      await nextTick()
+
+      await settings.set('ollama.enabled', false)
+      installed.value = []
+      installedLoaded.value = false
+      await nextTick()
+
+      const { availableAgents } = useAgentConfig()
+      expect(availableAgents.value.some((a) => a.brand === 'ollama')).toBe(false)
+      expect(chat.agentConfigFor('conv-A')?.id).toBe('ollama:qwen3:8b')
+      expect(chat.agentConfigFor(null)?.brand).not.toBe('ollama')
+      chat.setDraftFor('conv-B', 'y')
+      expect(chat.agentConfigFor('conv-B')?.brand).not.toBe('ollama')
+    } finally {
+      installed.value = []
+      installedLoaded.value = false
+    }
   })
 })

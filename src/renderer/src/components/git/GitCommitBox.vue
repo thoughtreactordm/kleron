@@ -9,7 +9,10 @@
     />
 
     <div class="flex items-center gap-2">
-      <UTooltip :text="draftButtonTitle">
+      <UTooltip
+        v-if="localModelsOn"
+        :text="draftButtonTitle"
+      >
         <UButton
           size="xs"
           variant="ghost"
@@ -66,6 +69,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
+import { useSettingsStore } from '@renderer/stores/settings'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 const props = defineProps<{
@@ -75,6 +79,9 @@ const props = defineProps<{
 }>()
 
 const model = defineModel<string>({ required: true })
+
+/** Drafts are written by a local model, so there is nothing to offer while those are off. */
+const localModelsOn = computed(() => useSettingsStore().get('ollama.enabled') !== false)
 
 const emit = defineEmits<{
   (e: 'draft'): void

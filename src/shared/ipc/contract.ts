@@ -201,11 +201,29 @@ import type { McpLibraryResult } from '../mcpRegistry'
 import type { NotificationTarget, NotificationToast, NotifyRequest } from '../notifications'
 import type {
   OllamaDeleteResult,
+  OllamaError,
   OllamaInstallCommand,
   OllamaPullProgress,
   OllamaPullResult,
   OllamaStatus
 } from '../ollamaRegistry'
+import type {
+  AbCellSpec,
+  AbRunRecord,
+  AbRunSummary,
+  AbTaskSpec,
+  HwfitRecommendation
+} from '../ollamaHwfit'
+import type {
+  CatalogList,
+  EvalChoices,
+  EvalPlan,
+  EvalProgress,
+  EvalResult,
+  LedgerEntry,
+  LedgerTrust,
+  PullPreview
+} from '../catalog/types'
 import type { PermissionDecision } from '../permissions'
 import type { PopoutDispatch } from '../popout'
 import type {
@@ -699,16 +717,20 @@ export interface IpcInvokeMap {
     | { ok: false; error: { type: string; message: string; model?: string } }
 
   'ollama:listModels': () =>
-    | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
+    | {
+        ok: true
+        result: Array<{ name: string; size: number; modified_at: string; quarantined?: boolean }>
+      }
     | { ok: false; error: { type: string; message: string } }
 
   'ollama:modelCapabilities': (payload: { model: string }) => {
     tools: boolean
     thinking?: boolean
+    thinkLevels?: boolean
     contextLength?: number
     layerCount?: number
   }
-  'ollama:pull': (payload: { model: string }) => OllamaPullResult
+  'ollama:pull': (payload: { model: string; overrideToken?: string }) => OllamaPullResult
 
   'ollama:delete': (payload: { model: string }) => OllamaDeleteResult
 
@@ -725,6 +747,65 @@ export interface IpcInvokeMap {
   'ollama:installCommand': () => OllamaInstallCommand
 
   'ollama:openExternal': (url: string) => void
+
+  // Model catalog: listing and previewing never start a download.
+  'ollama:catalogList': (
+    force?: boolean
+  ) => { ok: true; result: CatalogList } | { ok: false; error: OllamaError }
+
+  'ollama:catalogPullPreview': (payload: {
+    model: string
+  }) => { ok: true; result: PullPreview } | { ok: false; error: OllamaError }
+
+  'ollama:ledgerTrust': (payload: {
+    model: string
+    trust: LedgerTrust
+    digest?: string
+  }) => { ok: true; result: LedgerEntry } | { ok: false; error: OllamaError }
+
+  'ollama:evalCyclePlan': (
+    payload: EvalChoices
+  ) => { ok: true; result: EvalPlan } | { ok: false; error: OllamaError }
+
+  'ollama:evalCycleStart': (
+    payload: EvalChoices & { runId: string }
+  ) => { ok: true; result: EvalResult } | { ok: false; error: OllamaError }
+
+  'ollama:evalCycleActive': () =>
+    | { ok: true; result: { runId: string; progress: EvalProgress | null } | null }
+    | { ok: false; error: OllamaError }
+
+  // Hardware-fit recommendation: advisory only, never writes settings.
+  'ollama:hwfit': () => HwfitRecommendation
+
+  'ollama:abRun': (payload: {
+    runId: string
+    cells: AbCellSpec[]
+    tasks: AbTaskSpec[]
+    blind?: boolean
+  }) =>
+    | { ok: true; result: AbRunRecord; saved: boolean }
+    | { ok: false; error: { type: string; message: string } }
+
+  'ollama:abActive': () =>
+    | {
+        ok: true
+        result: {
+          runId: string
+          progress: { cellIndex: number; taskId: string; done: boolean } | null
+        } | null
+      }
+    | { ok: false; error: { type: string; message: string } }
+
+  'ollama:abList': () => AbRunSummary[]
+
+  'ollama:abRead': (payload: { runId: string }) => AbRunRecord | null
+
+  'ollama:abExport': (payload: {
+    runId: string
+    overwrite?: boolean
+  }) =>
+    { ok: true; result: { path: string } } | { ok: false; error: { type: string; message: string } }
   'httpAgentic:listModels': (
     brand: AgentBrand,
     arg1: { force: boolean } | undefined
@@ -955,6 +1036,7 @@ export interface IpcInvokeMap {
     conversationId: string,
     mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
   ) => boolean
+  'claudeStream:setEffort': (conversationId: string, effort: ReasoningEffort | null) => boolean
   'claudeStream:respondToPermission': (
     conversationId: string,
     decision: PermissionDecision
@@ -1264,6 +1346,8 @@ export interface IpcSendMap {
   'notifications:notify': (req: NotifyRequest) => void
   'diag:report': (report: DiagReport) => void
   'ollama:pullAbort': (payload: { model: string }) => void
+  'ollama:abAbort': (payload: { runId: string }) => void
+  'ollama:evalCycleAbort': (payload: { runId: string }) => void
   'speech:synthesizeAbort': (payload: { id: string; provider: SpeechTtsProvider }) => void
   'speech:transcribeAbort': (payload: { id: string; provider: SpeechSttProvider }) => void
   'lsp:notify': (notification: LspNotification) => void
@@ -1333,6 +1417,24 @@ export interface IpcEventMap {
   'stream:idle-end': (payload: { conversationId: string; terminalId: string }) => void
   'chat:groups-changed': () => void
   'ollama:pullProgress': (payload: OllamaPullProgress) => void
+  'ollama:evalCycleProgress': (payload: EvalProgress) => void
+  'ollama:evalCycleDone': (payload: {
+    runId: string
+    result: EvalResult | null
+    error?: string
+  }) => void
+  'ollama:abProgress': (payload: {
+    runId: string
+    cellIndex: number
+    taskId: string
+    done: boolean
+  }) => void
+  'ollama:abDone': (payload: {
+    runId: string
+    record: AbRunRecord | null
+    saved: boolean
+    error?: string
+  }) => void
   'usage:update': (snapshot: ProviderUsageSnapshot) => void
   'kiro:catalogChanged': (result: KiroCatalogResult) => void
   'kleronMcp:interaction-cancelled': (payload: {

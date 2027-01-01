@@ -19,6 +19,7 @@ import type {
   UpsertSubagentRunInput
 } from '@shared/chatDb'
 import type { ChatPlacementReason } from '@shared/chatPlacement'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import type { PermissionDecision } from '@shared/permissions'
 import type { SessionStopReason } from '@shared/sessionStop'
 import type {
@@ -150,6 +151,8 @@ export const chatApi = {
     conversationId: string,
     mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
   ) => invokeIpc('claudeStream:setPermissionMode', conversationId, mode),
+  claudeStreamSetEffort: (conversationId: string, effort: ReasoningEffort | null) =>
+    invokeIpc('claudeStream:setEffort', conversationId, effort),
   claudeStreamRespondToPermission: (conversationId: string, decision: PermissionDecision) =>
     invokeIpc('claudeStream:respondToPermission', conversationId, decision),
   claudeStreamEnd: (conversationId: string, reason: SessionStopReason) =>

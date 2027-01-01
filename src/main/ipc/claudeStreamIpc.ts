@@ -54,6 +54,10 @@ export function registerClaudeStreamHandlers(): void {
     }
   )
 
+  handleIpc('claudeStream:setEffort', (_event, conversationId, effort) =>
+    agentSessionService.setEffort(conversationId, effort)
+  )
+
   handleIpc(
     'claudeStream:respondToPermission',
     (_event, conversationId: string, decision: PermissionDecision) => {

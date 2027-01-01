@@ -72,7 +72,16 @@
                   {{ brand.hint }}
                 </p>
               </div>
+              <UButton
+                v-if="brand.key === 'ollama' && !localModelsOn"
+                label="Turn on"
+                size="xs"
+                variant="soft"
+                data-first-run-local-models
+                @click="turnOnLocalModels"
+              />
               <UBadge
+                v-else
                 v-bind="STATUS_BADGES[brand.status]"
                 variant="subtle"
                 size="sm"
@@ -380,6 +389,9 @@ const STATUS_BADGES: Record<
   missing: { color: 'neutral', label: 'Not found' }
 }
 
+/** Local Ollama models are opt-in (off until the user turns them on). */
+const localModelsOn = computed(() => settingsStore.get('ollama.enabled') !== false)
+
 const isDetecting = computed(
   () => capStore.isDetecting || probingAntigravity.value || antigravity.loading.value
 )
@@ -443,19 +455,25 @@ const brands = computed<BrandRow[]>(() => {
   // Off by default: the opt-in lives in Settings, not onboarding.
   if (antigravity.enabled.value) rows.push(antigravityRow())
 
-  const ollamaCount = ollama.installed.value.length
+  const ollamaCount = !localModelsOn.value ? 0 : ollama.installed.value.length
   rows.push({
     key: 'ollama',
     label: 'Ollama (local)',
     icon: AGENT_BRAND_ICONS.ollama,
     status: ollamaCount > 0 ? 'detected' : 'missing',
-    hint:
-      ollamaCount > 0
+    hint: !localModelsOn.value
+      ? 'Runs models on this machine. Off until you turn it on.'
+      : ollamaCount > 0
         ? `${ollamaCount} local ${ollamaCount === 1 ? 'model' : 'models'} ready`
         : 'Start Ollama with at least one model pulled.'
   })
   return rows
 })
+
+async function turnOnLocalModels(): Promise<void> {
+  // The store reports a failed write itself.
+  if (await settingsStore.set('ollama.enabled', true)) await ollama.listInstalled()
+}
 
 interface ProviderRow {
   secretKey: SecretSettingKey

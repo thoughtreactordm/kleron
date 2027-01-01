@@ -128,14 +128,14 @@ describe('settings search registry', () => {
   })
 
   it('finds the moved loop settings individually in ollama (WS45-18 PR9)', () => {
-    const cases: Array<[string, string]> = [
-      ['temperature', 'agents.httpAgentic.temperature'],
-      ['num_ctx', 'ollama.numCtx'],
-      ['keep_alive', 'ollama.keepAlive']
+    const cases: Array<[string, string[]]> = [
+      ['temperature', ['agents.httpAgentic.temperature']],
+      ['num_ctx', ['ollama.numCtx', 'ollama.delegateNumCtx']],
+      ['keep_alive', ['ollama.keepAlive']]
     ]
-    for (const [term, key] of cases) {
+    for (const [term, keys] of cases) {
       const { matchedEntries, matchedSections } = useSettingsSearch(ref(term))
-      expect(matchedEntries.value).toEqual(new Set([key]))
+      expect(matchedEntries.value).toEqual(new Set(keys))
       expect(matchedSections.value).toEqual(new Set(['ollama']))
     }
   })

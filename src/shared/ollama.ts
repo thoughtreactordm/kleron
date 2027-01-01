@@ -1,3 +1,21 @@
+/** Default local Ollama daemon URL when `ollama.baseUrl` is blank. */
+export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434'
+
+/** Configured Ollama daemon URL, falling back to `DEFAULT_OLLAMA_BASE_URL` when unset. */
+export function ollamaBaseUrl(setting: unknown): string {
+  return typeof setting === 'string' && setting ? setting : DEFAULT_OLLAMA_BASE_URL
+}
+
+/** Whether the Ollama at this address runs on this computer. 0.0.0.0 is what OLLAMA_HOST is often set to. */
+export function isLoopbackUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    return ['localhost', '::1', '0.0.0.0'].includes(host) || /^127\.\d+\.\d+\.\d+$/.test(host)
+  } catch {
+    return false
+  }
+}
+
 // The stored value meaning 'send nothing, let Ollama decide'.
 export const OLLAMA_KEEP_ALIVE_DEFAULT = 'default'
 

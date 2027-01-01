@@ -32,7 +32,7 @@
             size="sm"
             class="flex-1"
             aria-label="Model to pull, e.g. qwen2.5-coder:7b"
-            @keydown.enter="pullSubmit"
+            @keydown.enter.prevent="pullSubmit"
           />
           <UButton
             label="Pull"
@@ -49,6 +49,13 @@
             @click="ollama.openExternal(LIBRARY_URL)"
           />
         </div>
+        <p
+          v-if="pullError"
+          class="mt-1 text-xs text-error"
+          role="alert"
+        >
+          {{ pullError }}
+        </p>
       </template>
 
       <template #icon-cell="{ row }">
@@ -84,7 +91,7 @@
           </div>
           <p
             v-else-if="row.original.pull"
-            class="truncate text-xs text-error"
+            class="break-words text-xs text-error"
           >
             {{ row.original.pull.error ?? 'The pull failed.' }}
           </p>
@@ -92,6 +99,11 @@
             v-else
             class="truncate text-xs text-muted"
           >
+            <span
+              v-if="row.original.quarantined"
+              class="text-warning"
+              >Quarantined ·</span
+            >
             {{ rowDetails(row.original) }}
           </p>
         </div>
@@ -192,6 +204,9 @@
 import { computed, onMounted, ref } from 'vue'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
+import { parseModelName } from '@shared/catalog/modelName'
+import { formatDiskSize } from '@shared/storage'
+import { useOllamaCatalog } from '@renderer/composables/useOllamaCatalog'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import type { InventoryEmpty, InventoryGroup } from '@renderer/composables/useInventoryList'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -219,6 +234,7 @@ interface ModelRow {
   id: string
   size?: number
   modifiedAt?: string
+  quarantined?: boolean
   pull?: PullState
 }
 
@@ -234,6 +250,7 @@ const groups = computed<InventoryGroup<ModelRow>[]>(() => {
     id: m.name,
     size: m.size,
     modifiedAt: m.modified_at,
+    quarantined: m.quarantined,
     pull: pullFor(m.name)
   }))
   // A pull shows as a row straight away; new models sit on top, under the pull input.
@@ -290,12 +307,17 @@ function menuItems(row: ModelRow): DropdownMenuItem[] {
 }
 
 const pullInput = ref('')
+const pullError = ref('')
+const { fetchTarget } = useOllamaCatalog()
 
+/** Opens the fetch dialog (mounted by the Local Models page), which checks and asks first. */
 function pullSubmit(): void {
-  const target = pullInput.value.trim()
-  if (!target) return
+  if (!pullInput.value.trim()) return
+  const parsed = parseModelName(pullInput.value)
+  pullError.value = parsed.ok ? '' : parsed.reason
+  if (!parsed.ok) return
+  fetchTarget.value = parsed.name
   pullInput.value = ''
-  retry(target)
 }
 
 /** The row shows progress or the error from here on, so the promise needs no handler. */
@@ -349,14 +371,9 @@ function rowDetails(row: ModelRow): string {
 
 function details(row: ModelRow): string {
   const parts: string[] = []
-  if (row.size !== undefined) parts.push(formatBytes(row.size))
+  if (row.size !== undefined) parts.push(formatDiskSize(row.size))
   if (row.modifiedAt) parts.push(formatModified(row.modifiedAt))
   return parts.join(' · ')
-}
-
-function formatBytes(n: number): string {
-  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`
-  return `${(n / 1024 ** 2).toFixed(0)} MB`
 }
 
 function formatModified(value: string): string {

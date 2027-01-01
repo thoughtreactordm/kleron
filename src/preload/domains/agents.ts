@@ -1,6 +1,8 @@
 import { invokeIpc, sendIpc, onIpc } from '../ipc'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { RunPricingRequest } from '@shared/agents/runCost'
+import type { EvalChoices, EvalProgress, EvalResult, LedgerTrust } from '@shared/catalog/types'
+import type { AbRunRecord } from '@shared/ollamaHwfit'
 import type { TierLadder } from '@shared/delegate/route'
 import type { KiroCatalogResult } from '@shared/kiroCatalog'
 import type { OllamaPullProgress } from '@shared/ollamaRegistry'
@@ -23,7 +25,9 @@ export const agentsApi = {
     invokeIpc('ollama:generate', { prompt, model, format, images }),
   ollamaListModels: () => invokeIpc('ollama:listModels'),
   ollamaModelCapabilities: (model: string) => invokeIpc('ollama:modelCapabilities', { model }),
-  ollamaPull: (model: string) => invokeIpc('ollama:pull', { model }),
+  // Ollama models (install / update / delete / detect)
+  ollamaPull: (model: string, overrideToken?: string) =>
+    invokeIpc('ollama:pull', { model, overrideToken }),
   ollamaPullAbort: (model: string) => sendIpc('ollama:pullAbort', { model }),
   onOllamaPullProgress: (callback: (payload: OllamaPullProgress) => void): (() => void) =>
     onIpc('ollama:pullProgress', callback),
@@ -40,6 +44,50 @@ export const agentsApi = {
     onIpc('usage:update', callback),
   ollamaInstallCommand: () => invokeIpc('ollama:installCommand'),
   ollamaOpenExternal: (url: string) => invokeIpc('ollama:openExternal', url),
+  ollamaCatalogList: (force?: boolean) => invokeIpc('ollama:catalogList', force),
+  ollamaCatalogPullPreview: (model: string) => invokeIpc('ollama:catalogPullPreview', { model }),
+  ollamaLedgerTrust: (model: string, trust: LedgerTrust, digest?: string) =>
+    invokeIpc('ollama:ledgerTrust', { model, trust, digest }),
+  ollamaEvalCyclePlan: (choices: EvalChoices) => invokeIpc('ollama:evalCyclePlan', choices),
+  ollamaEvalCycleStart: (payload: EvalChoices & { runId: string }) =>
+    invokeIpc('ollama:evalCycleStart', payload),
+  ollamaEvalCycleAbort: (runId: string) => sendIpc('ollama:evalCycleAbort', { runId }),
+  ollamaEvalCycleActive: () => invokeIpc('ollama:evalCycleActive'),
+  onOllamaEvalCycleProgress: (callback: (payload: EvalProgress) => void): (() => void) =>
+    onIpc('ollama:evalCycleProgress', callback),
+  onOllamaEvalCycleDone: (
+    callback: (payload: { runId: string; result: EvalResult | null; error?: string }) => void
+  ): (() => void) => onIpc('ollama:evalCycleDone', callback),
+  ollamaHwfit: () => invokeIpc('ollama:hwfit'),
+  ollamaAbRun: (payload: {
+    runId: string
+    cells: Array<{ model: string; numCtx?: number; think?: 'off' | 'on' | 'default' }>
+    tasks: Array<{
+      id: string
+      prompt: string
+      system?: string
+      expectTool?: string
+      expectText?: string
+    }>
+    blind?: boolean
+  }) => invokeIpc('ollama:abRun', payload),
+  ollamaAbAbort: (runId: string) => sendIpc('ollama:abAbort', { runId }),
+  ollamaAbActive: () => invokeIpc('ollama:abActive'),
+  onOllamaAbProgress: (
+    callback: (payload: { runId: string; cellIndex: number; taskId: string; done: boolean }) => void
+  ): (() => void) => onIpc('ollama:abProgress', callback),
+  onOllamaAbDone: (
+    callback: (payload: {
+      runId: string
+      record: AbRunRecord | null
+      saved: boolean
+      error?: string
+    }) => void
+  ): (() => void) => onIpc('ollama:abDone', callback),
+  ollamaAbList: () => invokeIpc('ollama:abList'),
+  ollamaAbRead: (runId: string) => invokeIpc('ollama:abRead', { runId }),
+  ollamaAbExport: (runId: string, overwrite?: boolean) =>
+    invokeIpc('ollama:abExport', { runId, overwrite }),
 
   // HTTP-agentic provider catalog (OpenRouter, …) — key-gated; NOT_CONFIGURED when unset.
   httpAgenticListModels: (brand: AgentBrand, force?: boolean) =>

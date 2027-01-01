@@ -1,4 +1,3 @@
-import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { ANTIGRAVITY_AGENT_PREFIX } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -51,9 +50,8 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     if (_initialized) return
     _initialized = true
 
-    useOllamaModels().listInstalled()
-    // Antigravity discovery is lazy by default (avoiding a ~120MB LS spawn on startup),
-    // but if the user's sticky composer selection is an Antigravity agent, load eagerly.
+    // Ollama, Antigravity and Kiro discovery is lazy, so launch contacts none of them,
+    // unless the user's sticky composer selection is one of theirs.
     const sticky = stickyComposerSelection()
     ensureModelsForAgent(sticky.agentId)
     // Otherwise only probe the install, so pickers can reserve the slot.

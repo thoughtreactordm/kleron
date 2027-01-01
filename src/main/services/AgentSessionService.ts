@@ -38,6 +38,7 @@ import type { SessionStopReason } from '@shared/sessionStop'
 import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import { squadToolGateFor } from '../familiar/squad/squadGate'
 import { squadThreadGateFor } from '../familiar/squad/squadThreads'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import {
   STREAM_TERMINAL_PREFIX,
   type ActiveTurnSnapshot,
@@ -78,6 +79,8 @@ interface AgentSessionImpl {
   /** `endCommands`: the user's own Stop, which may also end background commands. */
   interrupt(conversationId: string, opts?: InterruptOptions): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
+  /** Only for sessions that can change effort without a restart. */
+  setEffort?(conversationId: string, effort: ReasoningEffort | null): boolean
   pendingPermission?(conversationId: string): StreamEvent | undefined
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
   stop(conversationId: string, reason: SessionStopReason): void
@@ -315,6 +318,10 @@ export class AgentSessionService {
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
     return this.resolve(conversationId)?.setPermissionMode(conversationId, mode) ?? false
+  }
+
+  setEffort(conversationId: string, effort: ReasoningEffort | null): boolean {
+    return this.resolve(conversationId)?.setEffort?.(conversationId, effort) ?? false
   }
 
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean {

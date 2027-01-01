@@ -194,6 +194,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import type { DelegateStopPolicy, DelegatorAssertiveness } from '@shared/settings/types'
@@ -326,6 +327,7 @@ const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
 // Delegate-model options: every agent in the catalog whose brand can run as a delegate. Value is
 // the brand-qualified delegate id (`<brand>:<model>`) resolveDelegateModel expects.
 const { agents, isAgentAvailable } = useAgentConfig()
+useOllamaModels().ensureModelsLoaded()
 const delegateModelItems = computed(() => {
   const byBrand = new Map<AgentBrand, typeof agents.value>()
   for (const a of agents.value) {

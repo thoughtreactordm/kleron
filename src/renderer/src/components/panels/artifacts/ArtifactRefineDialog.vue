@@ -113,6 +113,7 @@
 import { computed, ref, watch } from 'vue'
 import AgentSelector from '../../shared/AgentSelector.vue'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { EXECUTOR_IDS, EXECUTOR_OPTIONS, executorOption, type ExecutorId } from '@shared/executors'
 import type { ArtifactRefineTarget } from '@shared/artifacts'
@@ -149,6 +150,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return
+    useOllamaModels().ensureModelsLoaded()
     instruction.value = ''
     remember.value = false
     const saved = String(settingsStore.get('artifacts.refineExecutor') ?? '')

@@ -1,8 +1,9 @@
 // Per-conversation state, focus and the conversation list.
 
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { OLLAMA_AGENT_PREFIX, useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { ensureModelsForAgent as ensureAntigravityModelsForAgent } from '@renderer/composables/useAntigravityModels'
 import { ensureKiroModelsForAgent } from '@renderer/composables/useKiroModels'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { reportCritical } from '@shared/errorStrategy'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -45,6 +46,7 @@ export function createChatState() {
   function ensureModelsForAgent(agentId: string | null | undefined): void {
     ensureAntigravityModelsForAgent(agentId)
     ensureKiroModelsForAgent(agentId)
+    if (agentId?.startsWith(OLLAMA_AGENT_PREFIX)) useOllamaModels().ensureModelsLoaded()
   }
   const settingsStore = useSettingsStore()
 
@@ -140,9 +142,14 @@ export function createChatState() {
   /** Last-used composer agent + effort. Empty agentId falls back to `chat.defaultModel`. */
   function stickyComposerSelection(): { agentId: string | null; effort: EffortLevel | null } {
     const sticky = settingsStore.get('chat.lastComposerSelection')
+    // A new chat never starts on a local model while those are turned off.
+    const usable = (id: string | null | undefined): string | null =>
+      id && (settingsStore.get('ollama.enabled') !== false || !id.startsWith(OLLAMA_AGENT_PREFIX))
+        ? id
+        : null
     const agentId =
-      sticky.agentId ||
-      (settingsStore.get('chat.defaultModel') as string) ||
+      usable(sticky.agentId) ||
+      usable(settingsStore.get('chat.defaultModel') as string) ||
       defaultAgent.value?.id ||
       null
     return { agentId, effort: parseEffort(sticky.effort) }

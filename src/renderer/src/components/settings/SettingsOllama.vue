@@ -9,159 +9,229 @@
   >
     <template #list="{ glowId, open }">
       <div class="space-y-8">
-        <div
-          v-show="vis('ollama.baseUrl')"
-          class="space-y-1"
+        <UFormField
+          v-show="vis('ollama.enabled') || (!ollamaEnabled && anyVis(...TOOL_ENTRIES))"
+          :id="settingRowId('ollama.enabled')"
+          :label="label('ollama.enabled')"
+          :description="desc('ollama.enabled')"
         >
-          <!-- The service: its state, Re-check, and the install actions while it's missing. -->
-          <UFormField
-            label="Ollama"
-            :description="serviceNote"
+          <USwitch v-model="ollamaEnabled" />
+        </UFormField>
+        <UTabs
+          v-if="ollamaEnabled && !filter"
+          v-model="tab"
+          :items="TABS"
+          :content="false"
+          variant="link"
+          size="sm"
+        />
+        <OllamaHardwareFit v-if="shows('fit')" />
+        <OllamaAbTest v-if="shows('compare')" />
+        <OllamaCatalogTab
+          v-if="shows('catalog')"
+          :filter="filter"
+        />
+        <OllamaFetchDialog v-if="ollamaEnabled" />
+        <div
+          v-show="shows('models')"
+          class="space-y-8"
+        >
+          <template v-if="ollamaEnabled">
+            <div
+              v-show="vis('ollama.baseUrl')"
+              class="space-y-1"
+            >
+              <!-- The service: its state, Re-check, and the install actions while it's missing. -->
+              <UFormField
+                label="Ollama"
+                :description="serviceNote"
+              >
+                <div class="flex items-center justify-end gap-2">
+                  <UButton
+                    v-if="status && !status.installed"
+                    label="Install Ollama"
+                    icon="i-tabler-download"
+                    size="sm"
+                    :loading="installBusy"
+                    @click="installOllama"
+                  />
+                  <UTooltip
+                    v-if="status && !status.installed"
+                    text="Open the download page"
+                  >
+                    <UButton
+                      icon="i-tabler-external-link"
+                      size="sm"
+                      variant="ghost"
+                      color="neutral"
+                      aria-label="Open the Ollama download page"
+                      @click="ollama.openExternal(DOWNLOAD_URL)"
+                    />
+                  </UTooltip>
+                  <UBadge
+                    :label="serviceBadge.label"
+                    :color="serviceBadge.color"
+                    variant="subtle"
+                    size="sm"
+                  />
+                  <UTooltip text="Check for Ollama again">
+                    <UButton
+                      icon="i-tabler-refresh"
+                      size="sm"
+                      variant="ghost"
+                      color="neutral"
+                      aria-label="Check for Ollama again"
+                      :loading="detecting"
+                      @click="recheck"
+                    />
+                  </UTooltip>
+                </div>
+              </UFormField>
+
+              <UFormField
+                :label="label('ollama.baseUrl')"
+                :description="desc('ollama.baseUrl')"
+              >
+                <UInput
+                  :model-value="settingsStore.get('ollama.baseUrl') as string"
+                  type="url"
+                  :placeholder="BASE_URL_PLACEHOLDER"
+                  class="w-64 font-mono"
+                  @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
+                />
+              </UFormField>
+            </div>
+
+            <SettingsOllamaModels
+              v-show="vis('ollama.model')"
+              :glow="glowId"
+              @open="open"
+            />
+
+            <div
+              v-show="vis('ollama.models')"
+              :id="settingRowId('ollama.models')"
+            >
+              <p class="type-section-label mb-1">{{ label('ollama.models') }}</p>
+              <p class="text-xs text-muted mb-2">
+                The model each background feature runs on. Unless you pick one, it uses the starred
+                default ({{ starredModel }}).
+              </p>
+              <OverrideField
+                v-for="feature in OVERRIDE_FEATURES"
+                :key="feature.id"
+                v-slot="{ inherited }"
+                :label="feature.label"
+                source="Default"
+                source-hint="Uses the model starred above. Pick another to set your own."
+                :inherited="starredModel"
+                :overridden="feature.id in modelOverrides"
+                @revert="setModelOverride(feature.id, undefined)"
+              >
+                <USelectMenu
+                  :model-value="modelOverrides[feature.id] ?? starredModel"
+                  :items="modelItems"
+                  value-key="value"
+                  :filter-fields="['label', 'description']"
+                  :search-input="{ placeholder: 'Search Ollama models…' }"
+                  size="sm"
+                  :loading="installedLoading"
+                  create-item
+                  :ui="{
+                    value: inherited ? 'text-muted' : undefined,
+                    content: 'min-w-72',
+                    viewport: 'max-h-60'
+                  }"
+                  class="w-64"
+                  @update:model-value="setModelOverride(feature.id, $event)"
+                  @create="setModelOverride(feature.id, $event)"
+                />
+              </OverrideField>
+            </div>
+          </template>
+
+          <div
+            v-show="
+              anyVis(
+                'agents.httpAgentic.temperature',
+                'ollama.numCtx',
+                'ollama.delegateNumCtx',
+                'ollama.keepAlive'
+              )
+            "
           >
-            <div class="flex items-center justify-end gap-2">
-              <UButton
-                v-if="status && !status.installed"
-                label="Install Ollama"
-                icon="i-tabler-download"
-                size="sm"
-                :loading="installBusy"
-                @click="installOllama"
-              />
-              <UTooltip
-                v-if="status && !status.installed"
-                text="Open the download page"
+            <p class="type-section-label mb-1">Local agent loop</p>
+            <p class="text-xs text-muted mb-2">
+              Kleron's own tool loop that drives Ollama, OpenRouter and Vercel AI Gateway models in
+              chat.
+            </p>
+            <UFormField
+              v-show="vis('agents.httpAgentic.temperature')"
+              :id="settingRowId('agents.httpAgentic.temperature')"
+              :label="label('agents.httpAgentic.temperature')"
+              :description="desc('agents.httpAgentic.temperature')"
+              :help="
+                temperatureSet
+                  ? 'Applies to every model without a temperature of its own in its runtime settings.'
+                  : 'Not set: Ollama models use their own temperature, other models use the value shown.'
+              "
+            >
+              <template
+                v-if="temperatureSet"
+                #hint
               >
                 <UButton
-                  icon="i-tabler-external-link"
-                  size="sm"
+                  label="Use default"
+                  icon="i-tabler-arrow-back-up"
+                  size="xs"
                   variant="ghost"
                   color="neutral"
-                  aria-label="Open the Ollama download page"
-                  @click="ollama.openExternal(DOWNLOAD_URL)"
+                  @click="resetTemperature"
                 />
-              </UTooltip>
-              <UBadge
-                :label="serviceBadge.label"
-                :color="serviceBadge.color"
-                variant="subtle"
-                size="sm"
+              </template>
+              <SettingControl
+                setting-key="agents.httpAgentic.temperature"
+                :format-value="(v) => v.toFixed(1)"
               />
-              <UTooltip text="Check for Ollama again">
-                <UButton
-                  icon="i-tabler-refresh"
-                  size="sm"
-                  variant="ghost"
-                  color="neutral"
-                  aria-label="Check for Ollama again"
-                  :loading="detecting"
-                  @click="recheck"
+            </UFormField>
+            <template v-if="ollamaEnabled">
+              <UFormField
+                v-show="vis('ollama.numCtx')"
+                :id="settingRowId('ollama.numCtx')"
+                :label="label('ollama.numCtx')"
+                :description="desc('ollama.numCtx')"
+              >
+                <SettingControl
+                  setting-key="ollama.numCtx"
+                  width-class="w-40"
                 />
-              </UTooltip>
-            </div>
-          </UFormField>
-
-          <UFormField
-            :label="label('ollama.baseUrl')"
-            :description="desc('ollama.baseUrl')"
-          >
-            <UInput
-              :model-value="settingsStore.get('ollama.baseUrl') as string"
-              type="url"
-              :placeholder="BASE_URL_PLACEHOLDER"
-              class="w-64 font-mono"
-              @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
-            />
-          </UFormField>
-        </div>
-
-        <SettingsOllamaModels
-          v-show="vis('ollama.model')"
-          :glow="glowId"
-          @open="open"
-        />
-
-        <div
-          v-show="vis('ollama.models')"
-          :id="settingRowId('ollama.models')"
-        >
-          <p class="type-section-label mb-1">{{ label('ollama.models') }}</p>
-          <p class="text-xs text-muted mb-2">
-            The model each background feature runs on. Unless you pick one, it uses the starred
-            default ({{ starredModel }}).
-          </p>
-          <OverrideField
-            v-for="feature in OVERRIDE_FEATURES"
-            :key="feature.id"
-            v-slot="{ inherited }"
-            :label="feature.label"
-            source="Default"
-            source-hint="Uses the model starred above. Pick another to set your own."
-            :inherited="starredModel"
-            :overridden="feature.id in modelOverrides"
-            @revert="setModelOverride(feature.id, undefined)"
-          >
-            <USelectMenu
-              :model-value="modelOverrides[feature.id] ?? starredModel"
-              :items="modelItems"
-              value-key="value"
-              :filter-fields="['label', 'description']"
-              :search-input="{ placeholder: 'Search Ollama models…' }"
-              size="sm"
-              :loading="installedLoading"
-              create-item
-              :ui="{
-                value: inherited ? 'text-muted' : undefined,
-                content: 'min-w-72',
-                viewport: 'max-h-60'
-              }"
-              class="w-64"
-              @update:model-value="setModelOverride(feature.id, $event)"
-              @create="setModelOverride(feature.id, $event)"
-            />
-          </OverrideField>
-        </div>
-
-        <div v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')">
-          <p class="type-section-label mb-1">Local agent loop</p>
-          <p class="text-xs text-muted mb-2">
-            Kleron's own tool loop that drives Ollama, OpenRouter and Vercel AI Gateway models in
-            chat.
-          </p>
-          <UFormField
-            v-show="vis('agents.httpAgentic.temperature')"
-            :id="settingRowId('agents.httpAgentic.temperature')"
-            :label="label('agents.httpAgentic.temperature')"
-            :description="desc('agents.httpAgentic.temperature')"
-          >
-            <SettingControl
-              setting-key="agents.httpAgentic.temperature"
-              :format-value="(v) => v.toFixed(1)"
-            />
-          </UFormField>
-          <UFormField
-            v-show="vis('ollama.numCtx')"
-            :id="settingRowId('ollama.numCtx')"
-            :label="label('ollama.numCtx')"
-            :description="desc('ollama.numCtx')"
-          >
-            <SettingControl
-              setting-key="ollama.numCtx"
-              width-class="w-40"
-            />
-          </UFormField>
-          <UFormField
-            v-show="vis('ollama.keepAlive')"
-            :id="settingRowId('ollama.keepAlive')"
-            :label="label('ollama.keepAlive')"
-            :description="desc('ollama.keepAlive')"
-          >
-            <USelect
-              v-model="keepAlive"
-              :items="KEEP_ALIVE_ITEMS"
-              value-key="value"
-              class="w-64"
-            />
-          </UFormField>
+              </UFormField>
+              <UFormField
+                v-show="vis('ollama.delegateNumCtx')"
+                :id="settingRowId('ollama.delegateNumCtx')"
+                :label="label('ollama.delegateNumCtx')"
+                :description="desc('ollama.delegateNumCtx')"
+              >
+                <SettingControl
+                  setting-key="ollama.delegateNumCtx"
+                  width-class="w-40"
+                />
+              </UFormField>
+              <UFormField
+                v-show="vis('ollama.keepAlive')"
+                :id="settingRowId('ollama.keepAlive')"
+                :label="label('ollama.keepAlive')"
+                :description="desc('ollama.keepAlive')"
+              >
+                <USelect
+                  v-model="keepAlive"
+                  :items="KEEP_ALIVE_ITEMS"
+                  value-key="value"
+                  class="w-64"
+                />
+              </UFormField>
+            </template>
+          </div>
         </div>
       </div>
     </template>
@@ -192,11 +262,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import type { TabsItem } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useOllamaCatalog } from '@renderer/composables/useOllamaCatalog'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -204,6 +276,10 @@ import { swallowTransient } from '@shared/errorStrategy'
 import { OLLAMA_KEEP_ALIVE_PRESETS } from '@shared/ollama'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import SettingsDrill from './SettingsDrill.vue'
+import OllamaAbTest from './OllamaAbTest.vue'
+import OllamaCatalogTab from './OllamaCatalogTab.vue'
+import OllamaFetchDialog from './OllamaFetchDialog.vue'
+import OllamaHardwareFit from './OllamaHardwareFit.vue'
 import OllamaModelRuntimePage from './OllamaModelRuntimePage.vue'
 import {
   normalizeOllamaModelProfiles,
@@ -211,6 +287,7 @@ import {
   setOllamaModelProfile,
   type OllamaModelProfile
 } from '@shared/ollamaRuntime'
+
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
 import SettingControl from './SettingControl.vue'
 import OverrideField from './OverrideField.vue'
@@ -251,6 +328,72 @@ function resetProfile(model: string): void {
   void settingsStore.set('ollama.modelProfiles', profiles)
 }
 
+const ollamaEnabled = computed<boolean>({
+  get: () => settingsStore.get('ollama.enabled') !== false,
+  set: (v: boolean) => {
+    void settingsStore.set('ollama.enabled', v).then(async (saved) => {
+      if (!saved) return
+      await ollama.listInstalled()
+      if (v) await recheck()
+      else await ollama.detect()
+    })
+  }
+})
+
+type OllamaTab = 'models' | 'catalog' | 'fit' | 'compare'
+
+const TABS: TabsItem[] = [
+  { label: 'Models', value: 'models' },
+  { label: 'Catalog', value: 'catalog' },
+  { label: 'Hardware fit', value: 'fit' },
+  { label: 'A/B test', value: 'compare' }
+]
+const CATALOG_ENTRIES = [
+  'ollama.catalog',
+  'ollama.evaluation',
+  'ollama.diskBudgetMiB',
+  'ollama.diskReserveMiB',
+  'ollama.evalAutoEvict',
+  'ollama.evalBestBy',
+  'ollama.hwfit.manualVramMiB'
+]
+/** The search entries of the tabs beside Models. */
+const TOOL_ENTRIES = ['ollama.hardwareFit', 'ollama.abTest', ...CATALOG_ENTRIES]
+
+const tab = ref<string | number>('models')
+
+const { shownModel } = useOllamaCatalog()
+watch(
+  shownModel,
+  (target) => {
+    if (!target) return
+    openModel.value = null
+    tab.value = 'catalog'
+  },
+  { immediate: true }
+)
+
+/** One tab at a time; a settings search shows every part that matched, without tabs. */
+function shows(id: OllamaTab): boolean {
+  if (id === 'models') return !ollamaEnabled.value || !!props.filter || tab.value === 'models'
+  if (!ollamaEnabled.value) return false
+  if (!props.filter) return tab.value === id
+  if (id === 'catalog') return anyVis(...CATALOG_ENTRIES)
+  return id === 'fit' ? vis('ollama.hardwareFit') : vis('ollama.abTest')
+}
+
+const temperatureSet = computed(() =>
+  settingsStore.overrideKeys.has('agents.httpAgentic.temperature')
+)
+
+async function resetTemperature(): Promise<void> {
+  try {
+    await settingsStore.reset('agents.httpAgentic.temperature')
+  } catch (error) {
+    notifyError({ title: "Couldn't reset the temperature", error })
+  }
+}
+
 const KEEP_ALIVE_ITEMS = [...OLLAMA_KEEP_ALIVE_PRESETS]
 
 const keepAlive = computed<string>({
@@ -277,7 +420,10 @@ const serviceBadge = computed<{ label: string; color: BadgeColor }>(() => {
   const s = status.value
   if (!s) return { label: 'Checking…', color: 'neutral' }
   if (!s.installed) return { label: 'Not installed', color: 'warning' }
-  return s.running ? { label: 'Running', color: 'success' } : { label: 'Stopped', color: 'neutral' }
+  if (s.running) return { label: 'Running', color: 'success' }
+  return s.remote
+    ? { label: 'Not reachable', color: 'warning' }
+    : { label: 'Stopped', color: 'neutral' }
 })
 
 const serviceNote = computed(() => {
@@ -285,12 +431,20 @@ const serviceNote = computed(() => {
   if (!s) return 'Runs models on this machine.'
   if (!s.installed) return installNote.value || 'Install Ollama to download and run local models.'
   const ver = s.version && s.version !== 'installed' ? `Version ${s.version}. ` : ''
+  if (s.remote) {
+    return s.running
+      ? `${ver}Runs models on another machine.`
+      : "Kleron can't reach it at the server address below. Check that Ollama is running there."
+  }
   if (!s.running) return `${ver}It starts the first time you pull or run a model.`
   return ver ? ver.trim() : 'Runs models on this machine.'
 })
 
 onMounted(() => {
-  void recheck()
+  if (ollamaEnabled.value) {
+    void recheck()
+    ollama.ensureModelsLoaded()
+  }
   void ollama
     .installCommand()
     .then((cmd) => {

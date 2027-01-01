@@ -10,6 +10,7 @@ const {
   listModels,
   probeModel,
   cachedModelNames,
+  isOllamaEnabled,
   resolveProvider,
   detectCapabilities,
   cachedCapabilities,
@@ -21,12 +22,14 @@ const {
   listModels: vi.fn(),
   probeModel: vi.fn(),
   cachedModelNames: vi.fn(),
+  isOllamaEnabled: vi.fn(() => true),
   resolveProvider: vi.fn(),
   detectCapabilities: vi.fn(),
   cachedCapabilities: vi.fn()
 }))
 
 vi.mock('../../OllamaService', () => ({
+  isOllamaEnabled,
   ollamaService: { listModels, probeModel, cachedModelNames }
 }))
 vi.mock('../../../adapters/http-agentic/providers/resolve', () => ({ resolveProvider }))
@@ -50,6 +53,7 @@ import {
 } from '../roster'
 
 beforeEach(() => {
+  isOllamaEnabled.mockReturnValue(true)
   detectCapabilities.mockResolvedValue({
     'cli.claude': { available: true },
     'cli.codex': { available: false },
@@ -344,5 +348,15 @@ describe('suggestRouterLadder', () => {
     expect(ladder.cheap).toContain('antigravity:gemini-3.8-flash-high')
     expect(ladder.strong).toContain('antigravity:gemini-3.1-pro-low')
     expect(ladder.standard).toContain('codex:gpt-6.2-sol')
+  })
+})
+
+describe('local models turned off', () => {
+  it('no ollama id is runnable, and the reason says why', async () => {
+    isOllamaEnabled.mockReturnValue(false)
+    listModels.mockRejectedValue(new Error('off'))
+    expect(await ladderRoster(['ollama:qwen3:8b'])).toEqual([
+      { id: 'ollama:qwen3:8b', runnable: false, reason: 'local models are turned off' }
+    ])
   })
 })

@@ -5,13 +5,20 @@ import type { AgentBrand } from '@shared/adapters/types'
 import { computed, ref, watch } from 'vue'
 import { KIRO_AGENT_PREFIX } from '@renderer/composables/useKiroModels'
 import { notifyError } from '@renderer/utils/notifyError'
-import { brandEfforts, resolveEffectiveEffort, withinCeiling } from '@shared/agents/chatBounds'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+import {
+  brandEfforts,
+  isThinkToggle,
+  resolveEffectiveEffort,
+  withinCeiling
+} from '@shared/agents/chatBounds'
 import type { ChatEffortCeiling } from '@shared/settings'
 import { isDraftKey } from './shared'
 import type { ComposerContext } from './context'
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the API is the inferred return; see ./context
 export function createComposer(c: ComposerContext) {
+  const { thinkEffortsFor } = useOllamaModels()
   const {
     _currentConvId,
     agentCommands,
@@ -62,9 +69,25 @@ export function createComposer(c: ComposerContext) {
   function resolveAgent(agentId: string | null): AgentConfig | null {
     if (agentId) {
       const found = getAgentById(agentId)
-      if (found && isAgentAvailable(found)) return found
+      if (found && isAgentAvailable(found)) return withThinking(found)
     }
-    return defaultAgent.value ?? null
+    return defaultAgent.value ? withThinking(defaultAgent.value) : null
+  }
+
+  // Kept per agent, so a watcher on the composer's agent sees the same object each time.
+  const thinkingAgents = new WeakMap<AgentConfig, AgentConfig>()
+
+  /** An Ollama agent with its model's thinking choices as effort, once those are known. */
+  function withThinking(agent: AgentConfig): AgentConfig {
+    if (agent.brand !== 'ollama' || !agent.model) return agent
+    const validEfforts = thinkEffortsFor(agent.model)
+    if (validEfforts.length === 0) return agent
+    let known = thinkingAgents.get(agent)
+    if (!known || known.validEfforts !== validEfforts) {
+      known = { ...agent, supportsEffort: true, validEfforts }
+      thinkingAgents.set(agent, known)
+    }
+    return known
   }
 
   /**
@@ -134,7 +157,13 @@ export function createComposer(c: ComposerContext) {
       if (!state.agentId) continue
       ensureModelsForAgent(state.agentId)
       const agent = getAgentById(state.agentId)
-      if (agent && isAgentAvailable(agent)) continue
+      // An unsent draft has nothing tied to its local model, so it moves on when
+      // those are turned off; a chat already on one stays and says why it can't send.
+      const draftOnLocalOff =
+        isDraftKey(key) &&
+        agent?.brand === 'ollama' &&
+        settingsStore.get('ollama.enabled') === false
+      if (agent && isAgentAvailable(agent) && !draftOnLocalOff) continue
       // A Kiro model the account no longer advertises keeps the brand and
       // moves to Kiro's default model, instead of the global default agent.
       const kiroCandidate = kiroFallbackFor(state.agentId)
@@ -257,6 +286,7 @@ export function createComposer(c: ComposerContext) {
   function effortOptionsFor(agent: AgentConfig | null): (EffortLevel | null)[] {
     const levels = brandEfforts(agent)
     if (levels.length === 0) return []
+    if (agent?.brand === 'ollama') return [null, ...levels]
     const ceiling = settingsStore.get('chat.effortCeiling') as ChatEffortCeiling
     const bounded = levels.filter((e) => withinCeiling(e, ceiling))
     return ceiling === 'unlimited' ? [null, ...bounded] : bounded
@@ -274,7 +304,9 @@ export function createComposer(c: ComposerContext) {
     const base = i === -1 ? 0 : i
     const next = cycle[(base + step + cycle.length) % cycle.length]
     selectedEffort.value = next
-    return { effort: next, label: EFFORT_LABELS[next ?? ''] ?? 'Default' }
+    const toggle = isThinkToggle(selectedAgent.value) && next !== null
+    const label = toggle ? (next === 'none' ? 'Off' : 'On') : EFFORT_LABELS[next ?? '']
+    return { effort: next, label: label ?? 'Default' }
   }
 
   function toggleFafo(): boolean {

@@ -35,4 +35,6 @@ export interface HttpProvider {
    * up, and the session drops to the marker grammar.
    */
   recoverToolRejection?(model: string, err: ProviderHttpError): Promise<boolean>
+  /** False when the user allowed `model` to chat but not to act. Unset means allowed. */
+  toolsAllowed?(model: string): boolean
 }

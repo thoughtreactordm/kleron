@@ -1,6 +1,7 @@
 // Per-model Ollama runtime profiles: the stored shape, its normalizer, and the one resolver every
 // Ollama request path uses.
 import { ollamaKeepAliveValue } from './ollama'
+import type { ReasoningEffort } from './modelCapabilities'
 
 export const OLLAMA_THINK_MODES = ['default', 'off', 'on', 'low', 'medium', 'high'] as const
 export type OllamaThinkMode = (typeof OLLAMA_THINK_MODES)[number]
@@ -307,6 +308,25 @@ export function resolveOllamaRuntime(
   }
 }
 
+/** Effort levels a chat can pick for an Ollama model: off and on, or gpt-oss's three levels. */
+export function ollamaThinkEfforts(facts: {
+  thinking?: boolean
+  thinkLevels?: boolean
+}): ReasoningEffort[] {
+  if (!facts.thinking) return []
+  return facts.thinkLevels ? ['low', 'medium', 'high'] : ['none', 'medium']
+}
+
+/** The runtime override for a picked effort; undefined keeps the model's own profile. */
+export function ollamaEffortRuntime(
+  effort: ReasoningEffort | undefined
+): OllamaRuntimeOverride | undefined {
+  if (effort === 'none') return { think: 'off' }
+  // 'medium' reads as on for a model without levels, see resolveOllamaRuntime.
+  if (effort === 'low' || effort === 'medium' || effort === 'high') return { think: effort }
+  return undefined
+}
+
 /** The `/api/chat` and `/api/generate` fields a resolved runtime contributes. */
 export function toOllamaWire(rt: ResolvedOllamaRuntime): {
   options: Record<string, number>
@@ -334,6 +354,11 @@ export function toOllamaWire(rt: ResolvedOllamaRuntime): {
     ...(rt.think !== undefined && { think: rt.think }),
     ...(rt.keepAlive !== undefined && { keep_alive: rt.keepAlive })
   }
+}
+
+/** A context setting in tokens; 0 is stored for automatic and reads as undefined. */
+export function delegateCtxSettingValue(raw: unknown): number | undefined {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined
 }
 
 /** Context sizes the profile editor offers, in tokens. */

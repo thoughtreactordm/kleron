@@ -183,6 +183,9 @@ describe('HubFirstRun (WS73-11 / HB19)', () => {
     mockAntigravityEnabled.value = true
     mockAntigravityInstalled.value = true
     const { wrapper: w } = await mountFirstRun(['cli.claude', 'cli.codex'])
+    expect(w.find('[data-provider-row="ollama"] [data-provider-status]').exists()).toBe(false)
+    await w.find('[data-first-run-local-models]').trigger('click')
+    await settle()
 
     // Inline surface with zero modal dialog overlay.
     expect(w.find('[data-hub-first-run]').exists()).toBe(true)

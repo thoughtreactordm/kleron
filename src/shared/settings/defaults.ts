@@ -345,11 +345,18 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'models.brandOrder': [],
   'models.hiddenBrands': [],
 
+  'ollama.enabled': false,
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'gemma3:4b',
   'ollama.models': {},
   'ollama.numCtx': 16384,
+  'ollama.delegateNumCtx': 0,
   'ollama.keepAlive': 'default',
+  'ollama.diskBudgetMiB': 0,
+  'ollama.diskReserveMiB': 0,
+  'ollama.evalAutoEvict': false,
+  'ollama.evalBestBy': 'speed',
+  'ollama.hwfit.manualVramMiB': 0,
   'ollama.modelProfiles': {},
 
   'openrouter.apiKey': '',

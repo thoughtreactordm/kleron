@@ -89,10 +89,11 @@
 
   <UInputNumber
     v-else-if="isNumeric"
-    :model-value="numericValue"
-    :min="resolvedMin"
-    :max="resolvedMax"
-    :step="resolvedStep"
+    :model-value="numericValue * scale"
+    :min="displayMin"
+    :max="displayMax"
+    :step="displayStep"
+    :step-snapping="scale === 1"
     :size="size"
     :disabled="disabled"
     :format-options="formatOptions"
@@ -145,7 +146,7 @@ const props = defineProps<{
   step?: number
   unit?: string
   /**
-   * Optional multiplier applied when displaying and typing a slider's value
+   * Optional multiplier applied when displaying and typing a value
    * (e.g. `0.001` to edit milliseconds as seconds, or `100` to edit 0–1 as %).
    */
   displayScale?: number
@@ -357,18 +358,25 @@ function onSliderUpdate(raw: number | number[] | undefined): void {
   commitValue(clampNumber(scalar), { debounceMs: SLIDER_DEBOUNCE_MS })
 }
 
+/** A scaled field shows a rounded number, so whole units come back whole. */
+function unscaled(raw: number): number {
+  const stored = raw / scale.value
+  return scale.value !== 1 && Number.isInteger(resolvedStep.value) ? Math.round(stored) : stored
+}
+
 function onNumberInputUpdate(raw: number | null | undefined): void {
+  const stored = typeof raw === 'number' ? unscaled(raw) : raw
   if (isControlled.value) {
-    if (typeof raw !== 'number' || Number.isNaN(raw)) {
+    if (typeof stored !== 'number' || Number.isNaN(stored)) {
       const fallback =
         typeof meta.value?.default === 'number' ? meta.value.default : resolvedMin.value
       if (fallback !== undefined) emit('update:modelValue', clampNumber(fallback))
       return
     }
-    emit('update:modelValue', clampNumber(raw))
+    emit('update:modelValue', clampNumber(stored))
     return
   }
-  const next = settingNumberValue(props.settingKey, raw)
+  const next = settingNumberValue(props.settingKey, stored)
   commitValue(next)
 }
 

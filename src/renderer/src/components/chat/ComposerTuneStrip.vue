@@ -13,7 +13,7 @@
         <UIcon
           name="i-tabler-brain"
           class="size-3.5"
-        />Effort
+        />{{ tuning.effortTitle.value }}
       </span>
       <UTabs
         v-model="effortValue"
@@ -30,7 +30,7 @@
         }"
       />
     </div>
-    <!-- Local models: the context window takes effort's place (ollama.numCtx). -->
+    <!-- Local models only: the context window (ollama.numCtx). -->
     <div
       v-if="tuning.showContext.value"
       class="flex flex-col gap-1"

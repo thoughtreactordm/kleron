@@ -1,0 +1,228 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-30",
+  "entries": [
+    {
+      "id": "qwen4:35b-a3b-q4_K_M",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "digest": "2590105c1e3ff8b0af8a47323af2ad954b1d4d547ff93b56ec765f9967d397cd",
+      "sizeBytes": 36981025364,
+      "contextLength": 1048576,
+      "paramsB": 56.4,
+      "activeParamsB": 3,
+      "capabilities": {
+        "vision": true,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/qwen4",
+      "measured": [
+        {
+          "hwLabel": "RTX 5080",
+          "ctx": 131072,
+          "tpsMedian": 47.05,
+          "tpsMin": 46.24,
+          "tpsMax": 47.85,
+          "nRuns": 2,
+          "measuredAt": "2026-12-20T02:20:33.752Z",
+          "provenance": "anecdotal"
+        },
+        {
+          "hwLabel": "RTX 5080",
+          "ctx": 32768,
+          "tpsMedian": 50.01,
+          "tpsMin": 48.38,
+          "tpsMax": 51.65,
+          "nRuns": 2,
+          "measuredAt": "2026-12-20T02:24:22.648Z",
+          "provenance": "anecdotal"
+        }
+      ]
+    },
+    {
+      "id": "qwen3-coder:30b",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "digest": "06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca",
+      "sizeBytes": 18556700761,
+      "contextLength": 262144,
+      "paramsB": 30.5,
+      "activeParamsB": 3.3,
+      "capabilities": {
+        "vision": false,
+        "tools": true,
+        "thinking": false
+      },
+      "sourceUrl": "https://ollama.com/library/qwen3-coder",
+      "measured": [
+        {
+          "hwLabel": "RTX 5080",
+          "ctx": 131072,
+          "tpsMedian": 47.94,
+          "tpsMin": 47.79,
+          "tpsMax": 48.08,
+          "nRuns": 2,
+          "measuredAt": "2026-12-20T02:20:33.752Z",
+          "provenance": "anecdotal"
+        },
+        {
+          "hwLabel": "RTX 5080",
+          "ctx": 32768,
+          "tpsMedian": 72.31,
+          "tpsMin": 68.66,
+          "tpsMax": 75.96,
+          "nRuns": 2,
+          "measuredAt": "2026-12-20T02:24:22.648Z",
+          "provenance": "anecdotal"
+        }
+      ]
+    },
+    {
+      "id": "devstral-small-2:24b",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "digest": "24277f07f62db8f9cb68e9dfc679ea1818a7fbac47a50eff0a701d3f645b63c8",
+      "sizeBytes": 15177374099,
+      "contextLength": 393216,
+      "paramsB": 24.0,
+      "capabilities": {
+        "vision": true,
+        "tools": true,
+        "thinking": false
+      },
+      "sourceUrl": "https://ollama.com/library/devstral-small-2",
+      "measured": [
+        {
+          "hwLabel": "RTX 5080",
+          "ctx": 131072,
+          "tpsMedian": 6.5,
+          "tpsMin": 6.36,
+          "tpsMax": 6.63,
+          "nRuns": 2,
+          "measuredAt": "2026-12-20T02:20:33.752Z",
+          "provenance": "anecdotal"
+        },
+        {
+          "hwLabel": "RTX 5080",
+          "ctx": 32768,
+          "tpsMedian": 13.67,
+          "tpsMin": 13.35,
+          "tpsMax": 13.98,
+          "nRuns": 2,
+          "measuredAt": "2026-12-20T02:24:22.648Z",
+          "provenance": "anecdotal"
+        }
+      ]
+    },
+    {
+      "id": "qwen3.5:4b-q4_K_M",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "sizeBytes": 3300000000,
+      "contextLength": 262144,
+      "paramsB": 4.21,
+      "capabilities": {
+        "vision": true,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/qwen3.5",
+      "measured": []
+    },
+    {
+      "id": "qwen3:8b",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "sizeBytes": 5200000000,
+      "contextLength": 40960,
+      "paramsB": 8.19,
+      "capabilities": {
+        "vision": false,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/qwen3",
+      "measured": []
+    },
+    {
+      "id": "qwen3.5:9b-q4_K_M",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "sizeBytes": 6600000000,
+      "contextLength": 262144,
+      "paramsB": 8.95,
+      "capabilities": {
+        "vision": true,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/qwen3.5",
+      "measured": []
+    },
+    {
+      "id": "gemma4:12b-it-q4_K_M",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "sizeBytes": 8000000000,
+      "contextLength": 262144,
+      "paramsB": 11.9,
+      "capabilities": {
+        "vision": true,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/gemma4",
+      "measured": []
+    },
+    {
+      "id": "gpt-oss:20b",
+      "tier": "official-library",
+      "quant": "MXFP4",
+      "digest": "f38aa0c53da5f8c49d08c43a99df24ff53167fe68e24664a7777288e7656fdfe",
+      "sizeBytes": 14000000000,
+      "contextLength": 131072,
+      "paramsB": 20.9,
+      "activeParamsB": 3.6,
+      "capabilities": {
+        "vision": false,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/gpt-oss",
+      "measured": []
+    },
+    {
+      "id": "qwen3.6:27b-q4_K_M",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "digest": "3a40c32f1450b8380412898385b0e00df5d6d2d801dd192ca1acb7e735cd050e",
+      "sizeBytes": 17000000000,
+      "contextLength": 262144,
+      "paramsB": 27.8,
+      "capabilities": {
+        "vision": true,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/qwen3.6",
+      "measured": []
+    },
+    {
+      "id": "gemma4:26b-a4b-it-q4_K_M",
+      "tier": "official-library",
+      "quant": "Q4_K_M",
+      "sizeBytes": 18000000000,
+      "contextLength": 262144,
+      "paramsB": 25.8,
+      "activeParamsB": 3.8,
+      "capabilities": {
+        "vision": true,
+        "tools": true,
+        "thinking": true
+      },
+      "sourceUrl": "https://ollama.com/library/gemma4",
+      "measured": []
+    }
+  ]
+}

@@ -4,7 +4,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { adapterOf, usesStreamSession } from '@renderer/composables/useAgentConfig'
 import { isHttpAgenticBrand } from '@shared/adapters'
-import { brandEfforts, clampEffort, resolvePermissionMode } from '@shared/agents/chatBounds'
+import {
+  brandEfforts,
+  clampEffort,
+  isThinkToggle,
+  resolvePermissionMode
+} from '@shared/agents/chatBounds'
 import type { AgentConfig, EffortLevel } from '@renderer/types'
 
 export type PermissionMode = 'default' | 'auto' | 'plan'
@@ -28,6 +33,18 @@ export const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
   { value: 'max', label: 'Max' },
   { value: 'ultracode', label: 'Ultracode' }
 ]
+
+/** The offered efforts with their labels; a model that only thinks or doesn't reads Off and On. */
+export function effortChoices(
+  agent: AgentConfig | null,
+  offered: (EffortLevel | null)[]
+): { value: EffortLevel | null; label: string }[] {
+  const choices = EFFORT_ORDER.filter((o) => offered.includes(o.value))
+  if (!isThinkToggle(agent)) return choices
+  return choices.map((o) =>
+    o.value === null ? o : { ...o, label: o.value === 'none' ? 'Off' : 'On' }
+  )
+}
 
 export const PERMISSION_MODES: PermissionModeInfo[] = [
   {
@@ -80,10 +97,7 @@ export function useComposerTuning(convId: Ref<string | null>) {
   const isOllama = computed(() => agent.value?.brand === 'ollama')
 
   const showEffort = computed(
-    () =>
-      !isOllama.value &&
-      !!agent.value?.supportsEffort &&
-      settingsStore.get('chat.showEffortPicker') !== false
+    () => !!agent.value?.supportsEffort && settingsStore.get('chat.showEffortPicker') !== false
   )
   /** The effort the next send uses: the selection, bounded by ceiling and agent support. */
   const sentEffort = computed(() => {
@@ -92,13 +106,15 @@ export function useComposerTuning(convId: Ref<string | null>) {
     const allowed = brandEfforts(agent.value)
     return allowed.includes(raw) ? raw : clampEffort(raw, allowed)
   })
-  const effortOptions = computed(() => {
-    const offered = chatStore.effortOptionsFor(agent.value)
-    return EFFORT_ORDER.filter((o) => offered.includes(o.value))
-  })
-  const effortLabel = computed(
-    () => EFFORT_ORDER.find((o) => o.value === sentEffort.value)?.label ?? 'Default'
+  const effortOptions = computed(() =>
+    effortChoices(agent.value, chatStore.effortOptionsFor(agent.value))
   )
+  const effortTitle = computed(() => (isOllama.value ? 'Thinking' : 'Effort'))
+  /** The badge on the picker's trigger, which has no row title beside it. */
+  const effortLabel = computed(() => {
+    const label = effortOptions.value.find((o) => o.value === sentEffort.value)?.label ?? 'Default'
+    return isThinkToggle(agent.value) ? `Thinking ${label.toLowerCase()}` : label
+  })
   function setEffort(value: EffortLevel | null): void {
     chatStore.setComposerEffort(convId.value, value)
   }
@@ -179,6 +195,7 @@ export function useComposerTuning(convId: Ref<string | null>) {
     sentEffort,
     effortOptions,
     effortLabel,
+    effortTitle,
     setEffort,
     showMode,
     listedModes,

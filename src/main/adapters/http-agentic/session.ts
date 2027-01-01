@@ -35,8 +35,8 @@ import { buildToolCatalog } from './tools/catalog'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { getAdditionalWorkspaceDirs } from '../../services/projectState'
 import { ollamaKeepAliveValue } from '../../../shared/ollama'
-import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
-import { ollamaRuntimeFor } from '../../services/ollamaRuntime'
+import { ollamaEffortRuntime, type ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
+import { chatNumCtx, ollamaChatTemperature, ollamaRuntimeFor } from '../../services/ollamaRuntime'
 import { runLoop, type TurnEmitter } from './loop'
 import { accumulateUsage, type UsageTotals } from './usage'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
@@ -135,7 +135,8 @@ interface HttpSessionEntry extends SessionEntryBase {
   permissionMode: PermissionMode
   /** Probed context window from the provider catalog, when known. */
   contextLength?: number
-  /** The chat's effort, kept only when the model's catalog lists it (gateways only). */
+  /** Levels the model takes; a chat's effort outside them is dropped. */
+  efforts?: ReasoningEffort[]
   reasoningEffort?: ReasoningEffort
   /**
    * The history's genuine user turns (not tool images, marker results or steers) and where each is
@@ -275,6 +276,7 @@ export class HttpAgenticSession {
       markerCallSeq: 0,
       permissionMode: 'default',
       contextLength,
+      ...(efforts && { efforts }),
       ...(reasoningEffort && { reasoningEffort }),
       userTurns,
       charsPerToken: CHARS_PER_TOKEN,
@@ -418,12 +420,17 @@ export class HttpAgenticSession {
    */
   private async turnRuntime(entry: HttpSessionEntry): Promise<ResolvedOllamaRuntime | undefined> {
     if (entry.brand !== 'ollama') return undefined
-    entry.ollamaRuntime = await ollamaRuntimeFor(entry.model, 'chat', {
-      numCtx: this.contextWindow(),
-      minNumCtx: entry.numCtx,
-      temperature: this.samplingTemperature(),
-      keepAlive: this.keepAlive()
-    })
+    entry.ollamaRuntime = await ollamaRuntimeFor(
+      entry.model,
+      'chat',
+      {
+        numCtx: await chatNumCtx(entry.model),
+        minNumCtx: entry.numCtx,
+        temperature: ollamaChatTemperature(),
+        keepAlive: this.keepAlive()
+      },
+      ollamaEffortRuntime(entry.reasoningEffort)
+    )
     return entry.ollamaRuntime
   }
 
@@ -582,10 +589,10 @@ export class HttpAgenticSession {
       },
       usage: (u) => {
         const usageFields = accumulateUsage(entry.usageTotals, u, entry.turnTotals)
-        // Ollama's prompt_eval_count leaves out a reused KV-cache prefix, so
-        // only the gateways' full prompt counts calibrate the estimate.
+        // Modern Ollama reports total prompt_eval_count alongside cachedInputTokens; skip
+        // calibration only on older daemons that omit cachedInputTokens and exclude reused prefixes.
         const calibrated =
-          entry.brand !== 'ollama' &&
+          (entry.brand !== 'ollama' || u.cachedInputTokens !== undefined) &&
           calibrateCharsPerToken(entry.lastSentChars, u.inputTokens ?? 0)
         if (calibrated) entry.charsPerToken = calibrated
         // Context bar: contextUsedTokens / contextLimit. History is replayed each turn, so
@@ -1215,6 +1222,14 @@ export class HttpAgenticSession {
     entry.permissionMode = mapped
     this.syncPlanInstruction(entry)
     slog('setPermissionMode', conversationId, { mode: mapped })
+    return true
+  }
+
+  /** The effort for the next turn; null, or a level the model doesn't take, is its default. */
+  setEffort(conversationId: string, effort: ReasoningEffort | null): boolean {
+    const entry = this.sessions.get(conversationId)
+    if (!entry) return false
+    entry.reasoningEffort = entry.efforts?.find((e) => e === effort)
     return true
   }
 

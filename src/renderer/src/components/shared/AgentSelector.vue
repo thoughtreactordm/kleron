@@ -375,6 +375,8 @@ import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useKiroModels } from '@renderer/composables/useKiroModels'
+import { useOllamaCatalog } from '@renderer/composables/useOllamaCatalog'
+import { TRUST_LABELS } from '@renderer/utils/ollamaCatalogText'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -508,6 +510,10 @@ const kiro = useKiroModels()
 // AgentSelectorBar) can pop the picker without a mouse; defaults closed for the
 // many callers that drive it purely via its trigger button.
 const open = defineModel<boolean>('open', { default: false })
+const { catalog: ollamaCatalog, load: loadOllamaCatalog, shownModel } = useOllamaCatalog()
+watch(open, (now) => {
+  if (now) void loadOllamaCatalog()
+})
 const slots = useSlots()
 
 const [DefineFooter, ReuseFooter] = createReusableTemplate()
@@ -862,8 +868,44 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
   return {
     id: `brand-${brand}`,
     label: brandLabel,
-    items: brandAgents.map((agent) => buildAgentItem(agent, { showBrandSuffix: searching.value }))
+    items:
+      brand === 'ollama'
+        ? ollamaItems(brandAgents)
+        : brandAgents.map((agent) => buildAgentItem(agent, { showBrandSuffix: searching.value }))
   }
+}
+
+/** Rows that open the model catalog instead of selecting a model. Picking one never downloads. */
+const CATALOG_ROW = 'brand-ollama-catalog-'
+
+function ollamaItems(agents: AgentConfig[]): AgentPaletteItem[] {
+  const rows = ollamaCatalog.value?.rows ?? []
+  const held = new Map(
+    rows
+      .filter((r) => ['quarantined', 'blocked'].includes(r.trust))
+      .map((r) => [r.id, TRUST_LABELS[r.trust]])
+  )
+  const catalogRow = (id: string, suffix: string): AgentPaletteItem => ({
+    id: `${CATALOG_ROW}${id}`,
+    label: id,
+    icon: agentBrandIcon('ollama') ?? 'i-tabler-robot',
+    suffix,
+    keywords: `${id} ollama`
+  })
+  const fits = rows.filter(
+    (r) =>
+      r.installed === false &&
+      ['perfect', 'good', 'marginal'].includes(r.scores[0]?.band ?? 'unknown')
+  )
+  return [
+    ...agents.map((agent) => {
+      const label = agent.model && held.get(agent.model)
+      return agent.model && label
+        ? catalogRow(agent.model, label)
+        : buildAgentItem(agent, { showBrandSuffix: searching.value })
+    }),
+    ...fits.map((r) => catalogRow(r.id, 'Not installed · fits'))
+  ]
 }
 
 /**
@@ -1300,6 +1342,12 @@ function onPopoverKeydown(event: KeyboardEvent): void {
 
 function onPaletteSelect(value: unknown): void {
   const id = itemId(value as PaletteRow)
+  if (id?.startsWith(CATALOG_ROW)) {
+    open.value = false
+    shownModel.value = { id: id.slice(CATALOG_ROW.length) }
+    openSettingsAt({ section: 'ollama' })
+    return
+  }
   // `brand-*` rows are placeholders (not installed / still loading).
   if (!id || id.startsWith('brand-') || props.listDisabled) return
   const nextRecent = recordRecentModel(recentIds.value, id)
