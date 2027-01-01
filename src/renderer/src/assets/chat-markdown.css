@@ -336,13 +336,17 @@
 
 /*
  * The rounded frame and horizontal scroll sit on the wrapper, not the table: `border-collapse:
- * collapse` ignores `border-radius` in Chromium and squeezes columns in narrow panels. `width:
- * max-content; min-width: 100%` lets wide tables scroll instead.
+ * collapse` ignores `border-radius` in Chromium. Text wraps to fit the panel, and the cells'
+ * `min-width` makes the table scroll only once its columns would be too narrow to read.
  */
+.chat-markdown chat-table-clamp {
+  display: block;
+  margin: calc(1.25em * var(--chat-space, 1)) 0;
+}
+
 .chat-markdown .chat-table-wrapper {
   width: 100%;
   max-width: 100%;
-  margin: calc(1.25em * var(--chat-space, 1)) 0;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -353,8 +357,7 @@
 }
 
 .chat-markdown table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
   margin: calc(1.25em * var(--chat-space, 1)) 0;
   border-collapse: separate;
   border-spacing: 0;
@@ -372,6 +375,39 @@
   border-radius: 0;
 }
 
+.chat-markdown .chat-table-clamp--has-toggle > .chat-table-wrapper {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.chat-markdown .chat-table-clamp--cut > .chat-table-wrapper {
+  mask-image: linear-gradient(to bottom, black calc(100% - 3rem), transparent);
+}
+
+.chat-markdown .chat-table-toggle {
+  display: block;
+  width: 100%;
+  padding: 0.45rem 0.95em;
+  border: 1px solid var(--ui-border);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chat-markdown .chat-table-toggle:hover {
+  background: var(--ui-bg-accented);
+  color: var(--ui-text-highlighted);
+}
+
+.chat-markdown .chat-table-toggle:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
+}
+
 .chat-markdown thead {
   background: var(--ui-bg-elevated);
 }
@@ -383,12 +419,16 @@
   font-weight: 600;
   color: var(--ui-text-highlighted);
   border-bottom: 1px solid var(--ui-border);
-  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.chat-markdown th,
+.chat-markdown td {
+  min-width: 4.5rem;
 }
 
 .chat-markdown td {
   padding: 0.65em 0.95em;
-  max-width: 24rem;
   color: var(--ui-text-muted);
   border-bottom: 1px solid var(--ui-border-muted);
   vertical-align: top;
@@ -398,6 +438,11 @@
 
 .chat-markdown td code {
   word-break: break-word;
+}
+
+.chat-markdown .chat-table-clamp--tight :is(th, td) {
+  padding-inline: 0.6em;
+  overflow-wrap: anywhere;
 }
 
 .chat-markdown tbody tr:last-child td {
@@ -770,12 +815,6 @@
   padding: 0.65em 0.85em;
   font-size: 0.8125rem;
   line-height: 1.45;
-}
-
-[data-hub-side-chat] .chat-markdown table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
 }
 
 [data-hub-side-chat] .chat-markdown .chat-file-ref:not(.familiar-ref) {

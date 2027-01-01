@@ -1,3 +1,4 @@
+import { defineChatTableClamp } from './chatTableClamp'
 import { createReportBudget, serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
 import MarkdownIt from 'markdown-it'
@@ -66,6 +67,8 @@ const wikiMd = new MarkdownIt({
   .use(wikilinkPlugin)
 
 const renderers = [md, mdDocs, mdFamiliar, wikiMd]
+
+defineChatTableClamp()
 
 function installFenceLangAttr(renderer: MarkdownIt): void {
   const defaultFence =
@@ -148,12 +151,12 @@ function injectCodeCopyButtons(html: string): string {
 /**
  * Wrap rendered GFM tables in an overflow-x scroll container so wide tables scroll horizontally
  * instead of crushing columns, and rounded borders clip cleanly (CSS `border-collapse: collapse`
- * ignores `border-radius`).
+ * ignores `border-radius`). `chat-table-clamp` folds long tables (see `chatTableClamp.ts`).
  */
 function wrapTables(html: string): string {
   return html
-    .replace(/<table\b([^>]*)>/g, '<div class="chat-table-wrapper"><table$1>')
-    .replace(/<\/table>/g, '</table></div>')
+    .replace(/<table\b([^>]*)>/g, '<chat-table-clamp><div class="chat-table-wrapper"><table$1>')
+    .replace(/<\/table>/g, '</table></div></chat-table-clamp>')
 }
 
 export function renderMarkdownPlain(text: string): string {

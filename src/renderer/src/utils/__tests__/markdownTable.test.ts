@@ -10,14 +10,14 @@ const TABLE_MD = [
 describe('markdown table wrapper', () => {
   it('wraps GFM tables in .chat-table-wrapper for horizontal scroll and rounded clipping', () => {
     const html = renderMarkdown(TABLE_MD)
-    expect(html).toContain('<div class="chat-table-wrapper"><table>')
-    expect(html).toContain('</table></div>')
+    expect(html).toContain('<chat-table-clamp><div class="chat-table-wrapper"><table>')
+    expect(html).toContain('</table></div></chat-table-clamp>')
   })
 
   it('wraps tables in Familiar markdown too', () => {
     const html = renderFamiliarMarkdown(TABLE_MD)
-    expect(html).toContain('<div class="chat-table-wrapper"><table>')
-    expect(html).toContain('</table></div>')
+    expect(html).toContain('<chat-table-clamp><div class="chat-table-wrapper"><table>')
+    expect(html).toContain('</table></div></chat-table-clamp>')
   })
 
   it('does not double-wrap escaped <table> tags inside code blocks', () => {
