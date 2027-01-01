@@ -33,8 +33,14 @@ export function foldTable(rowBottoms: number[]): TableFold | null {
 }
 
 // Chat rows are torn down and re-rendered (theme change, switching chats), which would otherwise
-// fold a table the user opened. Keyed by the table's text, since rendered markdown carries no id.
+// fold a table the user opened. Rendered markdown carries no id, so the first rows name the table:
+// its last ones are still arriving while a reply streams.
 const expandedTables = new Set<string>()
+
+function tableKey(table: HTMLTableElement): string {
+  const firstRows = [...table.querySelectorAll('tr')].slice(0, 2)
+  return firstRows.map((row) => row.textContent ?? '').join('\n')
+}
 
 /**
  * Markdown reaches the page through `v-html` in many components, so the clamp is a custom element:
@@ -77,7 +83,7 @@ export function defineChatTableClamp(): void {
         const rows = [...table.querySelectorAll<HTMLElement>('tbody > tr')]
         const bottoms = rows.map((row) => row.offsetTop + row.offsetHeight)
         const fold = foldTable(bottoms)
-        const expanded = expandedTables.has(table.textContent ?? '')
+        const expanded = expandedTables.has(tableKey(table))
         const clamped = fold !== null && !expanded
 
         // Borders and the horizontal scrollbar take their space out of the clipped height.
@@ -105,7 +111,7 @@ export function defineChatTableClamp(): void {
         button.addEventListener('click', (event) => {
           // Some hosts treat a click on the message as "open".
           event.stopPropagation()
-          const key = table.textContent ?? ''
+          const key = tableKey(table)
           const collapsing = expandedTables.delete(key)
           if (!collapsing) expandedTables.add(key)
           this.update()
