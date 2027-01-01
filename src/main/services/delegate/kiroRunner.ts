@@ -26,7 +26,7 @@ import { recordAgentOom } from '../../platform/agentContainment'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
-import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from './commandPolicy'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { gateShellCommand } from './shellGate'
 import {
   CANCELLED,
@@ -250,7 +250,7 @@ export async function runKiroDelegate(params: KiroDelegateParams): Promise<Deleg
     sessionId: () => ids.sessionId,
     // The delegate policy decides every command; there is no user approval to look up.
     approvals: { consume: () => true },
-    spawnEnv: buildAgentSpawnEnv as () => Record<string, string>,
+    spawnEnv: () => ({ ...buildAgentSpawnEnv(), ...DELEGATE_SHELL_ENV }),
     log: dlog
   })
   /** Runs one client method unless the policy refuses it; Kiro shows the reason to the model. */

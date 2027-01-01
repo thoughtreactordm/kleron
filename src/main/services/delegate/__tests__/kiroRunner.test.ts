@@ -247,6 +247,17 @@ describe('runKiroDelegate', () => {
       ])
     })
 
+    it.skipIf(process.platform === 'win32')(
+      'never lets npx download a package the project lacks',
+      async () => {
+        await run(shellTurn('printenv npm_config_yes'), {
+          allowBash: true,
+          commandAllowlist: ['printenv']
+        })
+        expect(answers('terminal/output')).toEqual([expect.objectContaining({ output: 'false\n' })])
+      }
+    )
+
     it.each([
       ['the shell is off', { allowBash: false }, /allowBash is off/],
       ['the policy does not list it', { allowBash: true, commandAllowlist: ['npm run lint'] }, /./]
