@@ -9,7 +9,7 @@
 
 Kleron is a development engine for people who write code. Work by hand, pair with an agent, or hand whole cards off, and move between them whenever you like. Whatever you hand off, you see every step, and nothing lands until you say so. You stay the engineer.
 
-Kleron is a desktop app for Windows, Linux and macOS (Apple Silicon). It is pre-1.0 and under active development; the current release line is **0.30.x**.
+Kleron is a desktop app for Windows, Linux and macOS (Apple Silicon). It is pre-1.0 and under active development; the current release line is **0.31.x**.
 
 > **Downloads:** there are no packaged releases yet. Release builds are being set up and will appear on [GitHub Releases](https://github.com/thoughtreactordm/kleron/releases). Until then, [build from source](#building-from-source).
 
@@ -33,8 +33,7 @@ The app opens in development mode. For speech features, see [Building from sourc
 **Work the way the task needs**
 
 - **Chat or Editor Mode.** Keep a chat in the middle of the workspace, or put the editor there and bring agents in when you want them.
-- **Dockable panels.** Editor, Terminal, Explorer, Git, Browser, Kanban, Wiki and the rest dock, tab and stack wherever you like. Built-in layout presets (Orchestration, Minimal, Writing, Designer, Agentic) get you started, and layouts can be saved.
-- **Experience modes.** Lite, Nimble and Advanced each start you with a different set of panels and features. Every one of them can be switched on or off by hand.
+- **Dockable panels.** Editor, Terminal, Explorer, Git, Browser, Kanban, Wiki and the rest dock, tab and stack wherever you like. Built-in layout presets (Standard, Minimal, Writing, Designer, Agentic) get you started, and layouts can be saved.
 
 **Agents you can see and steer**
 
@@ -47,15 +46,15 @@ The app opens in development mode. For speech features, see [Building from sourc
 **The project lives in your repo**
 
 - **Kanban and Wiki** are plain files in `.kleron/`, versioned with your code. The wiki is Obsidian-compatible. A card can be started straight into an agent, and the board has an Agent To Do column for work you hand off.
-- **Hub and Spaces.** Keep several projects open as live Spaces, switch between them, and suspend or close the ones you're not using. The Hub's Needs you inbox collects everything waiting on you across them.
+- **Hub and Spaces.** Keep several projects open as live Spaces, switch between them, and suspend or close the ones you're not using. The Hub's Needs you inbox collects everything waiting on you across them. Start from Calm Pulse catch-up, open the Hub Vault for Hub-scoped files, save a Space as a Blueprint, or spin up a Mission that spans Spaces.
 
-![Orchestration Space: Chat beside Kanban and Wiki](docs/images/kleron-space-orchestration.png)
+![Standard Space: Chat beside Kanban and Wiki](docs/images/kleron-space-orchestration.png)
 
-![Designer Space in Editor Mode: Explorer, Editor and Insights](docs/images/kleron-space-designer.png)
+![Designer Space in Editor Mode: Browser with Insights](docs/images/kleron-space-designer.png)
 
-**Familiars** (Advanced mode, off by default)
+**Familiars** (off by default)
 
-- Familiars are agents you give a domain to, such as docs or tests. They pick up cards in that domain and work in their own worktrees, inside hard lines enforced by git hooks, and their work comes back to you for review. They can reach you over Discord or ntfy. The Hub's Squad surface is where you meet and steer them.
+- Familiars are agents you give a domain to, such as docs or tests. They pick up cards in that domain and work in their own worktrees, inside hard lines enforced by git hooks, and their work comes back to you for review. They can reach you over Discord or ntfy. Meet and steer them from the Hub's Familiars section.
 
 **The rest of the workshop**
 
@@ -66,7 +65,7 @@ The app opens in development mode. For speech features, see [Building from sourc
 - **Prose:** a markdown writing surface alongside the wiki.
 - **Checks:** run project verify commands from `.kleron/checks.json` and see results in the Checks panel.
 - **Artifacts and Media:** agent-made mockups and documents with versions, and an image and media viewer.
-- **Widgets** (Advanced): small panel gadgets with their own docs under `docs/widgets/`.
+- **Widgets:** small panel gadgets with their own docs under `docs/widgets/`.
 - **Speech** (off by default): offline text-to-speech with Piper and speech-to-text with Whisper.
 - **Wellbeing** (off by default): break, posture and hydration reminders.
 - **Keep awake** (optional): keep the machine awake while a chat turn or Familiar job is running.
@@ -76,7 +75,7 @@ The app opens in development mode. For speech features, see [Building from sourc
 Kleron drives the agent CLIs you already have installed and signed in, and talks to model providers directly:
 
 - **Agent CLIs:** Claude Code, Codex, Cursor, Kiro, Muse and Google Antigravity
-- **Model providers:** Ollama (local models), OpenRouter, Vercel AI Gateway and Kimi
+- **Model providers:** Ollama (local models), OpenRouter and Vercel AI Gateway
 
 Installed CLIs are detected at startup. Kleron also runs an MCP server that gives connected agents tools for the workspace, kanban, wiki, browser and artifacts.
 
