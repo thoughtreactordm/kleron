@@ -120,8 +120,52 @@ describe('tokenSummary', () => {
     )
   })
 
+  it('treats Ollama inputTokens as cache-inclusive when computing cache hit rate', () => {
+    const summary = tokenSummary({
+      usageSource: 'ollama',
+      inputTokens: 445,
+      outputTokens: 12,
+      cacheReadTokens: 423
+    })!
+    expect(summary.detail).toContain('95% cache hit rate')
+  })
+
   it('leaves cache out of the detail when the brand reports none', () => {
     expect(tokenSummary({ inputTokens: 500, outputTokens: 40 })!.detail).toBe('500 in · 40 out')
+  })
+
+  it('does not double-count cached reads for Codex where inputTokens includes them', () => {
+    const summary = tokenSummary({
+      usageSource: 'codex',
+      inputTokens: 200_000,
+      outputTokens: 5_000,
+      cacheReadTokens: 180_000
+    })!
+    expect(summary.label).toBe('200k / 5k')
+    expect(summary.detail).toBe('200,000 in · 5,000 out · 180,000 cache read · 90% cache hit rate')
+  })
+
+  it('computes honest cache hit rate across mixed-brand runs in a conversation group', () => {
+    const summary = tokenSummary({
+      inputTokens: 220_000,
+      outputTokens: 10_000,
+      cacheReadTokens: 360_000,
+      runs: [
+        {
+          usageSource: 'claude',
+          inputTokens: 20_000,
+          outputTokens: 5_000,
+          cacheReadTokens: 180_000
+        },
+        {
+          usageSource: 'codex',
+          inputTokens: 200_000,
+          outputTokens: 5_000,
+          cacheReadTokens: 180_000
+        }
+      ]
+    })!
+    expect(summary.detail).toBe('220,000 in · 10,000 out · 360,000 cache read · 90% cache hit rate')
   })
 })
 

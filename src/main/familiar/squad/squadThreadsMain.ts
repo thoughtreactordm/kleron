@@ -204,7 +204,7 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
       askLines.dispose()
       setSquadThreadsBackend(null)
       setSquadThreadToolsBackend(null)
-      for (const resolve of pending.values()) resolve({ error: 'The squad stopped.' })
+      for (const resolve of pending.values()) resolve({ error: 'Familiars stopped.' })
     }
   }
 }
@@ -212,7 +212,7 @@ export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
 export function installThreadIpc(get: () => ThreadDeps | null): void {
   const need = (): ThreadDeps => {
     const deps = get()
-    if (!deps) throw new Error('The squad is off: turn on Familiar first.')
+    if (!deps) throw new Error('Familiars are off: turn on Familiars first.')
     return deps
   }
   handleIpc('squad:roster', (): SquadRosterEntry[] =>

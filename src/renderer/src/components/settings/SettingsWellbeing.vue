@@ -11,9 +11,6 @@
           :label="label('wellbeing.enabled')"
           :description="desc('wellbeing.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="wellbeing.enabled" />
-          </template>
           <USwitch v-model="wbEnabled" />
         </UFormField>
         <UAlert
@@ -247,7 +244,6 @@ import {
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 import InventoryList from './InventoryList.vue'
 
 const props = defineProps<{

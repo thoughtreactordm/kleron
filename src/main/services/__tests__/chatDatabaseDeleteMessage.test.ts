@@ -345,6 +345,83 @@ describe('where a new message goes', () => {
       ['r1', 1]
     ])
   })
+
+  it('keeps a compaction line and a stop marker of one turn apart after a reload', () => {
+    add('u1', 'user', 'question')
+    add('c1', 'system', 'Context compacted')
+    add('m1', 'system', STOP_MARKER_TOKEN.stopped, ['c1'])
+    closeAllChatDatabases()
+
+    expect(order()).toEqual([
+      ['u1', 0],
+      ['m1', 1],
+      ['c1', 2]
+    ])
+  })
+
+  describe('two saved rows that share a position', () => {
+    const addTied = (rows: [id: string, sortOrder: number][]): void => {
+      const insert = getChatDatabase(PROJECT).prepare(
+        `INSERT INTO messages (id, conversationId, role, content, timestamp, sortOrder)
+         VALUES (?, ?, 'system', ?, '', ?)`
+      )
+      for (const [id, place] of rows) insert.run(id, CONV, id, place)
+    }
+    const pageBack = (limit: number): string[] => {
+      const pages: string[][] = []
+      let cursor: { beforeSortOrder?: number; beforeRowId?: number } = {}
+      for (;;) {
+        const page = getMessagesByConversation(PROJECT, CONV, { limit, ...cursor })
+        pages.unshift(page.messages.map((m) => m.id))
+        if (!page.hasMore) return pages.flat()
+        cursor = {
+          beforeSortOrder: page.nextBeforeSortOrder ?? undefined,
+          beforeRowId: page.nextBeforeRowId ?? undefined
+        }
+      }
+    }
+
+    it.each([1, 2, 3])(
+      'all come back once, in the order they were added, %i at a time',
+      (limit) => {
+        addTied([
+          ['r0', 0],
+          ['t1', 1],
+          ['t2', 1],
+          ['t3', 1],
+          ['r2', 2]
+        ])
+
+        expect(order().map(([id]) => id)).toEqual(['r0', 't1', 't2', 't3', 'r2'])
+        expect(pageBack(limit)).toEqual(['r0', 't1', 't2', 't3', 'r2'])
+      }
+    )
+
+    it('a cursor without a row id still leaves out the whole position', () => {
+      addTied([
+        ['r0', 0],
+        ['t1', 1],
+        ['t2', 1]
+      ])
+
+      const page = getMessagesByConversation(PROJECT, CONV, { limit: 5, beforeSortOrder: 1 })
+      expect(page.messages.map((m) => m.id)).toEqual(['r0'])
+    })
+
+    it('a row added in front of the second leaves the first where it was', () => {
+      addTied([
+        ['t1', 1],
+        ['t2', 1]
+      ])
+      add('new', 'system', 'line', ['t2'])
+
+      expect(order()).toEqual([
+        ['t1', 1],
+        ['new', 1],
+        ['t2', 2]
+      ])
+    })
+  })
 })
 
 // A Familiar's thread folds its older talk into a summary.

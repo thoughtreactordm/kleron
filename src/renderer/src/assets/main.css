@@ -641,6 +641,15 @@ html:not(.dark) {
   }
 }
 
+[data-reduce-motion='true'] *,
+[data-reduce-motion='true'] ::before,
+[data-reduce-motion='true'] ::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 /*
  * Global focus ring (WCAG 2.1 AA 1.4.11, 2.4.7), checked for 3:1 in `src/shared/theme/contrast.ts`.
  * In the base layer so utilities win. Nuxt UI's 25%-alpha halo falls below 3:1, so its selectors

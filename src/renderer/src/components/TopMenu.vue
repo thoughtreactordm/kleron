@@ -923,6 +923,7 @@ const SPACES_ITEM_ICONS: Record<SpacesMenuItemKind, DropdownMenuItem['icon']> = 
   idle: 'i-tabler-circle',
   pinned: 'i-tabler-pin',
   suspended: 'i-tabler-circle-pause',
+  'save-blueprint': 'i-tabler-bookmark-plus',
   suspend: 'i-tabler-player-pause',
   close: 'i-tabler-power'
 }
@@ -1025,7 +1026,7 @@ const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
 const inSpace = computed(() => !!appStore.currentProject && !spacesStrip.atHub.value)
 
 const presetIcons: Record<LayoutPresetName, string> = {
-  Orchestration: 'i-tabler-network',
+  Standard: 'i-tabler-network',
   Minimal: 'i-tabler-arrows-minimize',
   Writing: 'i-tabler-pencil',
   Designer: 'i-tabler-palette',

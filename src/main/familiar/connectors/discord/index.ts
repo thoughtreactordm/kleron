@@ -159,7 +159,7 @@ export class DiscordConnector implements ChatConnector {
 
   async start(onInbound: (e: InboundEvent) => void): Promise<void> {
     if (!this.deps.token.trim()) {
-      throw new Error('Add the Discord bot token in Settings → Squad → Chat app.')
+      throw new Error('Add the Discord bot token in Settings → Familiars → Chat app.')
     }
     this.onInbound = onInbound
     this.stopped = false
@@ -776,11 +776,11 @@ function bodyOf(msg: OutboundMessage): string {
 const EMBED_LIMIT = 4096
 
 const WEBHOOK_REFUSED =
-  "**Familiars can't post as themselves here yet.** The bot needs **Manage Webhooks** in this channel: grant it in the channel's permissions, or invite the bot again from Kleron's Settings → Squad → Chat app. Until then each Familiar posts through the bot, with its name on the message."
+  "**Familiars can't post as themselves here yet.** The bot needs **Manage Webhooks** in this channel: grant it in the channel's permissions, or invite the bot again from Kleron's Settings → Familiars → Chat app. Until then each Familiar posts through the bot, with its name on the message."
 
 function sendFailure(err: unknown): string | null {
   if (isHttpError(err, 401)) {
-    return 'Discord refused the bot token. Paste a fresh one in Settings → Squad → Chat app.'
+    return 'Discord refused the bot token. Paste a fresh one in Settings → Familiars → Chat app.'
   }
   if (isHttpError(err, 403)) {
     return "The bot can't post in the paired channel any more. Give it View Channel, Send Messages and Create Public Threads there."

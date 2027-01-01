@@ -18,7 +18,6 @@ import {
   type ToolGateCall,
   type ToolGateVerdict
 } from '../../../shared/permissions'
-import { InteractionBusyError } from '../../services/KleronMcpInteractionBroker'
 import type { KleronDecisionRequest } from '../../services/requestKleronDecision'
 import {
   acpToolDisplay,
@@ -80,6 +79,8 @@ export type AcpDecide = (opts: {
   conversationId: string
   emit: (partial: AcpEvent) => void
   request: KleronDecisionRequest
+  /** Agents send permission requests in parallel; each waits its turn for the card slot. */
+  queue: true
   signal: AbortSignal
 }) => Promise<PermissionDecision>
 
@@ -390,13 +391,14 @@ export class AcpPermissions {
     }
     this.pending.add(pending)
     this.opts.log('permission-requested', { ...corr, kind: call.kind })
-    // A synchronous throw (the broker's busy check) counts as a rejection too.
+    // A synchronous throw counts as a rejection too.
     new Promise<PermissionDecision>((resolve) =>
       resolve(
         decide({
           conversationId: this.opts.conversationId,
           emit: this.opts.emit,
           request: card,
+          queue: true,
           signal: pending.abort.signal
         })
       )
@@ -410,14 +412,10 @@ export class AcpPermissions {
       },
       (err: unknown) => {
         if (!this.pending.has(pending)) return
-        // Busy: another card is live. Refuse rather than stack a second one.
-        if (err instanceof InteractionBusyError) {
-          finish(onceResponse(options, 'deny'), 'permission-busy')
-        } else {
-          finish(CANCELLED, 'permission-failed', {
-            error: err instanceof Error ? err.message : String(err)
-          })
-        }
+        // Never a reject: the agent would report that the user denied it.
+        finish(CANCELLED, 'permission-failed', {
+          error: err instanceof Error ? err.message : String(err)
+        })
       }
     )
     return settled

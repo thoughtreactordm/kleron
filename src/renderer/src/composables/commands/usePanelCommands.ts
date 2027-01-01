@@ -1,6 +1,5 @@
 import { PANEL_METADATA } from '@shared/panels'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
 import { useInsightsHost } from '../useInsightsHost'
@@ -13,13 +12,10 @@ import { useCommandRegistry } from '../useCommandRegistry'
 import { openSettingsAt } from '../openSettingsAt'
 import { useStorage } from '../useStorage'
 import { useProjectPicker } from '../useProjectPicker'
-import { useModeSwitch } from '../useModeSwitch'
-import { CUSTOMIZED_QUERY } from '../useSettingsSearch'
 import { BUILT_IN_THEMES, DARK_SURFACES } from '@shared/theme'
 import {
   darkSurfaceCommandId,
   hubBackdropCommandId,
-  modeCommandId,
   panelSpacingCommandId,
   polishCommandId,
   themeCommandId,
@@ -29,7 +25,7 @@ import { PANEL_SPACINGS } from '@shared/theme/spacing'
 import { applyCustomCss } from '@renderer/theme/customCss'
 import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
-import { HUB_BACKDROP_STYLES, MODE_ORDER } from '@shared/settings/schema'
+import { HUB_BACKDROP_STYLES } from '@shared/settings/schema'
 import { MODEL_PICKER_SETTING_KEYS } from '@shared/models/pickerPrefs'
 import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
@@ -44,7 +40,6 @@ import {
 export function usePanelCommands(): void {
   const layoutStore = useLayoutStore()
   const feedStore = useInsightsFeedStore()
-  const onboarding = useOnboardingStore()
   const { registerAction } = useCommandRegistry()
 
   function openSettingsSection(section: SettingsSectionId): void {
@@ -62,7 +57,7 @@ export function usePanelCommands(): void {
 
   registerAction('terminal:new-panel', () => layoutStore.addTerminalGroupPanel())
 
-  const presets: LayoutPresetName[] = ['Orchestration', 'Minimal', 'Writing', 'Designer', 'Agentic']
+  const presets: LayoutPresetName[] = ['Standard', 'Minimal', 'Writing', 'Designer', 'Agentic']
   for (const name of presets) {
     registerAction(`layout:preset-${name.toLowerCase()}`, () => layoutStore.applyPreset(name))
   }
@@ -172,15 +167,6 @@ export function usePanelCommands(): void {
   registerAction('models:clear-recent', () => {
     void useSettingsStore().set(MODEL_PICKER_SETTING_KEYS.recent, [])
   })
-
-  // Experience modes: each switch goes through the summary modal.
-  const { requestModeSwitch } = useModeSwitch()
-  for (const mode of MODE_ORDER) {
-    registerAction(modeCommandId(mode), () => {
-      if (onboarding.requireMode()) void requestModeSwitch(mode)
-    })
-  }
-  registerAction('experience:show-customized', () => openSettingsAt({ query: CUSTOMIZED_QUERY }))
 
   registerAction('picker:open', () => useProjectPicker().openProjectPicker())
 

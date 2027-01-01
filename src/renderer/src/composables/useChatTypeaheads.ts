@@ -4,16 +4,26 @@ import type { SlashCommand } from '@renderer/stores/chat'
 import { useTypeaheadMenu, type TypeaheadMenuReturn } from '@renderer/composables/useTypeaheadMenu'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 
-/** A row of the mention menu: a Familiar to address (`!`, Hub chats), or a file (`@`). */
+export type HubMentionItem =
+  | { kind: 'hub-file'; relPath: string; fullPath: string; name: string }
+  | { kind: 'hub-wiki'; name: string; title: string; filePath: string }
+  | { kind: 'hub-artifact'; id: string; title: string; artifactType: string }
+
+/** A row of the mention menu: a Familiar (`!` or Hub `@`), a Hub vault item (Hub `@`), or a space file (`@`). */
 export type MentionItem =
-  { kind: 'familiar'; familiar: SquadRosterEntry } | { kind: 'file'; path: string }
+  { kind: 'familiar'; familiar: SquadRosterEntry } | { kind: 'file'; path: string } | HubMentionItem
 
 export interface UseChatTypeaheadsOptions {
   input: Ref<string>
   projectFiles: Ref<string[]> | ComputedRef<string[]>
+  /** True when the active composer is in Hub chat: `@` lists Familiars first, then Hub vault items. */
+  isHub?: ComputedRef<boolean>
+  /** Hub vault items (files, notes, artifacts) surfaced under `@` in Hub chats. */
+  hubItems?: ComputedRef<HubMentionItem[]>
+  /** Invoked when a Hub vault item is chosen from `@` so the composer can pin it cleanly. */
+  onSelectHubItem?: (item: HubMentionItem) => void
   /**
-   * Familiars `!name` can address here, at the start of a message: switched-on ones in a Hub chat,
-   * none elsewhere.
+   * Familiars `!name` / `@name` can address here: switched-on ones in a Hub chat, none elsewhere.
    */
   familiars?: ComputedRef<SquadRosterEntry[]>
   /** Agent-advertised commands for the active conversation (agent:commands), as menu rows. */
@@ -33,7 +43,7 @@ export interface UseChatTypeaheadsOptions {
 
 export interface UseChatTypeaheadsReturn {
   slashMenu: TypeaheadMenuReturn<SlashCommand>
-  /** The mention menu: `@` lists files, `!` at the start of a message lists Familiars. */
+  /** The mention menu: `@` lists files (or Familiars + Hub items in Hub chat), `!` lists Familiars. */
   mentionMenu: TypeaheadMenuReturn<MentionItem>
   /** Resolve the `displayText` override for a `/command` submission, if any. */
   resolveDisplayContent: (text: string) => string | undefined
@@ -50,12 +60,21 @@ export interface UseChatTypeaheadsReturn {
 }
 
 /**
- * Wires the prompt's two typeahead menus (`/` slash commands and `@` mentions: Familiars in a Hub
- * chat, then files) on the shared `useTypeaheadMenu` primitive. Extracted from Chat.vue verbatim,
- * so filtering, selection text and Escape handling stay identical.
+ * Wires the prompt's two typeahead menus (`/` slash commands and `@`/`!` mentions) on the shared
+ * `useTypeaheadMenu` primitive.
  */
 export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTypeaheadsReturn {
-  const { input, projectFiles, familiars, agentCommands, builtinCommands, brand } = options
+  const {
+    input,
+    projectFiles,
+    isHub,
+    hubItems,
+    onSelectHubItem,
+    familiars,
+    agentCommands,
+    builtinCommands,
+    brand
+  } = options
   const chatStore = useChatStore()
 
   const brandFileCommands = computed(() => {
@@ -149,13 +168,19 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
   }
 
   /** `!name` is only ever the first word, and only where there are Familiars to address. */
-  const addressing = computed(() => !!familiars?.value.length && /^\s*!\S*$/.test(input.value))
+  const bangAddressing = computed(() => !!familiars?.value.length && /^\s*!\S*$/.test(input.value))
 
-  const mentionItems = computed((): MentionItem[] =>
-    addressing.value
-      ? (familiars?.value ?? []).map((familiar) => ({ kind: 'familiar' as const, familiar }))
-      : projectFiles.value.map((path) => ({ kind: 'file' as const, path }))
-  )
+  const mentionItems = computed((): MentionItem[] => {
+    const familiarItems: MentionItem[] = (familiars?.value ?? []).map((familiar) => ({
+      kind: 'familiar' as const,
+      familiar
+    }))
+    if (bangAddressing.value) return familiarItems
+    if (isHub?.value) {
+      return [...familiarItems, ...(hubItems?.value ?? [])]
+    }
+    return projectFiles.value.map((path) => ({ kind: 'file' as const, path }))
+  })
 
   const mentionMenu = useTypeaheadMenu<MentionItem>({
     input,
@@ -163,24 +188,53 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
     items: mentionItems,
     filter: (item, q) => {
       const lower = q.toLowerCase()
-      if (item.kind === 'file') return item.path.toLowerCase().includes(lower)
-      // A Familiar by the start of its id or name, so `!or` finds Orin.
-      return (
-        item.familiar.id.startsWith(lower) || item.familiar.name.toLowerCase().startsWith(lower)
-      )
+      switch (item.kind) {
+        case 'file':
+          return item.path.toLowerCase().includes(lower)
+        case 'familiar':
+          return (
+            item.familiar.id.toLowerCase().includes(lower) ||
+            item.familiar.name.toLowerCase().includes(lower)
+          )
+        case 'hub-file':
+          return (
+            item.name.toLowerCase().includes(lower) || item.relPath.toLowerCase().includes(lower)
+          )
+        case 'hub-wiki':
+          return item.title.toLowerCase().includes(lower) || item.name.toLowerCase().includes(lower)
+        case 'hub-artifact':
+          return (
+            item.title.toLowerCase().includes(lower) ||
+            item.id.toLowerCase().includes(lower) ||
+            item.artifactType.toLowerCase().includes(lower)
+          )
+      }
     },
     extractQuery: (val) => {
-      if (addressing.value) return /^\s*!(\S*)$/.exec(val)?.[1] ?? null
+      if (bangAddressing.value) return /^\s*!(\S*)$/.exec(val)?.[1] ?? null
       const m = val.match(/(?:^|\s)@(\S*)$/)
       return m ? m[1] : null
     }
   })
 
   mentionMenu.onSelect((item) => {
-    input.value =
-      item.kind === 'familiar'
-        ? `!${item.familiar.id} `
-        : input.value.replace(/@\S*$/, `@${item.path} `)
+    if (item.kind === 'familiar') {
+      if (bangAddressing.value) {
+        input.value = `!${item.familiar.id} `
+      } else {
+        input.value = input.value.replace(/@\S*$/, `@${item.familiar.id} `)
+      }
+      return
+    }
+    if (item.kind === 'file') {
+      input.value = input.value.replace(/@\S*$/, `@${item.path} `)
+      return
+    }
+    // Hub vault items pin cleanly as context cards (Hub cwd is `~`, not `~/.kleron/hub/`).
+    input.value = input.value
+      .replace(/(?:^|\s)@\S*$/, (m) => (m.startsWith(' ') ? ' ' : ''))
+      .trimStart()
+    onSelectHubItem?.(item)
   })
 
   function fileDisplayName(filePath: string): string {

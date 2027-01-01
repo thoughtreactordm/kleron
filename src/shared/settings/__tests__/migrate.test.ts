@@ -411,28 +411,53 @@ describe('legacy appearance keys → theme token layer', () => {
   })
 })
 
-// Existing installs land on Advanced so nothing they use disappears.
-describe('experience mode migration', () => {
-  it('assigns Advanced to an install that finished onboarding', () => {
-    const raw: Record<string, unknown> = { 'onboarding.completed': true }
-    expect(migrateStoredSettings(raw)).toBe(true)
-    expect(raw['experience.mode']).toBe('advanced')
-    expect(migrateStoredSettings(raw)).toBe(false)
-  })
-
-  it('leaves a fresh install unset so it meets the mode gate', () => {
-    const raw: Record<string, unknown> = { 'onboarding.completed': false }
-    expect(migrateStoredSettings(raw)).toBe(false)
-    expect(raw['experience.mode']).toBeUndefined()
-  })
-
-  it('never replaces a mode that is already stored', () => {
+// Experience modes (Lite / Nimble / Advanced) were retired in Hub 2.0.
+describe('experience mode retirement & preset rename migration', () => {
+  it('drops experience.mode while preserving all explicit user-saved setting overrides', () => {
     const raw: Record<string, unknown> = {
       'onboarding.completed': true,
-      'experience.mode': 'lite'
+      'experience.mode': 'lite',
+      'editor.fontSize': 16,
+      'panels.enabled.terminal': false,
+      'chat.allowFafo': false,
+      'theme.name': 'nord'
     }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).not.toHaveProperty('experience.mode')
+    expect(raw).toEqual({
+      'onboarding.completed': true,
+      'editor.fontSize': 16,
+      'panels.enabled.terminal': false,
+      'chat.allowFafo': false,
+      'theme.name': 'nord'
+    })
     expect(migrateStoredSettings(raw)).toBe(false)
-    expect(raw['experience.mode']).toBe('lite')
+  })
+
+  it('does not add experience.mode for installs that completed onboarding', () => {
+    const raw: Record<string, unknown> = { 'onboarding.completed': true }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw).not.toHaveProperty('experience.mode')
+  })
+
+  it('migrates layout.activePreset Orchestration to Standard and renames preset.orchestration shortcut', () => {
+    const raw: Record<string, unknown> = {
+      'layout.activePreset': 'Orchestration',
+      shortcuts: { 'preset.orchestration': 'ctrl_alt_9', 'terminal.toggle': 'ctrl_`' }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['layout.activePreset']).toBe('Standard')
+    expect(raw['shortcuts']).toEqual({
+      'preset.standard': 'ctrl_alt_9',
+      'terminal.toggle': 'ctrl_`'
+    })
+    expect(migrateStoredSettings(raw)).toBe(false)
+  })
+
+  it('leaves non-Orchestration layout.activePreset values untouched', () => {
+    const raw: Record<string, unknown> = { 'layout.activePreset': 'Agentic' }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw['layout.activePreset']).toBe('Agentic')
   })
 })
 

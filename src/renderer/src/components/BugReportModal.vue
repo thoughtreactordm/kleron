@@ -64,12 +64,6 @@
               size="sm"
             />
             <UBadge
-              :label="`${bugReport.bundle.experienceMode} mode`"
-              color="neutral"
-              variant="subtle"
-              size="sm"
-            />
-            <UBadge
               v-if="bugReport.bundle.activePanel"
               :label="bugReport.bundle.activePanel"
               color="neutral"

@@ -68,7 +68,17 @@
         variant="soft"
         :disabled="disabled"
         @click.stop="emit('approve')"
-      />
+      >
+        <template
+          v-if="showHotkeys"
+          #trailing
+        >
+          <UKbd
+            value="1"
+            size="sm"
+          />
+        </template>
+      </UButton>
       <UButton
         icon="i-tabler-x"
         label="Reject"
@@ -77,7 +87,17 @@
         variant="soft"
         :disabled="disabled"
         @click.stop="emit('reject')"
-      />
+      >
+        <template
+          v-if="showHotkeys"
+          #trailing
+        >
+          <UKbd
+            value="2"
+            size="sm"
+          />
+        </template>
+      </UButton>
     </div>
   </div>
 </template>
@@ -96,8 +116,10 @@ const props = withDefaults(
     title?: string
     /** Offer Open in Markdown (chat's plans); the Familiar feed's proposals have no file. */
     openable?: boolean
+    /** Show 1/2 hotkey badges in Needs-You Queue mode. */
+    showHotkeys?: boolean
   }>(),
-  { title: undefined, openable: true }
+  { title: undefined, openable: true, showHotkeys: false }
 )
 
 const emit = defineEmits<{

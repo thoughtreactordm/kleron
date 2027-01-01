@@ -1,6 +1,14 @@
 import { watch } from 'vue'
+import { openSettingsAt } from '../openSettingsAt'
 import { useCommandRegistry } from '../useCommandRegistry'
+import { useHubNewProject } from '../useHubNewProject'
+import { useHubSideChat } from '../useHubSideChat'
 import { useSpacesStrip } from '../useSpacesStrip'
+import { saveCurrentSpaceAsBlueprint } from '../useSaveSpaceAsBlueprint'
+import { useMissionsStore } from '@renderer/stores/missions'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
+import { notifyError } from '@renderer/utils/notifyError'
 import {
   spacesPaletteCommands,
   type SpacesMenuItemKind,
@@ -24,8 +32,65 @@ const ICONS: Partial<Record<SpacesMenuItemKind, string>> = {
  * follows the registry.
  */
 export function useSpacesCommands(): void {
-  const { registerCommand, unregisterCommand } = useCommandRegistry()
+  const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
   const strip = useSpacesStrip()
+  const sideChat = useHubSideChat()
+
+  registerAction('hub:open-needs-you-queue', () => sideChat.openQueue())
+  registerCommand(
+    {
+      id: 'hub:open-vault',
+      label: 'Hub: Open Hub Vault',
+      category: 'Spaces',
+      icon: 'i-tabler-archive'
+    },
+    () => {
+      strip.goHub()
+      sideChat.openVault()
+    }
+  )
+  registerAction('space:save-as-blueprint', () => void saveCurrentSpaceAsBlueprint())
+  registerAction('hub:new-project', () => {
+    strip.goHub()
+    useHubNewProject().open()
+  })
+  registerAction('hub:start-mission', () => {
+    strip.goHub()
+    useHubNewProject().close()
+    useMissionsStore().enterMissionDraftMode()
+  })
+
+  registerAction('familiars:open-brief', () => {
+    const settings = useSettingsStore()
+    const squadStatus = useSquadStatusStore()
+    strip.goHub()
+    strip.hubColumnExpanded.value = true
+    if (!settings.get('familiar.enabled')) {
+      notifyError({
+        title: 'Familiars are off',
+        description: "Activate Familiars to view Today's Brief.",
+        reportable: false,
+        actions: [{ label: 'Open settings', onClick: () => openSettingsAt({ section: 'squad' }) }]
+      })
+      return
+    }
+    squadStatus.ensureLoaded()
+    squadStatus.requestOpenBrief()
+  })
+
+  registerAction('familiars:pause-all', () => {
+    const squadStatus = useSquadStatusStore()
+    void squadStatus.setSquadPaused(true).catch((error) => {
+      notifyError({ title: "Couldn't pause Familiars", error })
+    })
+  })
+
+  registerAction('familiars:resume-all', () => {
+    const squadStatus = useSquadStatusStore()
+    void squadStatus.requestResume().catch((error) => {
+      notifyError({ title: "Couldn't resume Familiars", error })
+    })
+  })
 
   let registered = new Set<string>()
 

@@ -86,7 +86,6 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     const pinia = createPinia()
     setActivePinia(pinia)
     const settings = useSettingsStore()
-    await settings.set('experience.mode', 'advanced')
     await settings.set('ollama.enabled', true)
     const row = { id: 'new:7b', installed: false, trust: 'external', scores: [{ band: 'good' }] }
     const ollamaPull = vi.fn()
@@ -116,7 +115,6 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     const pinia = createPinia()
     setActivePinia(pinia)
     const settings = useSettingsStore()
-    await settings.set('experience.mode', 'advanced')
     await settings.set('ollama.enabled', true)
     stubWindowApi({
       settingsSet: vi.fn(async () => ({ ok: true })),
@@ -565,7 +563,6 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     const pinia = createPinia()
     setActivePinia(pinia)
     const settings = useSettingsStore()
-    await settings.set('experience.mode', 'advanced')
     const openState = ref(true)
 
     mountSelector(pinia, {

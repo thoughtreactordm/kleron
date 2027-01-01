@@ -8,21 +8,15 @@ import fs from 'fs'
 import path from 'path'
 import { EventEmitter } from 'events'
 import {
-  isExperienceMode,
   keepLocalModelsOn,
-  MODE_SETTING_KEYS,
   legacyBriefSchedule,
   migrateStoredSettings,
-  parseExperienceMode,
   redactSecrets,
-  resolveDefault,
-  resolveModeDefaults,
   restoreRedactedSecrets,
   SECRET_SETTING_KEYS,
   SETTINGS_DEFAULTS,
   validateSettingValue,
-  type SettingsSchema,
-  type StoredExperienceMode
+  type SettingsSchema
 } from '@shared/settings'
 import { SECRET_ENC_PREFIX, SECRET_PLAIN_PREFIX } from '@shared/settings/secrets'
 
@@ -191,21 +185,16 @@ export class SettingsService extends EventEmitter {
     return schedule
   }
 
-  getMode(): StoredExperienceMode {
-    return parseExperienceMode(this.userOverrides['experience.mode'])
-  }
-
   get<K extends keyof SettingsSchema>(key: K): SettingsSchema[K] {
     if (key in this.userOverrides) {
       return this.userOverrides[key] as SettingsSchema[K]
     }
-    return resolveDefault(key, this.getMode())
+    return SETTINGS_DEFAULTS[key]
   }
 
   getAll(): SettingsSchema {
     return {
       ...SETTINGS_DEFAULTS,
-      ...resolveModeDefaults(this.getMode()),
       ...this.userOverrides
     }
   }
@@ -216,8 +205,7 @@ export class SettingsService extends EventEmitter {
 
   /**
    * Validate, write to file, update in-memory overrides, and broadcast. Throws if validation
-   * fails. A value equal to the default is still stored: it is an explicit choice, and must
-   * outlive a mode switch.
+   * fails.
    */
   set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): void {
     const error = validateSettingValue(key, value)
@@ -232,17 +220,6 @@ export class SettingsService extends EventEmitter {
   reset<K extends keyof SettingsSchema>(key: K): void {
     this.assertFileReadable()
     delete this.userOverrides[key]
-    this.persist()
-    this.emit('changed', this.getAll())
-  }
-
-  switchMode(mode: unknown, resetCustomizations: boolean): void {
-    if (!isExperienceMode(mode)) throw new Error(`Unknown experience mode: ${String(mode)}`)
-    this.assertFileReadable()
-    this.userOverrides['experience.mode'] = mode
-    if (resetCustomizations) {
-      for (const key of MODE_SETTING_KEYS) delete this.userOverrides[key]
-    }
     this.persist()
     this.emit('changed', this.getAll())
   }

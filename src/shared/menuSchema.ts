@@ -303,7 +303,7 @@ export const menuSchema: MenuSchemaGroup[] = [
     sections: [
       [
         { label: 'Feature Tour', action: 'onboarding:feature-tour' },
-        { label: 'Setup Wizard…', action: 'onboarding:start' },
+        { label: 'First-Run Setup…', action: 'onboarding:start' },
         { label: 'Keyboard Shortcuts', action: 'settings:open-shortcuts' }
       ],
       [{ label: 'Report a Bug…', action: 'bugReport.open' }],

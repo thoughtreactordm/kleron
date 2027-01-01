@@ -9,9 +9,22 @@ import {
   type ArtifactVersionRef
 } from '../../shared/artifacts'
 import { artifactRefineService } from '../services/artifacts/artifactRefineHost'
-import { artifactStoreService } from '../services/artifacts/ArtifactStoreService'
+import { getExtraArtifactStores } from '../services/artifacts/artifactProtocol'
+import {
+  artifactStoreService,
+  type ArtifactStoreService
+} from '../services/artifacts/ArtifactStoreService'
 import { artifactViewService } from '../services/artifacts/ArtifactViewService'
 import { handleIpc } from './typedIpc'
+
+/** Resolve the store that owns `id`: the active Space's store first, then extra stores (Hub Vault, Familiar libraries). */
+function storeForArtifact(id: string): ArtifactStoreService {
+  if (artifactStoreService.get(id)) return artifactStoreService
+  for (const extra of getExtraArtifactStores()) {
+    if (extra.get(id)) return extra
+  }
+  return artifactStoreService
+}
 
 /**
  * Store writes stay in main: artifacts are ingested by the `kleron_create_artifact` tool, not the
@@ -21,10 +34,10 @@ import { handleIpc } from './typedIpc'
 export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | null): void {
   handleIpc('artifacts:list', () => artifactStoreService.list())
 
-  handleIpc('artifacts:get', (_event, id: string) => artifactStoreService.get(id))
+  handleIpc('artifacts:get', (_event, id: string) => storeForArtifact(id).get(id))
 
   handleIpc('artifacts:readVersion', (_event, id: string, version?: ArtifactVersionRef) =>
-    artifactStoreService.readVersion(id, version ?? 'latest')
+    storeForArtifact(id).readVersion(id, version ?? 'latest')
   )
 
   // Artifacts are real files, so "open the source" is just an editor tab on a path. The renderer
@@ -98,7 +111,7 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
   handleIpc(
     'artifacts:saveScreenshot',
     async (_event, id: string, dataUri: string): Promise<ArtifactExportResult> => {
-      const meta = artifactStoreService.get(id)
+      const meta = storeForArtifact(id).get(id)
       const base64 = dataUri.replace(/^data:image\/\w+;base64,/, '')
       if (!base64 || base64 === dataUri) return { saved: false, error: 'Malformed screenshot data' }
 
@@ -131,14 +144,15 @@ function resolveVersionFile(
   id: string,
   version: ArtifactVersionRef = 'latest'
 ): { path: string; title: string; type: keyof typeof ARTIFACT_TYPE_INFO } | { error: string } {
-  const meta = artifactStoreService.get(id)
+  const store = storeForArtifact(id)
+  const meta = store.get(id)
   if (!meta) return { error: `Artifact "${id}" no longer exists.` }
 
-  const resolved = artifactStoreService.resolveVersion(meta, version)
+  const resolved = store.resolveVersion(meta, version)
   if (!resolved) return { error: `Artifact "${id}" has no version ${String(version)}.` }
 
   return {
-    path: join(artifactStoreService.artifactDir(id), basename(resolved.file)),
+    path: join(store.artifactDir(id), basename(resolved.file)),
     title: meta.title,
     type: meta.type
   }

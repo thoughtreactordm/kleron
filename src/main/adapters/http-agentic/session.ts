@@ -1034,7 +1034,7 @@ export class HttpAgenticSession {
 
     if (isKleronTool(toolName)) {
       // Only what the catalog offered: a marker directive or a guessed name must
-      // not reach a tool the mode or a feature toggle hides.
+      // not reach a tool a feature toggle hides.
       const kleronTool = getKleronTool(toolName)
       if (!entry.kleronGate || !kleronTool || !exposesKleronTool(kleronTool, entry.kleronGate)) {
         return { content: `The ${toolName} tool is not available in this session.`, isError: true }

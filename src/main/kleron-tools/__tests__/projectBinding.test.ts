@@ -19,8 +19,7 @@ vi.mock('../../services/windowBroadcast', () => ({
 
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'archive.kanban' ? false : undefined),
-    getMode: () => 'advanced'
+    get: (key: string) => (key === 'archive.kanban' ? false : undefined)
   }
 }))
 
@@ -307,7 +306,6 @@ describe('delegate roots', () => {
 
 describe('tool exposure', () => {
   const base: KleronToolGateInput = {
-    modeSelected: true,
     nativeInteractionTools: false,
     transport: 'stream-session',
     planFlow: 'emulated',
@@ -334,17 +332,6 @@ describe('tool exposure', () => {
 
     expect(has(base)).toEqual([])
     expect(has(on)).toEqual([])
-  })
-
-  it('gives a chat only the pre-mode tools before a mode is picked', () => {
-    expect(exposed({ ...base, modeSelected: false })).toEqual(
-      new Set([
-        'kleron_get_settings',
-        'kleron_change_settings',
-        'kleron_help',
-        'kleron_workspace_info'
-      ])
-    )
   })
 })
 

@@ -48,7 +48,9 @@
   --fx-glass-surface: color-mix(in oklab, var(--ui-bg) 45%, var(--ui-bg-elevated));
   --fx-glass-bg: 80%; /* keeps muted/dimmed text at WCAG AA over bright areas */
   --fx-glass-filter: blur(14px) saturate(1.5);
-  --fx-scrim-bg: 56%;
+  /* Dark scrim dims the window instead of inheriting lighter --ui-bg-elevated and washing sheets out. */
+  --fx-scrim-surface: oklch(from var(--ui-bg) calc(l * 0.35) calc(c * 0.7) h);
+  --fx-scrim-bg: 64%;
   --fx-groove-dark: color-mix(
     in oklab,
     var(--ui-border) 46%,
@@ -1314,6 +1316,51 @@ html[data-fx-glass='on'][data-fx-glass-window='on']
   background-color: transparent;
 }
 
+/* Soft, borderless, 4-side feathered stationary scrim behind active Hub chat columns: keeps prose
+   and muted timestamps legible over HubBackdrop and transparent glass windows with zero hard edges
+   at top, bottom, or sides. Placed after the `.bg-canvas` clearing so it stays immune to it. */
+.hub-reading-scrim {
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in oklab, var(--ui-bg) 68%, transparent) 28px,
+    color-mix(in oklab, var(--ui-bg) 68%, transparent) calc(100% - 28px),
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
+    transparent
+  );
+}
+html[data-fx-glass='on'] .hub-reading-scrim {
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in oklab, var(--ui-bg) 74%, transparent) 28px,
+    color-mix(in oklab, var(--ui-bg) 74%, transparent) calc(100% - 28px),
+    transparent
+  );
+}
+html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in oklab, var(--ui-bg) 82%, transparent) 28px,
+    color-mix(in oklab, var(--ui-bg) 82%, transparent) calc(100% - 28px),
+    transparent
+  );
+}
+
 /*
  * Light-mode translucent canvas drops in luminance over wallpapers, so opaque neutral-200 borders
  * and high-alpha white groove lips turn into harsh white stripes. Dividers use theme-tinted
@@ -1509,6 +1556,25 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   }
 }
 
+[data-reduce-motion='true'][data-fx-depth='on'] .fx-control.fx-raised,
+[data-reduce-motion='true'][data-fx-depth='on']
+  :is(
+    button.fx-card,
+    a.fx-card,
+    .fx-card[role='button'],
+    .fx-card.cursor-pointer,
+    .fx-card[data-kanban-card],
+    .fx-card.fx-interactive,
+    .chat-card:has(.chat-card-header--clickable),
+    .fx-raised:not(.fx-control, .fx-knob, .fx-tab-pill, .fx-tab-trigger)
+  ),
+[data-reduce-motion='true'][data-fx-sheen='on'] .fx-control.fx-face {
+  transition: none;
+}
+[data-reduce-motion='true'][data-fx-sheen='on'] .fx-control.fx-face:hover:not(:disabled) {
+  --fx-hover: 0;
+}
+
 /* Respect the OS reduced-transparency preference. */
 @media (prefers-reduced-transparency: reduce) {
   html[data-fx-glass='on']
@@ -1558,6 +1624,13 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   }
   html[data-fx-glass='on'] .fx-scrim:not(.fx-scrim-custom) {
     background-color: color-mix(in oklab, var(--fx-scrim-surface) 75%, transparent);
+  }
+  .hub-reading-scrim,
+  html[data-fx-glass='on'] .hub-reading-scrim,
+  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
+    background: var(--ui-bg);
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 
@@ -1614,6 +1687,13 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   }
   html[data-fx-glass='on'] .fx-scrim {
     backdrop-filter: none;
+  }
+  .hub-reading-scrim,
+  html[data-fx-glass='on'] .hub-reading-scrim,
+  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
+    background: Canvas;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .dockview-theme-kleron .dv-tab.dv-active-tab > .dv-vue-part > div::before {
     display: none;

@@ -389,7 +389,7 @@ export class SquadAskFlow {
         return
       case 'memory':
         throw new Error(
-          'Squad memory was retired in favor of you.md and Playbook edits. Dismiss this item.'
+          'Shared Familiar memory was retired in favor of you.md and Playbook edits. Dismiss this item.'
         )
       case 'route':
         // Answered with the Familiar you pick (SquadRouting.answer), not a bare click.

@@ -7,6 +7,7 @@ import type { SquadJobLine, SquadRouteOutcome } from './familiar/squadThread'
 import type { DiffCardFile, DiffOmitted } from './diffCard'
 import type { CompactionTrigger } from './streamEvents'
 import type { SessionStopReason } from './sessionStop'
+import type { WarningAction } from './museTrust'
 
 // Chat message shapes that cross the process boundary: the main process
 // persists and reads them (ChatDatabase, Hub tools), the renderer renders them.
@@ -137,7 +138,7 @@ export type ChatMessagePart =
       title: string
       version: number
     }
-  | { type: 'error'; text: string }
+  | { type: 'error'; text: string; action?: WarningAction }
   /** A job line in a Familiar's thread: a system row linking the job chat. */
   | { type: 'squad-job-line'; line: SquadJobLine }
   /**

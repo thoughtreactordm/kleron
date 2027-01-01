@@ -136,6 +136,8 @@ export interface ConversationState {
    * in-session-minted conversations.
    */
   windowBaseSortOrder: number
+  /** Row id of that same message, for a chat with two rows at one position. */
+  windowBaseRowId?: number
   /** Older (unloaded) messages exist below the loaded window. */
   hasMoreOlder: boolean
   /** A "Show earlier messages" page fetch is in flight. */

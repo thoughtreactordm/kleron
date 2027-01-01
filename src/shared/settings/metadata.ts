@@ -8,7 +8,6 @@ import { BUILT_IN_THEMES, DARK_SURFACES, DEFAULT_THEME_ID } from '../theme/theme
 import { THEME_COLOR_SOURCES } from '../theme/noctalia'
 import { WIDGET_DELEGATE_TIERS } from '../widgets'
 import { UI_SCALE_STEPS } from './defaults'
-import type { ExperienceMode } from './modes'
 import {
   CHAT_DENSITIES,
   CHAT_ROLODEX_SIZES,
@@ -23,7 +22,7 @@ import {
 // These keys are `hidden` until the card that enforces each one wires its behaviour and control,
 // then unhides them.
 
-function panelEnabled(id: string, title: string, min: ExperienceMode): SettingMetadata {
+function panelEnabled(id: string, title: string): SettingMetadata {
   return {
     key: `panels.enabled.${id}` as SettingMetadata['key'],
     label: `${title} Panel`,
@@ -31,8 +30,7 @@ function panelEnabled(id: string, title: string, min: ExperienceMode): SettingMe
     default: true,
     description: `Make the ${title} panel available. Off closes it and removes it from menus, commands and layouts.`,
     group: 'layout',
-    agentAccess: 'write-gated',
-    tier: { min }
+    agentAccess: 'write-gated'
   }
 }
 
@@ -44,7 +42,7 @@ function rolodexMark(
 ): SettingMetadata {
   return {
     key: `chat.rolodex.marks.${kind}` as SettingMetadata['key'],
-    label: `Rolodex: ${label}`,
+    label: `Chat Radar: ${label}`,
     valueType: 'string',
     default: def,
     description,
@@ -67,10 +65,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
 
   {
     key: 'onboarding.completed',
-    label: 'Setup Wizard',
+    label: 'First-Run Setup',
     valueType: 'boolean',
     default: false,
-    description: 'Re-run the first-launch wizard to set up agents and preferences again.',
+    description:
+      'Re-run the first-launch setup in the Hub to connect agents and set comfort defaults.',
     group: 'general',
     agentAccess: 'read'
   },
@@ -82,20 +81,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: "Replay the guided tour of Kleron's panels. Needs an open project.",
     group: 'general',
     agentAccess: 'write-gated'
-  },
-
-  {
-    key: 'experience.mode',
-    label: 'Experience Mode',
-    valueType: 'string',
-    default: 'unset',
-    description:
-      'Lite, Nimble or Advanced: the defaults for which features are on. Settings you change keep your value.',
-    group: 'general',
-    agentAccess: 'write-gated',
-    enum: ['unset', 'lite', 'nimble', 'advanced'],
-    tier: 'ungated', // the mode itself, not a feature it layers
-    hidden: true
   },
 
   {
@@ -158,8 +143,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'thoughtreactordm/kleron',
     description: 'GitHub repository (owner/repo) where bug reports are filed.',
     group: 'general',
-    agentAccess: 'read',
-    tier: 'ungated' // target repository slug for bug reports across all experience modes
+    agentAccess: 'read'
   },
   {
     key: 'bugReport.localRepoPath',
@@ -169,8 +153,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Local Kleron git checkout for read-only bug diagnosis and isolated fix worktrees instead of cloning a fork.',
     group: 'general',
-    agentAccess: 'read',
-    tier: { values: { lite: '', nimble: '' } } // Advanced-only local checkout path; Lite/Nimble default to empty
+    agentAccess: 'read'
   },
   {
     key: 'bugReport.showToastAction',
@@ -179,8 +162,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Attach a Report button to unexpected error notifications.',
     group: 'general',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
 
   {
@@ -233,8 +215,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'When an agent or another program changes an open file, show a diff you can keep or revert.',
     group: 'editor',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of the Editor panel (panels.enabled.editor)
+    agentAccess: 'write-gated'
   },
   {
     key: 'editor.wordWrap',
@@ -535,8 +516,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Show hover tooltips with type information and documentation.',
     group: 'languageServers',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of the Editor panel (panels.enabled.editor)
+    agentAccess: 'write-gated'
   },
   {
     key: 'editor.hover.delay',
@@ -560,8 +540,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Run language servers for supported files: completions, problems, hover docs and go-to-definition.',
     group: 'languageServers',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // LSP only attaches inside the Editor panel, which is already gated
+    agentAccess: 'write-gated'
   },
   {
     key: 'editor.lsp.diagnostics',
@@ -771,8 +750,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Use Kleron colors, or sync the desktop palette from Noctalia, matugen, KDE or Omarchy on Linux.',
     group: 'appearance',
     agentAccess: 'write-gated',
-    enum: [...THEME_COLOR_SOURCES],
-    tier: 'ungated' // appearance preference available in every experience mode
+    enum: [...THEME_COLOR_SOURCES]
   },
   {
     key: 'theme.systemAccent',
@@ -782,8 +760,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Take the primary color from your operating system accent color, and follow it when it changes.',
     group: 'appearance',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // appearance preference available in every experience mode
+    agentAccess: 'write-gated'
   },
   {
     key: 'theme.name',
@@ -804,8 +781,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: null,
     description: 'Active custom theme file ID, or null when using a built-in theme.',
     group: 'appearance',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // appearance preference available in every experience mode
+    agentAccess: 'write-gated'
   },
   {
     key: 'theme.darkSurface',
@@ -836,7 +812,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Apply custom CSS overrides after the active theme and Polish. Toggle off anytime without deleting your CSS.',
     group: 'appearance',
-    tier: 'ungated', // appearance preference available in every experience mode
     agentAccess: 'write-gated'
   },
   {
@@ -847,7 +822,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Custom CSS applied after theme tokens and Polish when enabled, synced with your active portable theme on save.',
     group: 'appearance',
-    tier: 'ungated', // sub-setting of theme.customCssEnabled
     agentAccess: 'write-gated'
   },
   {
@@ -871,13 +845,21 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: UI_SCALE_STEPS.map(String)
   },
   {
+    key: 'appearance.reduceMotion',
+    label: 'Reduce Motion',
+    valueType: 'boolean',
+    default: false,
+    description: 'Minimize non-essential UI animations and transitions across Kleron.',
+    group: 'appearance',
+    agentAccess: 'write-gated'
+  },
+  {
     key: 'appearance.polish.depth',
     label: 'Depth',
     valueType: 'boolean',
     default: false,
     description: 'Soft surface shadows, grounded press settle, and recessed input fields.',
     group: 'appearance',
-    tier: 'ungated', // appearance preference available in every experience mode
     agentAccess: 'write-gated'
   },
   {
@@ -887,7 +869,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Hue-matched lit top edges, subtle tonal control shading, and a soft focus halo.',
     group: 'appearance',
-    tier: 'ungated', // appearance preference available in every experience mode
     agentAccess: 'write-gated'
   },
   {
@@ -897,7 +878,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Frosted popovers, menus, and dialogs, with a translucent window behind panels.',
     group: 'appearance',
-    tier: 'ungated', // appearance preference available in every experience mode
     agentAccess: 'write-gated'
   },
   {
@@ -907,7 +887,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Make the window canvas behind panels translucent when Glass is enabled.',
     group: 'appearance',
-    tier: 'ungated', // sub-setting of appearance.polish.glass
     agentAccess: 'write-gated'
   },
   {
@@ -921,7 +900,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     unit: '%',
     description: 'Opacity of the themed canvas tint over the translucent window background.',
     group: 'appearance',
-    tier: 'ungated', // sub-setting of appearance.polish.glass
     agentAccess: 'write-gated'
   },
   {
@@ -933,7 +911,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Background branding behind the Hub: shimmering hex halftone, static watermarks, or off.',
     group: 'appearance',
-    tier: 'ungated', // appearance preference available in every experience mode
     agentAccess: 'write-gated'
   },
   {
@@ -956,8 +933,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 100,
     max: 100000,
     step: 100,
-    uiControl: 'input',
-    tier: 'ungated' // sub-setting of the Explorer panel
+    uiControl: 'input'
   },
   {
     key: 'explorer.deleteUndoSeconds',
@@ -971,8 +947,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 3,
     max: 60,
     step: 1,
-    unit: 's',
-    tier: 'ungated' // sub-setting of the Explorer panel
+    unit: 's'
   },
 
   {
@@ -1024,8 +999,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Where Insights docks inside the Browser panel by default: bottom or right.',
     group: 'preview',
     agentAccess: 'write-gated',
-    enum: ['bottom', 'right'],
-    tier: 'ungated' // sub-setting of the Browser panel
+    enum: ['bottom', 'right']
   },
   {
     key: 'browser.maxWarmTabs',
@@ -1037,8 +1011,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     min: 1,
     max: 8,
-    step: 1,
-    tier: 'ungated' // sub-setting of the Browser panel
+    step: 1
   },
   {
     key: 'browser.disableCache',
@@ -1048,8 +1021,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Bypass the HTTP cache on every Browser tab via CDP without clearing the shared app cache.',
     group: 'preview',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of the Browser panel
+    agentAccess: 'write-gated'
   },
   {
     key: 'browser.microRecordingFps',
@@ -1061,8 +1033,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'preview',
     agentAccess: 'write-gated',
     enum: ['10', '15'],
-    uiControl: 'segmented',
-    tier: 'ungated' // sub-setting of the Browser panel
+    uiControl: 'segmented'
   },
   {
     key: 'browser.microRecordingMaxSeconds',
@@ -1075,8 +1046,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     min: 3,
     max: 15,
-    step: 1,
-    tier: 'ungated' // sub-setting of the Browser panel
+    step: 1
   },
 
   {
@@ -1174,8 +1144,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'In the Hub, show the Spaces column at full width. Off folds it to the strip.',
     group: 'layout',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // The Hub ships in every mode.
+    agentAccess: 'write-gated'
   },
   {
     key: 'hub.rightColumnExpanded',
@@ -1185,8 +1154,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'In the Hub, show the right column (Needs you and Familiar). Off collapses it to Familiar’s glyph.',
     group: 'layout',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // The Hub ships in every mode.
+    agentAccess: 'write-gated'
   },
   {
     key: 'hub.stripOpen',
@@ -1196,8 +1164,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Keep the Spaces strip open beside a space’s panels. The logo and the Toggle Spaces Strip shortcut open and close it too.',
     group: 'layout',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // The Hub ships in every mode.
+    agentAccess: 'write-gated'
   },
   {
     key: 'hub.warmSpaces',
@@ -1210,17 +1177,50 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     min: 1,
     max: 8,
+    step: 1
+  },
+  {
+    key: 'hub.showUsageInStrip',
+    label: 'Show Usage in Hub Strip',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show provider plan usage readouts at the bottom of the expanded Hub left strip.',
+    group: 'layout',
+    agentAccess: 'write-gated'
+  },
+
+  {
+    key: 'missions.defaultAutoResume',
+    label: 'Auto-Resume Missions by Default',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Queue the next Hub Mission turn automatically when all running child tasks finish.',
+    group: 'chat',
+    agentAccess: 'write-gated'
+  },
+  {
+    key: 'missions.maxAutoTurns',
+    label: 'Max Automatic Mission Turns',
+    valueType: 'number',
+    default: 10,
+    description:
+      'Maximum consecutive automatic turns a Mission takes before pausing auto-resume and waiting for you.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    min: 1,
+    max: 50,
     step: 1,
-    tier: { values: { lite: 2 } } // Each warm grid costs ~63 MB of renderer memory.
+    unit: 'turns'
   },
 
   {
     key: 'layout.activePreset',
     label: 'Layout Preset',
     valueType: 'string',
-    default: 'Orchestration',
+    default: 'Standard',
     description:
-      'The layout preset Chat Mode opens with. Switching presets in the header updates it.',
+      'Active layout preset in Chat Mode: Standard, Minimal, Writing, Designer, Agentic, or a saved custom layout name.',
     group: 'layout',
     agentAccess: 'write-gated'
   },
@@ -1272,8 +1272,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Offer Editor Mode in the header toggle, command and shortcut. Off keeps Chat Mode only.',
     group: 'layout',
-    agentAccess: 'write-gated',
-    tier: { min: 'nimble' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'workspace.chatToEditKeepChat',
@@ -1283,8 +1282,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Switching to Editor Mode keeps the chat you were in open as a panel beside the editor.',
     group: 'layout',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of layout.allowEditorMode
+    agentAccess: 'write-gated'
   },
   {
     key: 'workspace.editToChatFocusLatest',
@@ -1294,8 +1292,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Switching back to Chat Mode shows the chat with a live turn, else the one you used last, in the chat zone.',
     group: 'layout',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of layout.allowEditorMode
+    agentAccess: 'write-gated'
   },
   {
     key: 'layout.edgeAutoHide',
@@ -1307,15 +1304,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated'
   },
 
-  panelEnabled('editor', 'Editor', 'nimble'),
-  panelEnabled('terminal', 'Terminal', 'nimble'),
-  panelEnabled('git', 'Git', 'nimble'),
-  panelEnabled('preview', 'Browser', 'nimble'),
-  panelEnabled('agents', 'Agents', 'nimble'),
-  panelEnabled('insights', 'Insights', 'nimble'),
-  panelEnabled('media', 'Media', 'lite'),
-  panelEnabled('wellbeing', 'Wellbeing', 'lite'),
-  panelEnabled('widget', 'Widget', 'advanced'),
+  panelEnabled('editor', 'Editor'),
+  panelEnabled('terminal', 'Terminal'),
+  panelEnabled('git', 'Git'),
+  panelEnabled('preview', 'Browser'),
+  panelEnabled('agents', 'Agents'),
+  panelEnabled('insights', 'Insights'),
+  panelEnabled('media', 'Media'),
+  panelEnabled('wellbeing', 'Wellbeing'),
+  panelEnabled('widget', 'Widget'),
 
   {
     key: 'workspaces.enabled',
@@ -1324,8 +1321,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Allow workspaces that span several folders. Off keeps one folder per project.',
     group: 'general',
-    agentAccess: 'write-gated',
-    tier: { min: 'advanced' }
+    agentAccess: 'write-gated'
   },
 
   {
@@ -1354,7 +1350,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       "Without a local model, the chat's own cheapest model names chats that start as pins only.",
-    tier: 'ungated', // a background helper; the chat itself is in every mode
     group: 'chat',
     agentAccess: 'read'
   },
@@ -1376,8 +1371,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Show plan usage for your signed-in agent accounts in the bottom bar, checked every 30 minutes.',
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: { values: { lite: false } } // background polling and a busier bar are Nimble+ density
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.compaction.driftWarningCount',
@@ -1390,8 +1384,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     min: 1,
     max: 20,
-    step: 1,
-    tier: 'ungated' // HUD display threshold: compaction visibility is on in every mode.
+    step: 1
   },
   {
     key: 'chat.compaction.httpEnabled',
@@ -1401,8 +1394,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'As an Ollama or HTTP gateway chat fills up, shorten old tool output and fold old turns into a summary.',
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' } // Keeps long local chats working; no setup, useful in every mode.
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.compaction.httpTriggerRatio',
@@ -1415,8 +1407,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     min: 0.5,
     max: 0.95,
-    step: 0.01,
-    tier: 'ungated' // sub-setting of chat.compaction.httpEnabled
+    step: 0.01
   },
   {
     key: 'chat.compaction.httpKeepToolTurns',
@@ -1429,8 +1420,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     min: 1,
     max: 20,
-    step: 1,
-    tier: 'ungated' // sub-setting of chat.compaction.httpEnabled
+    step: 1
   },
   {
     key: 'usage.readLogin.claude',
@@ -1441,8 +1431,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Show your Claude plan limits from `claude auth status`, `claude -p /usage` and the plan name in `.claude.json`.',
     group: 'providers',
     agentAccess: 'read',
-    item: 'claude',
-    tier: 'ungated' // privacy control: every mode must be able to turn it off
+    item: 'claude'
   },
   {
     key: 'usage.readLogin.codex',
@@ -1453,8 +1442,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Let Kleron run `codex login status` and read Codex's session logs to show your plan limits.",
     group: 'providers',
     agentAccess: 'read',
-    item: 'openai',
-    tier: 'ungated' // privacy control: every mode must be able to turn it off
+    item: 'openai'
   },
   {
     key: 'usage.readLogin.antigravity',
@@ -1465,8 +1453,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'On a Google sign-in, let Kleron run `agy usage --json` to show your Antigravity plan limits.',
     group: 'providers',
     agentAccess: 'read',
-    item: 'antigravity',
-    tier: 'ungated' // privacy control: every mode must be able to turn it off
+    item: 'antigravity'
   },
   {
     key: 'chat.maxConversations',
@@ -1501,8 +1488,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Automatically carry conversation context when switching agents mid-chat.',
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.handoff.mode',
@@ -1513,8 +1499,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'How context is carried on switch: auto sends verbatim under budget and summarizes above it.',
     group: 'chat',
     agentAccess: 'write-gated',
-    enum: ['auto', 'verbatim', 'summary'],
-    tier: { values: { lite: 'auto' } }
+    enum: ['auto', 'verbatim', 'summary']
   },
   {
     key: 'chat.handoff.verbatimTokenBudget',
@@ -1528,8 +1513,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 4000,
     max: 200000,
     step: 2000,
-    unit: 'tokens',
-    tier: 'ungated' // sub-setting of chat.handoff.enabled
+    unit: 'tokens'
   },
   {
     key: 'chat.handoff.keepRecentTurns',
@@ -1541,8 +1525,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated',
     min: 0,
     max: 20,
-    step: 1,
-    tier: 'ungated' // sub-setting of chat.handoff.enabled
+    step: 1
   },
   {
     key: 'chat.claudeStreamInput',
@@ -1564,8 +1547,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Show Claude's reply as it is written instead of block by block. Needs Persistent Claude Session.",
     group: 'providers',
     agentAccess: 'write-gated',
-    item: 'claude',
-    tier: 'ungated' // sub-setting of chat.claudeStreamInput
+    item: 'claude'
   },
   {
     key: 'chat.claudeSessionIdleTimeoutMinutes',
@@ -1641,8 +1623,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Carry on by itself when an agent's process dies mid-turn. Uses quota with nobody there. Chats have their own switch.",
     group: 'chat',
     // It spends the user's quota, so an agent can't turn it on.
-    agentAccess: 'read',
-    tier: { min: 'nimble' }
+    agentAccess: 'read'
   },
   {
     key: 'chat.retry.keepAnswers',
@@ -1652,8 +1633,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Keep the answer that a retry replaces, with arrows on the reply to go back to it. Off, a retry deletes it.',
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // Retry is in every mode, and losing an answer suits none of them
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.subagents.expandByDefault',
@@ -1690,14 +1670,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'chat.rolodex.enabled',
-    label: 'Chat Rolodex',
+    label: 'Chat Radar',
     valueType: 'boolean',
     default: true,
     description:
-      'Show a strip of dots on the right edge of each chat. Hover to preview a mark, click to jump to it.',
+      'Show a strip of dots on the left edge of each chat. Hover to preview a mark, click to jump to it.',
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' } // a navigation aid with no setup, useful in every mode
+    agentAccess: 'write-gated'
   },
   rolodexMark('user', 'Your Messages', 'medium', 'Mark each message you send.'),
   rolodexMark('reply', 'Agent Replies', 'small', 'Mark the start of each agent reply.'),
@@ -1720,8 +1699,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Allow several chats open side by side. Off keeps one open chat.',
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: { min: 'nimble' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.showGroupIconOnTabs',
@@ -1731,8 +1709,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       "Display a chat group's icon and subtle color tint on open chat tabs from that group.",
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.showSpinOffActions',
@@ -1741,9 +1718,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Offer "Spin off side chat" on replies, tool results, errors and code blocks.',
     group: 'chat',
-    agentAccess: 'write-gated',
+    agentAccess: 'write-gated'
     // Extra per-element chrome; Lite keeps the message row minimal.
-    tier: { min: 'nimble' }
   },
   {
     key: 'chat.showRewindAction',
@@ -1753,9 +1729,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Offer "Rewind to here" on your messages. It removes that message and all after it.',
     group: 'chat',
-    agentAccess: 'write-gated',
+    agentAccess: 'write-gated'
     // It deletes messages for good, which Lite's one simple chat can do without.
-    tier: { min: 'nimble' }
   },
   {
     key: 'chat.allowFafo',
@@ -1765,8 +1740,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Offer FAFO, which runs an agent directly in your checkout. Off runs every chat in a worktree.',
     group: 'chat',
-    agentAccess: 'read',
-    tier: { min: 'nimble' }
+    agentAccess: 'read'
   },
   {
     key: 'chat.showEffortPicker',
@@ -1776,8 +1750,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Show the reasoning effort picker in the composer. Hidden, chats use the effort ceiling.',
     group: 'chat',
-    agentAccess: 'write-gated',
-    tier: { min: 'nimble' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.effortCeiling',
@@ -1787,8 +1760,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'The highest reasoning effort any chat, card kickoff or task may use.',
     group: 'chat',
     agentAccess: 'write-gated',
-    enum: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'unlimited'],
-    tier: { values: { lite: 'medium' } }
+    enum: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'unlimited']
   },
   {
     key: 'chat.allowAutoPermission',
@@ -1797,8 +1769,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Offer the Auto permission mode, where the agent runs tools without asking.',
     group: 'chat',
-    agentAccess: 'read',
-    tier: { min: 'nimble' }
+    agentAccess: 'read'
   },
 
   {
@@ -1809,8 +1780,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Let agents publish HTML, SVG, Markdown and Mermaid documents to the Artifact panel.',
     group: 'artifacts',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'artifacts.networkAllowlist',
@@ -1859,8 +1829,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Master switch for voice input and output in chat.',
     group: 'voice',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.speech.tts.enabled',
@@ -1869,8 +1838,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Show a Speak control on assistant messages to read them aloud.',
     group: 'voice',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of chat.speech.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.speech.tts.provider',
@@ -1913,8 +1881,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Show a mic button for dictating prompts. Transcripts are inserted for review, never sent.',
     group: 'voice',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of chat.speech.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'chat.speech.stt.provider',
@@ -1987,8 +1954,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       "Attach Kleron's MCP server to agent sessions for questions, task lists, delegates and app tools.",
     group: 'bridge',
-    agentAccess: 'read',
-    tier: { min: 'lite' }
+    agentAccess: 'read'
   },
   {
     key: 'agents.mcp.interactionTimeoutMinutes',
@@ -2037,8 +2003,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Plan mode for Codex and similar agents: read-only planning, then a plan-approval card.',
     group: 'providers',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'agents.showBackgroundTasks',
@@ -2059,8 +2024,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Memory cap per agent CLI session on Linux (systemd scope). Auto uses 25% of RAM; Off disables containment.',
     group: 'providers',
-    agentAccess: 'read',
-    tier: 'ungated' // safety containment on Linux; applies across all modes
+    agentAccess: 'read'
   },
   {
     key: 'agents.tableColumns',
@@ -2094,8 +2058,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Offer kleron_delegate tools so agents can delegate subtasks to any model or let Smart Routing pick one.',
     group: 'delegation',
-    agentAccess: 'read',
-    tier: { min: 'advanced' }
+    agentAccess: 'read'
   },
   {
     key: 'agents.delegator.defaultDelegate',
@@ -2197,8 +2160,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'delegation',
     agentAccess: 'write-gated',
     enum: [...DELEGATE_STOP_POLICIES],
-    uiControl: 'select',
-    tier: 'ungated' // sub-setting of agents.delegator.enabled
+    uiControl: 'select'
   },
   {
     key: 'agents.delegator.router.enabled',
@@ -2208,8 +2170,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'When a delegate call omits the model, profile the task and pick one from the tier ladder.',
     group: 'routing',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of agents.delegator.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'agents.delegator.router.profiles',
@@ -2272,8 +2233,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Let agents navigate, reload and read the live Browser. Each session asks for approval first.',
     group: 'bridge',
-    agentAccess: 'read',
-    tier: { min: 'advanced' }
+    agentAccess: 'read'
   },
   {
     key: 'agents.preview.allowEvaluate',
@@ -2324,8 +2284,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Run Codex chats in its workspace-write sandbox: project-only edits, no network for commands. Git commits still work.',
     group: 'providers',
     agentAccess: 'read',
-    item: 'openai',
-    tier: 'ungated' // safety control: every mode must be able to turn it on
+    item: 'openai'
   },
   {
     key: 'chat.cursorSandbox',
@@ -2337,7 +2296,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'providers',
     agentAccess: 'read',
     item: 'cursor',
-    tier: 'ungated', // safety control: every mode must be able to turn it on
     // Retired from the UI and the spawn: kept so stored values still load.
     hidden: true
   },
@@ -2349,8 +2307,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Enable the .kleron/ kanban board and its kleron_kanban_* agent tools.',
     group: 'kanban',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'kanban.autoInitBoard',
@@ -2407,8 +2364,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: { ...DEFAULT_KANBAN_CARD_PROPERTIES },
     description: 'Choose which metadata properties appear on each board card.',
     group: 'kanban',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of kanban.enabled
+    agentAccess: 'read'
   },
   {
     key: 'kanban.hiddenColumns',
@@ -2419,8 +2375,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here.',
     group: 'kanban',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // sub-setting of kanban.enabled
+    hidden: true
   },
   {
     key: 'kanban.collapsedColumns',
@@ -2431,8 +2386,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Column IDs collapsed to slim vertical rails on the board — toggled directly on each column.',
     group: 'kanban',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // sub-setting of kanban.enabled
+    hidden: true
   },
   {
     key: 'kanban.boardGroupBy',
@@ -2442,8 +2396,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Group cards inside each board column by workstream, or show a flat list.',
     group: 'kanban',
     agentAccess: 'write-gated',
-    enum: ['none', 'workstream'],
-    tier: 'ungated' // sub-setting of kanban.enabled
+    enum: ['none', 'workstream']
   },
   {
     key: 'kanban.listGroupBy',
@@ -2453,8 +2406,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Group cards in the Kanban List view by status or by workstream.',
     group: 'kanban',
     agentAccess: 'write-gated',
-    enum: ['status', 'workstream'],
-    tier: 'ungated' // sub-setting of kanban.enabled
+    enum: ['status', 'workstream']
   },
   {
     key: 'kanban.viewMode',
@@ -2465,8 +2417,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban',
     agentAccess: 'read',
     hidden: true,
-    enum: ['board', 'list'],
-    tier: 'ungated' // sub-setting of kanban.enabled
+    enum: ['board', 'list']
   },
   {
     key: 'kanban.inspectorMode',
@@ -2477,8 +2428,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Open the card inspector as a bottom split below the board or push it full-canvas.',
     group: 'kanban',
     agentAccess: 'write-gated',
-    enum: ['bottom', 'push'],
-    tier: 'ungated' // sub-setting of kanban.enabled
+    enum: ['bottom', 'push']
   },
   {
     key: 'kanban.inspectorBottomSize',
@@ -2493,8 +2443,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 20,
     max: 75,
     step: 1,
-    unit: '%',
-    tier: 'ungated' // sub-setting of kanban.enabled
+    unit: '%'
   },
   {
     key: 'kanban.inspectorBodySplitSize',
@@ -2509,8 +2458,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 35,
     max: 80,
     step: 1,
-    unit: '%',
-    tier: 'ungated' // sub-setting of kanban.enabled
+    unit: '%'
   },
   {
     key: 'kanban.suggestChecks',
@@ -2520,8 +2468,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Offer to set up .kleron/checks.json on the board when the project has typecheck, lint or test tooling.',
     group: 'kanban',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of kanban.enabled; checks stay opt-in through the banner.
+    agentAccess: 'write-gated'
   },
   {
     key: 'kanban.checksSuggestionDismissed',
@@ -2532,8 +2479,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Projects whose "Set up checks" banner was dismissed. Set from the board banner, not edited here.',
     group: 'kanban',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // sub-setting of kanban.suggestChecks
+    hidden: true
   },
   {
     key: 'kanban.blockShellChecks',
@@ -2543,8 +2489,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Block configured project checks in the agent shell while working a card; targeted runs stay allowed.',
     group: 'kanban',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of kanban.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'kanban.defaultBoardStorage',
@@ -2556,8 +2501,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'kanban',
     agentAccess: 'read',
     enum: ['exclude', 'gitignore', 'tracked'],
-    uiControl: 'select',
-    tier: 'ungated' // sub-setting of kanban.enabled; available in Lite+.
+    uiControl: 'select'
   },
   {
     key: 'kanban.localBoardBannerDismissed',
@@ -2568,8 +2512,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Projects whose "Keep this board local?" banner was dismissed. Set from the board banner, not edited here.',
     group: 'kanban',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // sub-setting of kanban.enabled
+    hidden: true
   },
 
   {
@@ -2580,8 +2523,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Show the navigator rail beside the Prose editor: pinned folders, recent docs and loose tabs.',
     group: 'prose',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'prose.rails.toc',
@@ -2590,8 +2532,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Show the table-of-contents rail beside the Prose editor.',
     group: 'prose',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'prose.openIn',
@@ -2602,8 +2543,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Where markdown files outside your pinned folders and the wiki open. Pinned files always open in Prose.',
     group: 'prose',
     agentAccess: 'write-gated',
-    enum: ['prose', 'editor'],
-    tier: 'ungated' // a routing choice, the same in every mode; Prose itself is Lite
+    enum: ['prose', 'editor']
   },
   {
     key: 'prose.autosave',
@@ -2613,8 +2553,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Save Prose docs after a typing pause, on blur and on tab switch. Off saves by hand.',
     group: 'prose',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'prose.autosaveDelayMs',
@@ -2627,8 +2566,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 250,
     max: 10000,
     step: 250,
-    unit: 'ms',
-    tier: 'ungated' // sub-setting of prose.autosave
+    unit: 'ms'
   },
   {
     key: 'prose.navigator.showAssets',
@@ -2637,8 +2575,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'List the assets/ folders that hold images pasted or dropped into Prose docs.',
     group: 'prose',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of prose.rails.navigator
+    agentAccess: 'write-gated'
   },
   {
     key: 'prose.ai.enabled',
@@ -2648,8 +2585,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Offer Rewrite, Expand, Summarize and Continue in Prose docs, run as delegate jobs.',
     group: 'prose',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
 
   {
@@ -2659,8 +2595,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Enable the .kleron/wiki/ vault and its kleron_wiki_* agent tools.',
     group: 'wiki',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'wiki.autoCreateVault',
@@ -2734,8 +2669,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Group cards into workstreams, like epics, with stable tags such as WA-12. The List view can group cards by them.',
     group: 'kanban',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'workstreams.typeName',
@@ -2806,8 +2740,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Pull Stories and issues from Jira, GitHub Issues, Linear, or URLs into Workstreams.',
     group: 'kanban',
-    agentAccess: 'read',
-    tier: { min: 'nimble' }
+    agentAccess: 'read'
   },
   {
     key: 'trackers.jira.baseUrl',
@@ -2817,8 +2750,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Your Jira site URL, e.g. https://company.atlassian.net or a Server/Data Center host.',
     group: 'kanban',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of trackers.enabled
+    agentAccess: 'read'
   },
   {
     key: 'trackers.jira.authMode',
@@ -2830,8 +2762,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Jira Cloud uses email + API token (REST v3); Server and Data Center use a Personal Access Token.',
     group: 'kanban',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of trackers.enabled
+    agentAccess: 'read'
   },
   {
     key: 'trackers.jira.email',
@@ -2841,8 +2772,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Account email paired with your Jira Cloud API token (not used for Server/DC PATs).',
     group: 'kanban',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of trackers.enabled
+    agentAccess: 'read'
   },
   {
     key: 'trackers.jira.token',
@@ -2853,8 +2783,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Jira Cloud API token or Server/DC Personal Access Token. Stored encrypted via the OS keyring.',
     group: 'kanban',
     agentAccess: 'hidden',
-    secret: true,
-    tier: 'ungated' // sub-setting of trackers.enabled
+    secret: true
   },
   {
     key: 'trackers.github.token',
@@ -2865,8 +2794,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Optional GitHub PAT used when the gh CLI is unavailable or signed out. Stored encrypted.',
     group: 'kanban',
     agentAccess: 'hidden',
-    secret: true,
-    tier: 'ungated' // sub-setting of trackers.enabled
+    secret: true
   },
   {
     key: 'trackers.linear.apiKey',
@@ -2877,8 +2805,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Personal Linear API key for read-only GraphQL issue lookups. Stored encrypted via the OS keyring.',
     group: 'kanban',
     agentAccess: 'hidden',
-    secret: true,
-    tier: 'ungated' // sub-setting of trackers.enabled
+    secret: true
   },
 
   {
@@ -2908,8 +2835,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Starred models pinned to the top of the model picker Quick page.',
     group: 'providers',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // personal picker preference across all modes
+    hidden: true
   },
   {
     key: 'models.recent',
@@ -2919,8 +2845,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Most recently selected models shown on the model picker Quick page, capped at 5.',
     group: 'providers',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // personal picker preference across all modes
+    hidden: true
   },
   {
     key: 'models.brandOrder',
@@ -2930,8 +2855,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Custom display order of provider brands in the model picker rail.',
     group: 'providers',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // personal picker preference across all modes
+    hidden: true
   },
   {
     key: 'models.hiddenBrands',
@@ -2941,8 +2865,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Provider brands hidden from the model picker rail and default search.',
     group: 'providers',
     agentAccess: 'read',
-    hidden: true,
-    tier: 'ungated' // personal picker preference across all modes
+    hidden: true
   },
 
   {
@@ -2953,8 +2876,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Off: Kleron never contacts or starts Ollama. No startup checks, model lists or local pickers.',
     group: 'ollama',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'ollama.baseUrl',
@@ -3009,8 +2931,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1024,
     description: 'Context (num_ctx) for delegate jobs. 0 = the same as Context Window.',
     group: 'ollama',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of ollama.numCtx
+    agentAccess: 'write-gated'
   },
   {
     key: 'ollama.keepAlive',
@@ -3033,8 +2954,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     unit: 'GB',
     description: 'Disk space models pulled in Kleron may use, in GB. 0 = no limit.',
     group: 'ollama',
-    agentAccess: 'read', // a disk limit is the user's safeguard, so agents can't lift it
-    tier: 'ungated' // sub-setting of ollama.enabled
+    agentAccess: 'read' // a disk limit is the user's safeguard, so agents can't lift it
   },
   {
     key: 'ollama.diskReserveMiB',
@@ -3048,8 +2968,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Free space a pull must leave, in GB. 0 = 5 GB when a budget is set, else no limit.',
     group: 'ollama',
-    agentAccess: 'read', // a disk limit is the user's safeguard, so agents can't lift it
-    tier: 'ungated' // sub-setting of ollama.diskBudgetMiB
+    agentAccess: 'read' // a disk limit is the user's safeguard, so agents can't lift it
   },
   {
     key: 'ollama.evalAutoEvict',
@@ -3059,8 +2978,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'After an evaluation, delete the losing models you agreed to. Only ones Kleron pulled.',
     group: 'ollama',
-    agentAccess: 'read', // it lets models be deleted, so only the user turns it on
-    tier: 'ungated' // sub-setting of ollama.enabled
+    agentAccess: 'read' // it lets models be deleted, so only the user turns it on
   },
   {
     key: 'ollama.evalBestBy',
@@ -3071,8 +2989,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Which correct model wins an evaluation: the fastest, the smallest, or a balance of both.',
     group: 'ollama',
     agentAccess: 'read', // it decides which models may be deleted, so only the user changes it
-    enum: [...EVAL_BEST_BY],
-    tier: 'ungated' // sub-setting of ollama.enabled
+    enum: [...EVAL_BEST_BY]
   },
   {
     key: 'ollama.hwfit.manualVramMiB',
@@ -3085,8 +3002,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     unit: 'GB',
     description: 'GPU memory to assume when checking which models fit, in GB. 0 = detect it.',
     group: 'ollama',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of ollama.enabled
+    agentAccess: 'read'
   },
   {
     key: 'ollama.modelProfiles',
@@ -3229,8 +3145,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Run Gemini chats through Google's agy CLI, which owns your sign-in. Off never starts agy.",
     group: 'providers',
     agentAccess: 'read',
-    item: 'antigravity',
-    tier: 'ungated' // an informed opt-in: off by default in every mode, never mode-enabled
+    item: 'antigravity'
   },
   {
     key: 'antigravity.turnTimeoutMs',
@@ -3282,8 +3197,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'providers',
     agentAccess: 'read',
     item: 'antigravity',
-    enum: ['google', 'api-key', 'vertex'],
-    tier: 'ungated' // sub-setting of antigravity.enabled
+    enum: ['google', 'api-key', 'vertex']
   },
   {
     key: 'antigravity.geminiApiKey',
@@ -3295,8 +3209,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'providers',
     agentAccess: 'hidden',
     item: 'antigravity',
-    secret: true,
-    tier: 'ungated' // sub-setting of antigravity.apiAuth
+    secret: true
   },
   {
     key: 'kiro.turnTimeoutMs',
@@ -3370,6 +3283,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     item: 'muse'
   },
   {
+    key: 'muse.trustedFolders',
+    label: 'Folders Trusted for Muse',
+    valueType: 'string[]',
+    default: [],
+    description:
+      "Muse chats here and in their worktrees get Kleron's tools, and load the folder's own skills, rules and MCP servers.",
+    group: 'providers',
+    agentAccess: 'read', // it lets a folder's own servers run, so only the user adds one
+    item: 'muse'
+  },
+  {
     key: 'secrets.allowPlaintextFallback',
     label: 'Allow Plaintext Fallback',
     valueType: 'boolean',
@@ -3387,8 +3311,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Turn on wellbeing reminders, alerts and timers. Everything below needs this on.',
     group: 'wellbeing',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' }
+    agentAccess: 'write-gated'
   },
   {
     key: 'wellbeing.hydration.enabled',
@@ -3398,8 +3321,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Enable hydration reminders.',
     group: 'wellbeing',
     agentAccess: 'write-gated',
-    item: 'hydration',
-    tier: 'ungated' // sub-setting of wellbeing.enabled
+    item: 'hydration'
   },
   {
     key: 'wellbeing.hydration.intervalMinutes',
@@ -3433,8 +3355,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Enable posture check reminders.',
     group: 'wellbeing',
     agentAccess: 'write-gated',
-    item: 'posture',
-    tier: 'ungated' // sub-setting of wellbeing.enabled
+    item: 'posture'
   },
   {
     key: 'wellbeing.posture.intervalMinutes',
@@ -3468,8 +3389,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Remind you to get up and move. The reminder stays until you dismiss it.',
     group: 'wellbeing',
     agentAccess: 'write-gated',
-    item: 'getUp',
-    tier: 'ungated' // sub-setting of wellbeing.enabled
+    item: 'getUp'
   },
   {
     key: 'wellbeing.getUp.intervalMinutes',
@@ -3503,8 +3423,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: "Alert once a day after you've been active in Kleron for the hours set below.",
     group: 'wellbeing',
     agentAccess: 'write-gated',
-    item: 'extremeUsage',
-    tier: 'ungated' // sub-setting of wellbeing.enabled
+    item: 'extremeUsage'
   },
   {
     key: 'wellbeing.extremeUsage.maxHours',
@@ -3548,8 +3467,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Where in-app toasts appear on screen.',
     group: 'notifications',
     agentAccess: 'write-gated',
-    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'],
-    tier: 'ungated' // placement only; every mode shows toasts
+    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
   },
   {
     key: 'notifications.os.enabled',
@@ -3559,8 +3477,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       "Raise an OS notification when something needs you while Kleron isn't focused. Failed actions always show.",
     group: 'notifications',
-    agentAccess: 'write-gated',
-    tier: { min: 'lite' } // Every mode wants to hear when an agent waits.
+    agentAccess: 'write-gated'
   },
   {
     key: 'notifications.os.when',
@@ -3572,8 +3489,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'notifications',
     agentAccess: 'write-gated',
     enum: ['unfocused', 'always'],
-    uiControl: 'select',
-    tier: 'ungated' // sub-setting of notifications.os.enabled
+    uiControl: 'select'
   },
   {
     key: 'notifications.os.attention',
@@ -3582,8 +3498,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'A permission prompt or a question from an agent is waiting on you.',
     group: 'notifications',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of notifications.os.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'notifications.os.turnComplete',
@@ -3592,8 +3507,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'A chat turn finished.',
     group: 'notifications',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of notifications.os.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'notifications.os.turnError',
@@ -3602,18 +3516,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'A chat turn ended in an agent error.',
     group: 'notifications',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of notifications.os.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'notifications.os.familiar',
     label: 'Desktop: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description: "The squad's pings. Settings → Squad → Pings picks which events.",
+    description: "Your Familiars' pings. Settings → Familiars → Pings picks which events.",
     group: 'notifications',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of notifications.os.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'notifications.os.wellbeing',
@@ -3622,8 +3534,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Wellbeing reminders and dynamic timers.',
     group: 'notifications',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of notifications.os.enabled
+    agentAccess: 'write-gated'
   },
   {
     key: 'notifications.ntfy.enabled',
@@ -3633,8 +3544,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Push events to your phone through ntfy. Pushes carry only the event type, agent and project.',
     group: 'notifications',
-    agentAccess: 'read',
-    tier: { min: 'nimble' } // Needs an external relay and a phone app.
+    agentAccess: 'read'
   },
   {
     key: 'notifications.ntfy.when',
@@ -3646,8 +3556,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'notifications',
     agentAccess: 'read',
     enum: ['away', 'unfocused', 'always'],
-    uiControl: 'select',
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    uiControl: 'select'
   },
   {
     key: 'notifications.ntfy.attention',
@@ -3657,8 +3566,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'A permission prompt or a question from an agent is waiting on you. Sent at high priority.',
     group: 'notifications',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    agentAccess: 'read'
   },
   {
     key: 'notifications.ntfy.turnComplete',
@@ -3667,8 +3575,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'A chat turn finished.',
     group: 'notifications',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    agentAccess: 'read'
   },
   {
     key: 'notifications.ntfy.turnError',
@@ -3677,18 +3584,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'A chat turn ended in an agent error. Sent at high priority.',
     group: 'notifications',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    agentAccess: 'read'
   },
   {
     key: 'notifications.ntfy.familiar',
     label: 'Phone: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description: "The squad's pings. Settings → Squad → Pings picks which events.",
+    description: "Your Familiars' pings. Settings → Familiars → Pings picks which events.",
     group: 'notifications',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    agentAccess: 'read'
   },
   {
     key: 'notifications.ntfy.wellbeing',
@@ -3697,8 +3602,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Wellbeing reminders and dynamic timers.',
     group: 'notifications',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    agentAccess: 'read'
   },
   {
     key: 'notifications.ntfy.server',
@@ -3709,8 +3613,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'The relay to publish to. Empty uses https://ntfy.sh. Stored encrypted via the OS keyring when available.',
     group: 'notifications',
     agentAccess: 'hidden',
-    secret: true,
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    secret: true
   },
   {
     key: 'notifications.ntfy.topic',
@@ -3721,8 +3624,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "The topic your phone's ntfy app subscribes to. Anyone who knows it can read it, so make it hard to guess.",
     group: 'notifications',
     agentAccess: 'hidden',
-    secret: true,
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    secret: true
   },
   {
     key: 'notifications.ntfy.token',
@@ -3733,8 +3635,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Optional bearer token for a relay that needs one. Stored encrypted via the OS keyring when available.',
     group: 'notifications',
     agentAccess: 'hidden',
-    secret: true,
-    tier: 'ungated' // sub-setting of notifications.ntfy.enabled
+    secret: true
   },
 
   {
@@ -3755,8 +3656,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'Per-widget enabled/disabled state. Widgets not listed here default to enabled.',
     group: 'widgets',
-    agentAccess: 'read',
-    tier: 'ungated' // per-widget toggles under panels.enabled.widget
+    agentAccess: 'read'
   },
   {
     key: 'widgets.devMode',
@@ -3766,8 +3666,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       "Record custom widgets' console and errors, and let agents reload widgets and read those logs.",
     group: 'widgets',
-    agentAccess: 'read',
-    tier: 'ungated' // off in every mode: an opt-in tool for widget authors
+    agentAccess: 'read'
   },
   {
     key: 'widgets.allowBackends',
@@ -3777,8 +3676,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Let approved widgets run local companion processes. Off acts as a global kill switch; consent is still required.',
     group: 'widgets',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of panels.enabled.widget
+    agentAccess: 'read'
   },
   {
     key: 'widgets.delegateMaxTier',
@@ -3789,8 +3687,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Highest model tier a widget may use for read-only AI delegate tasks. Clamps higher manifest requests.',
     group: 'widgets',
     agentAccess: 'read',
-    enum: [...WIDGET_DELEGATE_TIERS],
-    tier: 'ungated' // sub-setting of panels.enabled.widget
+    enum: [...WIDGET_DELEGATE_TIERS]
   },
 
   {
@@ -3799,10 +3696,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Run the squad: Familiars that each own a domain and work its cards in their own worktrees.',
+      'Run Familiars: background agents that each own a domain and work its cards in their own worktrees.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: { min: 'advanced' } // Advanced only, off by default.
+    agentAccess: 'read'
   },
   // Squad caps: defaults with no ceilings.
   {
@@ -3814,8 +3710,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1,
     description: 'The most Familiars switched on at once. A default, not a ceiling.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'read'
   },
   {
     key: 'familiar.squad.maxConcurrent',
@@ -3824,10 +3719,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 2,
     min: 1,
     step: 1,
-    description: 'The most jobs the squad works at once. Each Familiar works one job at a time.',
+    description: 'The most jobs Familiars work at once. Each Familiar works one job at a time.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'read'
   },
   {
     key: 'familiar.squad.allowanceUsdPerWeek',
@@ -3836,10 +3730,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 5,
     min: 0,
     step: 1,
-    description: 'What the squad may spend each week on API-billed brands. Resets on Monday.',
+    description: 'What your Familiars may spend each week on API-billed brands. Resets on Monday.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'read'
   },
   {
     key: 'familiar.squad.quotaReserve',
@@ -3851,8 +3744,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 0.05,
     description: 'No new job starts once any subscription window is this full. 0.8 means 80%.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'read'
   },
   {
     key: 'familiar.squad.maxTries',
@@ -3864,8 +3756,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'How many attempts a job gets, each told why the last one failed. After that it is stuck and waits for you.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'read'
   },
   {
     key: 'familiar.squad.routingConfidence',
@@ -3878,8 +3769,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'How sure Jev must be to assign a card on its own. Below it, Jev asks you and learns from the answer.',
     group: 'squad',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.squad.threadTokenBudget',
@@ -3891,19 +3781,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       "How long a Familiar's Hub thread grows before older messages fold into a summary.",
     group: 'squad',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.squad.queueWhilePaused',
-    label: 'Queue Squad jobs while paused',
+    label: 'Queue Familiar jobs while paused',
     valueType: 'boolean',
     default: false,
     description:
-      'Queue scheduled triggers and Agent To Do cards as parked jobs while the squad or a Familiar is paused.',
+      'Queue scheduled triggers and Agent To Do cards as parked jobs while Familiars or a specific Familiar is paused.',
     group: 'squad',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.avatarGaze',
@@ -3913,8 +3801,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Subtly turn and look toward your cursor when it approaches a Familiar avatar. Always off under Reduced Motion.',
     group: 'squad',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.squad.defaultAgent',
@@ -3922,10 +3809,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'claude-sonnet',
     description:
-      'Model Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+      'Model Familiar jobs and threads use when neither the card nor the Familiar overrides it.',
     group: 'squad',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.squad.defaultEffort',
@@ -3933,10 +3819,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'medium',
     description:
-      'Reasoning effort Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+      'Reasoning effort Familiar jobs and threads use when neither the card nor the Familiar overrides it.',
     group: 'squad',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.squad.smartRouting',
@@ -3944,10 +3829,9 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Use Smart Routing to choose a model sized to each Squad job when the card does not specify one.',
+      'Use Smart Routing to choose a model sized to each Familiar job when the card does not specify one.',
     group: 'squad',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // sub-setting of familiar.enabled (Advanced)
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.notify.needsYou',
@@ -3957,8 +3841,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'When a Familiar asks you something, ping your phone and post the ask to the chat app.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    agentAccess: 'read'
   },
   {
     key: 'familiar.notify.brief',
@@ -3968,8 +3851,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       "When Orin's morning pass is ready, ping your phone (ntfy) and say so in the chat app.",
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    agentAccess: 'read'
   },
   {
     key: 'familiar.notify.done',
@@ -3978,8 +3860,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'When a job finishes, ping your phone (ntfy) and say so in the chat app.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    agentAccess: 'read'
   },
   {
     key: 'familiar.notify.stuck',
@@ -3989,8 +3870,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'When a job runs out of tries, ping your phone (ntfy) and post its ask to the chat app, even with Needs You off.',
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    agentAccess: 'read'
   },
   {
     key: 'familiar.closeToTray',
@@ -4000,8 +3880,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Closing the window hides Kleron to the system tray so background work can keep running. Quit from the tray menu.',
     group: 'general',
-    agentAccess: 'write-gated',
-    tier: 'ungated' // app lifecycle setting
+    agentAccess: 'write-gated'
   },
   {
     key: 'familiar.startAtLogin',
@@ -4010,8 +3889,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Launch Kleron hidden when you sign in so it stays ready in the background.',
     group: 'general',
-    agentAccess: 'read',
-    tier: 'ungated' // app lifecycle setting
+    agentAccess: 'read'
   },
   {
     key: 'familiar.keepAwake',
@@ -4021,8 +3899,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Keep the machine awake during chat turns and delegates. Off on battery; a turn waiting for you does not hold it.',
     group: 'general',
-    agentAccess: 'read',
-    tier: 'ungated' // app lifecycle setting
+    agentAccess: 'read'
   },
   {
     key: 'familiar.connector.enabled',
@@ -4033,8 +3910,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Each Familiar posts to a private Discord channel as itself, asks with buttons. Bot chats aren't end-to-end encrypted.",
     group: 'squad',
     agentAccess: 'read',
-    item: 'discord',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    item: 'discord'
   },
   {
     key: 'familiar.connector.provider',
@@ -4046,8 +3922,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     // The chat app comes back on squad events in P2.
     hidden: true,
     group: 'squad',
-    agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    agentAccess: 'read'
   },
   {
     key: 'familiar.connector.answerAsks',
@@ -4055,11 +3930,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Let the chat app's buttons answer squad asks, posts and deletes included, with no second confirm.",
+      "Let the chat app's buttons answer Familiar asks, posts and deletes included, with no second confirm.",
     group: 'squad',
     agentAccess: 'read',
-    item: 'discord',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    item: 'discord'
   },
   {
     key: 'familiar.connector.discord.token',
@@ -4071,8 +3945,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'squad',
     agentAccess: 'hidden',
     item: 'discord',
-    secret: true,
-    tier: 'ungated' // sub-setting of familiar.enabled
+    secret: true
   },
   {
     key: 'storage.historyRetentionDays',
@@ -4085,7 +3958,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     unit: 'days',
     uiControl: 'input',
     description:
-      'Days to keep finished delegate routes and squad jobs, asks and briefs. Pruned at startup; chats stay.',
+      'Days to keep finished delegate routes and Familiar jobs, asks and briefs. Pruned at startup; chats stay.',
     group: 'storage',
     agentAccess: 'read'
   }

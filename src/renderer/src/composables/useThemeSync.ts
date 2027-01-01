@@ -1,5 +1,5 @@
 import { isLinux } from '@shared/platform'
-import { watch, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, watch, onScopeDispose, ref, shallowRef } from 'vue'
 import { useColorMode, useDevicePixelRatio, useMediaQuery, useThrottleFn } from '@vueuse/core'
 
 import type { Terminal } from '@xterm/xterm'
@@ -244,7 +244,23 @@ export function useThemeSync(): void {
     })
   }
 
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const osReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const reduceMotionSetting = computed(() => settings.get('appearance.reduceMotion') === true)
+  const reducedMotion = computed(() => osReducedMotion.value || reduceMotionSetting.value)
+
+  watch(
+    reduceMotionSetting,
+    (enabled) => {
+      if (enabled) {
+        document.documentElement.setAttribute('data-reduce-motion', 'true')
+        document.documentElement.classList.add('reduce-motion')
+      } else {
+        document.documentElement.removeAttribute('data-reduce-motion')
+        document.documentElement.classList.remove('reduce-motion')
+      }
+    },
+    { immediate: true }
+  )
 
   /*
    * Titlebar, CodeMirror, Shiki, markdown and xterm update on a 150 ms throttle, with a leading

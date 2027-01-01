@@ -4,7 +4,7 @@
        even while the squad is off, so you can pick who starts. -->
   <div v-if="!filter || rows.length">
     <InventoryList
-      title="Squad"
+      title="Familiars"
       :description="
         list ? `${onCount} of ${cap} switched on. Each Familiar owns one domain.` : undefined
       "
@@ -15,11 +15,13 @@
       :filterable="false"
       :loading="!list && !squad.listError"
       :error="
-        squad.listError ? { title: `Couldn't read the squad`, description: squad.listError } : null
+        squad.listError
+          ? { title: `Couldn't read your Familiars`, description: squad.listError }
+          : null
       "
       :empty="{
         icon: 'i-tabler-paw',
-        title: 'No Familiars in the squad',
+        title: 'No Familiars yet',
         description: list?.removedBuiltIns.length
           ? 'Add one with New Familiar, or restore the built-ins from the ⋯ menu.'
           : 'Add one with New Familiar.'
@@ -41,7 +43,7 @@
             size="sm"
             color="neutral"
             variant="ghost"
-            aria-label="Squad menu"
+            aria-label="Familiars menu"
           />
         </UDropdownMenu>
       </template>

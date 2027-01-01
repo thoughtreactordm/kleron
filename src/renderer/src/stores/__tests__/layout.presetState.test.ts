@@ -163,7 +163,7 @@ describe('layout — presets keep their own state', () => {
     toast = vi.fn()
     vi.stubGlobal('useToast', () => ({ add: toast }))
     h = setupHarness()
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([summary('c1'), summary('c2')])
     openSpace()
     setProject(A)
@@ -188,13 +188,13 @@ describe('layout — presets keep their own state', () => {
     dock.place(C1)
     const agentic = dock.ids()
 
-    await layout.applyPreset('Orchestration')
+    await layout.applyPreset('Standard')
     expect(dock.ids()).not.toEqual(agentic)
     dock.remove(C1)
     dock.place(C2)
     dock.place('git')
     chat.setCurrentConversation('c2')
-    const orchestration = dock.ids()
+    const standard = dock.ids()
 
     await layout.applyPreset('Agentic')
     expect(dock.ids()).toEqual(agentic)
@@ -202,8 +202,8 @@ describe('layout — presets keep their own state', () => {
     expect(chat.spaceConversationId).toBe('c1')
     expect(Object.keys(readSnapshot('chat', A)?.panels ?? {}).sort()).toEqual(agentic)
 
-    await layout.applyPreset('Orchestration')
-    expect(dock.ids()).toEqual(orchestration)
+    await layout.applyPreset('Standard')
+    expect(dock.ids()).toEqual(standard)
     expect(layout.chatZoneConvId).toBe('c2')
   })
 
@@ -431,14 +431,14 @@ describe('layout — presets keep their own state', () => {
 
   it('keeps Chat and Editor Mode state apart', async () => {
     dock.place('wiki')
-    await layout.applyPreset('Orchestration')
+    await layout.applyPreset('Standard')
     await layout.setWorkspaceMode('editor')
     expect(layout.activePreset).toBe('Agentic')
     expect(layout.keptPresets).toEqual([])
     await layout.applyPreset('Designer')
     expect(hasPresetState('editor', 'Agentic', A)).toBe(true)
     await layout.setWorkspaceMode('chat')
-    expect(layout.activePreset).toBe('Orchestration')
+    expect(layout.activePreset).toBe('Standard')
     await layout.applyPreset('Agentic')
     expect(dock.ids()).toContain('wiki')
   })
@@ -476,7 +476,7 @@ describe('layout — presets keep their own state', () => {
 
     const stored = new Map(store)
     h = setupHarness()
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([summary('c1'), summary('c2')])
     openSpace()
     setProject(A)
@@ -506,5 +506,19 @@ describe('layout — presets keep their own state', () => {
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(h.api.claudeStreamInterrupt).not.toHaveBeenCalled()
     expect(h.api.chatCreateConversation).not.toHaveBeenCalled()
+  })
+
+  it('applies a new preset when layout.activePreset changes externally (e.g. kleron_change_settings) without looping', async () => {
+    const settings = useSettingsStore()
+    ;(h.api.settingsSet as Mock).mockClear()
+
+    settings._applyChanged({ ...settings._data, 'layout.activePreset': 'Minimal' })
+    await Promise.resolve()
+    await Promise.resolve()
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(layout.activePreset).toBe('Minimal')
+    // Must not bounce back into a redundant settingsSet IPC write.
+    expect(h.api.settingsSet).not.toHaveBeenCalled()
   })
 })

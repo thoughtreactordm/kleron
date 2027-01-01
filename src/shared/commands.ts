@@ -6,7 +6,6 @@
 
 import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './menuSchema'
 import { PANEL_METADATA } from './panels'
-import { EXPERIENCE_MODE_COPY, MODE_ORDER, type ExperienceMode } from './settings/modes'
 import { HUB_BACKDROP_STYLES, type HubBackdropStyle } from './settings/types'
 import type { ShortcutAction } from './shortcuts'
 import { PANEL_SPACINGS, type PanelSpacing } from './theme/spacing'
@@ -14,6 +13,8 @@ import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes
 
 export type CommandCategory =
   | 'General'
+  | 'Hub'
+  | 'Familiars'
   | 'Spaces'
   | 'Layout'
   | 'Panels'
@@ -31,6 +32,8 @@ export type CommandCategory =
 
 export const CATEGORY_ORDER: CommandCategory[] = [
   'General',
+  'Hub',
+  'Familiars',
   'Spaces',
   'Layout',
   'Panels',
@@ -278,7 +281,7 @@ const PANEL_PICKER_SEEDS: CommandSeed[] = [
 ]
 
 const PRESET_ICONS: Record<string, string> = {
-  Orchestration: 'i-tabler-network',
+  Standard: 'i-tabler-network',
   Minimal: 'i-tabler-arrows-minimize',
   Writing: 'i-tabler-pencil',
   Designer: 'i-tabler-palette',
@@ -286,7 +289,7 @@ const PRESET_ICONS: Record<string, string> = {
 }
 
 const PRESET_SEEDS: CommandSeed[] = [
-  ...['Orchestration', 'Minimal', 'Writing', 'Designer', 'Agentic'].map((name) => ({
+  ...['Standard', 'Minimal', 'Writing', 'Designer', 'Agentic'].map((name) => ({
     id: `layout:preset-${name.toLowerCase()}`,
     label: `Switch to ${name} Layout`,
     category: 'Layout' as CommandCategory,
@@ -648,6 +651,18 @@ const AGENT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-refresh'
   },
   {
+    id: 'muse:trust-folder',
+    label: "Muse: Trust This Chat's Folder",
+    category: 'Agent',
+    icon: 'i-tabler-shield-check'
+  },
+  {
+    id: 'muse:open-trusted-folders',
+    label: 'Muse: Show Trusted Folders',
+    category: 'Agent',
+    icon: 'i-tabler-folder-cog'
+  },
+  {
     id: 'agents:clear-run-history',
     label: 'Agents: Clear Run History',
     category: 'Agent',
@@ -772,19 +787,19 @@ const CHAT_SEEDS: CommandSeed[] = [
   },
   {
     id: 'chat:rolodex-toggle',
-    label: 'Chat: Toggle Rolodex',
+    label: 'Chat: Toggle Chat Radar',
     category: 'Chat',
     icon: 'i-tabler-versions'
   },
   {
     id: 'chat:rolodex-next',
-    label: 'Chat: Jump to Next Rolodex Mark',
+    label: 'Chat: Jump to Next Radar Mark',
     category: 'Chat',
     icon: 'i-tabler-chevron-down'
   },
   {
     id: 'chat:rolodex-previous',
-    label: 'Chat: Jump to Previous Rolodex Mark',
+    label: 'Chat: Jump to Previous Radar Mark',
     category: 'Chat',
     icon: 'i-tabler-chevron-up'
   },
@@ -1380,7 +1395,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-familiar',
-    label: 'Settings: Open Squad',
+    label: 'Settings: Open Familiars',
     category: 'Panels',
     icon: 'i-tabler-paw'
   },
@@ -1676,7 +1691,7 @@ export function panelSpacingCommandId(spacing: PanelSpacing): string {
 const ONBOARDING_SEEDS: CommandSeed[] = [
   {
     id: 'onboarding:start',
-    label: 'Run Setup Wizard',
+    label: 'Run First-Run Setup',
     category: 'General',
     icon: 'i-tabler-bolt'
   },
@@ -1685,26 +1700,6 @@ const ONBOARDING_SEEDS: CommandSeed[] = [
     label: 'Start Feature Tour',
     category: 'General',
     icon: 'i-tabler-compass'
-  }
-]
-
-/** Palette command switching to an experience mode (through the summary modal). */
-export function modeCommandId(mode: ExperienceMode): string {
-  return `experience:switch-${mode}`
-}
-
-const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
-  ...MODE_ORDER.map((mode): CommandSeed => ({
-    id: modeCommandId(mode),
-    label: `Switch Experience Mode: ${EXPERIENCE_MODE_COPY[mode].label}…`,
-    category: 'General',
-    icon: EXPERIENCE_MODE_COPY[mode].icon
-  })),
-  {
-    id: 'experience:show-customized',
-    label: 'Show Customized Settings',
-    category: 'General',
-    icon: 'i-tabler-adjustments-horizontal'
   }
 ]
 
@@ -1717,9 +1712,63 @@ const BUG_REPORT_SEEDS: CommandSeed[] = [
   }
 ]
 
+const HUB_SEEDS: CommandSeed[] = [
+  {
+    id: 'hub:start-mission',
+    label: 'Hub: Start a Mission',
+    category: 'Hub',
+    icon: 'i-tabler-target-arrow'
+  },
+  {
+    id: 'hub:new-project',
+    label: 'Hub: New Project from Blueprint',
+    category: 'Hub',
+    icon: 'i-tabler-folder-plus'
+  },
+  {
+    id: 'hub:open-needs-you-queue',
+    label: 'Hub: Open Needs-You Queue',
+    category: 'Hub',
+    icon: 'i-tabler-inbox'
+  }
+]
+
+const FAMILIARS_SEEDS: CommandSeed[] = [
+  {
+    id: 'familiars:open-brief',
+    label: "Familiars: Open Today's Brief",
+    category: 'Familiars',
+    icon: 'i-tabler-notes'
+  },
+  {
+    id: 'familiars:pause-all',
+    label: 'Familiars: Pause All',
+    category: 'Familiars',
+    icon: 'i-tabler-player-pause'
+  },
+  {
+    id: 'familiars:resume-all',
+    label: 'Familiars: Resume All',
+    category: 'Familiars',
+    icon: 'i-tabler-player-play'
+  }
+]
+
+const SPACES_SEEDS: CommandSeed[] = [
+  {
+    id: 'space:save-as-blueprint',
+    label: 'Space: Save Current Space as Blueprint',
+    category: 'Spaces',
+    icon: 'i-tabler-bookmark-plus'
+  }
+]
+
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...BUG_REPORT_SEEDS,
+  ...HUB_SEEDS,
+  ...FAMILIARS_SEEDS,
+  ...SPACES_SEEDS,
   ...FOCUS_PANEL_SEEDS,
   ...PANEL_PICKER_SEEDS,
   ...PRESET_SEEDS,
@@ -1740,8 +1789,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...SETTINGS_SEEDS,
   ...WIDGET_SEEDS,
   ...APPEARANCE_SEEDS,
-  ...ONBOARDING_SEEDS,
-  ...EXPERIENCE_MODE_SEEDS
+  ...ONBOARDING_SEEDS
 ]
 
 // Maps command IDs (colon namespace) to ShortcutAction keys (dot namespace) so the registry can
@@ -1844,7 +1892,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'panel:nextGroup': 'panel.nextGroup',
   'panel:previousGroup': 'panel.previousGroup',
   'panel:add-to-group': 'panel.addToGroup',
-  'layout:preset-orchestration': 'preset.orchestration',
+  'layout:preset-standard': 'preset.standard',
   'layout:preset-minimal': 'preset.minimal',
   'layout:preset-writing': 'preset.writing',
   'layout:preset-designer': 'preset.designer',

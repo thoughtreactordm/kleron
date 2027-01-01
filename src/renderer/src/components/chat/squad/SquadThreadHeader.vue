@@ -82,15 +82,16 @@
 
 <script setup lang="ts">
 /**
- * The top of a Familiar's thread in the Hub: mirrors `FamiliarThreadPopover`'s top tab/action bar
- * and compact identity strip, with the Hub Chats trigger on the leading edge of the tab bar.
+ * The top of a Familiar's thread view: tab/action bar and compact identity strip, with the Hub
+ * Chats trigger on the leading edge of the tab bar.
  */
 import { computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
+import { presentFamiliarStatus } from '@renderer/composables/presentFamiliarStatus'
 import { useFamiliarControls, type FamiliarAction } from '@renderer/composables/useFamiliarControls'
-import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
+import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import SquadSpaceChip from './SquadSpaceChip.vue'
@@ -120,8 +121,13 @@ squadStatus.ensureLoaded()
 
 const status = computed(() => squadStatus.statusFor(props.familiar.id))
 const job = computed(() => status.value?.job ?? null)
-const expression = computed(() =>
-  squadExpression(status.value?.state ?? (props.familiar.on ? 'idle' : 'off'))
+const expression = computed(
+  () =>
+    presentFamiliarStatus({
+      status: status.value,
+      on: props.familiar.on,
+      allPaused: Boolean(squadStatus.summary?.paused)
+    }).expression
 )
 
 const controls = useFamiliarControls(

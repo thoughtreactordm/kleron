@@ -16,7 +16,8 @@ export const RECONNECT_QUIET_MS = 5 * 60_000
 
 const RESUME_CLOSE = 4000
 
-const BAD_TOKEN = 'Discord refused the bot token. Paste a fresh one in Settings → Squad → Chat app.'
+const BAD_TOKEN =
+  'Discord refused the bot token. Paste a fresh one in Settings → Familiars → Chat app.'
 
 const FATAL_CLOSES: Record<number, string> = {
   4004: BAD_TOKEN,

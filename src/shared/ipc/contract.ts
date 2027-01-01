@@ -9,6 +9,7 @@ import type { AgentImageBlock } from '../agentImages'
 import type { RunPricing, RunPricingRequest } from '../agents/runCost'
 import type { AntigravityModelList } from '../antigravityCatalog'
 import type { MuseModelList } from '../museCatalog'
+import type { MuseTrustReply } from '../museTrust'
 import type {
   ArtifactBlockedRequest,
   ArtifactExportResult,
@@ -19,6 +20,20 @@ import type {
   ArtifactVersionContent,
   ArtifactVersionRef
 } from '../artifacts'
+import type { BlueprintDefinition, SaveSpaceAsBlueprintInput } from '../blueprints'
+import type {
+  HubSpaceSources,
+  HubVaultFileContent,
+  HubVaultFileEntry,
+  HubVaultSnapshot,
+  HubVaultSubdir
+} from '../hubVault'
+import type {
+  ProjectCreateInput,
+  ProjectCreateResult,
+  ProjectOpenConfirmedPayload,
+  ProjectOpenRequestPayload
+} from '../projectCreate'
 import type {
   BugReportBundle,
   BugReportCaptureInput,
@@ -32,6 +47,17 @@ import type {
   DiagnosisWorkspaceRemoveInput
 } from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
+import type {
+  AddMilestoneInput,
+  CreateMissionInput,
+  MissionAutoResumeEvent,
+  MissionChildEvent,
+  MissionMilestoneRecord,
+  MissionSettlementRequest,
+  MissionSettlementResult,
+  MissionWithMilestones,
+  UpdateMilestoneInput
+} from '../missions'
 import type { ChatCompactResult } from '../chat'
 import type { ChatDistillDraft, ChatDistillInput } from '../chatDistill'
 import type { BuildHandoffRequest, BuildHandoffResult } from '../chatHandoff'
@@ -528,7 +554,6 @@ export interface IpcInvokeMap {
   'settings:set': (key: keyof SettingsSchema, value: SettingsSchema[keyof SettingsSchema]) => void
   'settings:reset': (key: keyof SettingsSchema) => void
   'settings:getOverrideKeys': () => string[]
-  'settings:switchMode': (mode: string, resetCustomizations: boolean) => void
   'settings:openFile': () => void
   'settings:getFilePath': () => string
   'settings:writeFile': (content: string) => void
@@ -580,6 +605,7 @@ export interface IpcInvokeMap {
   'project:gitState': (dir: string) => { isRepo: boolean | null }
   'project:initGit': (dir: string) => void
   'project:claimHolder': (projectPath: string) => ClaimHolder | null
+  'project:create': (input: ProjectCreateInput) => ProjectCreateResult
 
   'workspace:get': () => Workspace | null
   'workspace:addFolder': (folderPath: string) => AddFolderResult
@@ -790,6 +816,11 @@ export interface IpcInvokeMap {
 
   'antigravity:isInstalled': () => boolean
   'muse:listModels': (payload: boolean) => MuseModelList
+  /** The folder `muse:trustFolder` would trust: a worktree chat's is its project's. */
+  'muse:folderToTrust': (payload: { conversationId: string }) => MuseTrustReply
+  /** Main works out the chat's folder itself. `shownFolder` is only compared, so nothing else is trusted. */
+  'muse:trustFolder': (payload: { conversationId: string; shownFolder: string }) => MuseTrustReply
+  'muse:untrustFolder': (payload: { folder: string }) => MuseTrustReply
   'kiro:listModels': (payload: boolean) => KiroCatalogResult
 
   'kleronMcp:issueSession': (opts: {
@@ -1257,12 +1288,54 @@ export interface IpcInvokeMap {
   'themes:import': () => ThemeImportResult
   'themes:export': (req: ThemeExportRequest) => ThemeExportResult
   'themes:open-css-in-editor': (req?: ThemeOpenCssRequest) => ThemeOpenCssResult
+
+  'blueprint:list': () => BlueprintDefinition[]
+  'blueprint:get': (id: string) => BlueprintDefinition | null
+  'blueprint:saveFromSpace': (
+    input: SaveSpaceAsBlueprintInput
+  ) => { ok: true; blueprint: BlueprintDefinition } | { ok: false; error: string }
+  'blueprint:delete': (id: string) => { ok: boolean; error?: string }
+
+  'mission:list': () => MissionWithMilestones[]
+  'mission:get': (id: string) => MissionWithMilestones | null
+  'mission:getByConversation': (conversationId: string) => MissionWithMilestones | null
+  'mission:create': (input: CreateMissionInput) => MissionWithMilestones
+  'mission:setAutoResume': (missionId: string, autoResume: boolean) => MissionWithMilestones | null
+  'mission:resume': (missionId: string) => MissionWithMilestones | null
+  'mission:addMilestone': (input: AddMilestoneInput) => MissionMilestoneRecord
+  'mission:updateMilestone': (
+    id: string,
+    patch: UpdateMilestoneInput
+  ) => MissionMilestoneRecord | null
+  'mission:settle': (input: MissionSettlementRequest) => MissionSettlementResult
+
+  'hubVault:snapshot': () => HubVaultSnapshot
+  'hubVault:readFile': (relPath: string) => HubVaultFileContent | null
+  'hubVault:writeFile': (relPath: string, content: string) => HubVaultFileEntry
+  'hubVault:importFiles': (sourcePaths?: string[]) => HubVaultFileEntry[]
+  'hubVault:deleteFile': (relPath: string) => boolean
+  'hubVault:readWiki': (name: string) => WikiDoc | null
+  'hubVault:createWiki': (input: WikiDocCreate) => WikiDoc
+  'hubVault:updateWiki': (name: string, patch: WikiDocUpdate) => WikiDoc
+  'hubVault:deleteWiki': (name: string) => boolean
+  'hubVault:readArtifact': (id: string, ref?: ArtifactVersionRef) => ArtifactVersionContent | null
+  'hubVault:artifactVersionPath': (id: string, ref?: ArtifactVersionRef) => string | null
+  'hubVault:deleteArtifact': (id: string) => boolean
+  'hubVault:openFolder': (subdir?: HubVaultSubdir) => void
+  'hubVault:openFile': (relPath: string) => void
+  'hubVault:listSpaceSources': (spacePath: string) => HubSpaceSources
+  'hubVault:spaceArtifactVersionPath': (
+    spacePath: string,
+    id: string,
+    ref?: ArtifactVersionRef
+  ) => string | null
 }
 
 export interface IpcSendMap {
   'terminal:input': (payload: { id: string; data: string }) => void
   'terminal:resize': (payload: { id: string; cols: number; rows: number }) => void
   'spaces:set-status': (reports: SpaceStatusReport[]) => void
+  'project:open-confirmed': (payload: ProjectOpenConfirmedPayload) => void
   'hub:dispatch-reply': (reply: HubDispatchReply) => void
   'squad:deliver-reply': (reply: SquadDeliverReply) => void
   'squad:mirror-reply': (reply: SquadMirrorReply) => void
@@ -1298,7 +1371,7 @@ export interface IpcEventMap {
   'kleron:open-doc': (payload: { path: string }) => void
   'kleron:open-card': (payload: { taskId: string }) => void
   'kleron:open-artifact': (payload: ArtifactOpenPayload) => void
-  'kleron:open-project': (payload: { path: string; name: string }) => void
+  'kleron:open-project': (payload: ProjectOpenRequestPayload) => void
   'terminal:data': (payload: { id: string; data: string }) => void
   'terminal:exit': (payload: { id: string; exitCode: number }) => void
   'terminal:remote-control-url': (payload: { id: string; url: string }) => void
@@ -1311,7 +1384,12 @@ export interface IpcEventMap {
   'task:bindings-changed': (payload: TaskBindingsChangedPayload) => void
   'hub:dispatch': (request: HubDispatchRequest) => void
   'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
+  'mission:changed': () => void
+  'hubVault:changed': () => void
+  'mission:event': (event: MissionChildEvent) => void
+  'mission:auto-resume': (event: MissionAutoResumeEvent) => void
   'spaces:changed': () => void
+  'blueprints:changed': () => void
   'space:live-changed': (spaces: LiveSpace[]) => void
   'workspace:changed': () => void
   'squad:changed': () => void

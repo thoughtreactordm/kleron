@@ -968,8 +968,8 @@ describe('formatToolMessage / formatKleronTool expanded labels', () => {
     ['mcp__kleron__kleron_kanban_unassign', {}, 'Unassign card'],
     ['mcp__kleron__kleron_delegate_route', {}, 'Check delegate route'],
     ['mcp__kleron__kleron_space_dispatch', { space: 'kleron' }, 'Dispatch to kleron'],
-    ['mcp__kleron__kleron_squad_file_card', { title: 'Fix CSS' }, 'File squad card: Fix CSS'],
-    ['mcp__kleron__kleron_squad_message', { text: 'Ship it' }, 'Squad message: Ship it']
+    ['mcp__kleron__kleron_squad_file_card', { title: 'Fix CSS' }, 'File Familiar card: Fix CSS'],
+    ['mcp__kleron__kleron_squad_message', { text: 'Ship it' }, 'Familiar message: Ship it']
   ])('%s → %s', (toolName, input, expected) => {
     expect(formatKleronTool(toolName, input)).toBe(expected)
     expect(formatToolMessage(toolName, input)).toBe(expected)

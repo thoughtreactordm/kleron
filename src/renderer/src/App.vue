@@ -48,6 +48,10 @@
               :inert="id !== shownSpaceId"
             />
           </main>
+          <HubSideChat
+            v-if="!spacesStrip.atHub.value"
+            mode="floating"
+          />
         </div>
 
         <!-- The Hub is mounted only while home, so its chat never runs beside the space's. Its leave
@@ -112,11 +116,14 @@
           </Transition>
         </div>
 
-        <BottomBar
-          v-if="store.currentProject"
-          class="transition-opacity duration-200 motion-reduce:transition-none"
-          :class="spacesStrip.atHub.value && 'pointer-events-none opacity-0'"
-        />
+        <Transition
+          enter-active-class="transition-opacity duration-200 ease-out motion-reduce:transition-none"
+          enter-from-class="opacity-0"
+          leave-active-class="pointer-events-none transition-opacity duration-150 ease-in motion-reduce:transition-none"
+          leave-to-class="opacity-0"
+        >
+          <BottomBar v-if="store.currentProject && !spacesStrip.atHub.value" />
+        </Transition>
 
         <CommandPalette
           v-model="commandPalette.isOpen"
@@ -124,8 +131,6 @@
         />
 
         <SettingsSlideover />
-
-        <OnboardingWizard />
 
         <GitInitModal />
 
@@ -169,6 +174,7 @@ import TopMenu from './components/TopMenu.vue'
 import SpacesStripShell from './components/hub/SpacesStripShell.vue'
 import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'
 import HubBackdrop from './components/hub/HubBackdrop.vue'
+import HubSideChat from './components/hub/HubSideChat.vue'
 import Hub from './views/Hub.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import SpaceVeil from './components/hub/SpaceVeil.vue'
@@ -181,9 +187,6 @@ import GlobalTooltip from './components/GlobalTooltip.vue'
 const CommandPalette = defineAsyncComponent(() => import('./components/CommandPalette.vue'))
 const SettingsSlideover = defineAsyncComponent(
   () => import('./components/settings/SettingsSlideover.vue')
-)
-const OnboardingWizard = defineAsyncComponent(
-  () => import('./components/onboarding/OnboardingWizard.vue')
 )
 const GitInitModal = defineAsyncComponent(() => import('./components/GitInitModal.vue'))
 const LeaveChatModal = defineAsyncComponent(() => import('./components/chat/LeaveChatModal.vue'))

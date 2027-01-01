@@ -11,9 +11,10 @@ import { NUXT_UI_ICONS } from '../nuxtUiOptions.ts'
 
 const repo = resolve(__dirname, '../..')
 const mock = process.env.MOCK ?? 'squad'
+const mockDir = process.env.MOCK_DIR ?? resolve(__dirname, mock)
 
 export default defineConfig({
-  root: resolve(__dirname, mock),
+  root: mockDir,
   base: './',
   define: { __APP_VERSION__: JSON.stringify('mock') },
   resolve: {

@@ -785,7 +785,7 @@ export class SquadRouting {
 
   private requireCandidate(id: FamiliarId, column: SquadColumnTrigger): Familiar {
     const f = this.familiar(id)
-    if (!f) throw new Error(`No Familiar "${id}" in the squad.`)
+    if (!f) throw new Error(`No Familiar "${id}" found.`)
     if (!f.on) throw new Error(`${f.name} is switched off.`)
     if (!this.candidates(column, { includePaused: true }).includes(f)) {
       throw new Error(`${f.name} doesn't take ${describeSquadTrigger(column)}.`)

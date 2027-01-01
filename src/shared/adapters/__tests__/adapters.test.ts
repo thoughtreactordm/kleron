@@ -183,8 +183,8 @@ describe('muse adapter', () => {
     expect(isHttpAgenticBrand('muse')).toBe(false)
   })
 
-  it('reports mcp: none (Muse ignores declared MCP) and uses no spawn-argv injection', () => {
-    expect(muse.capabilities.mcp).toBe('none')
+  it('reports mcp: streamable-http (Muse 1.5.4+ dials declared MCP in trusted folders) and uses no spawn-argv injection', () => {
+    expect(muse.capabilities.mcp).toBe('streamable-http')
     expect(muse.mcpInjection.kind).toBe('none')
     expect(muse.mcpInjection.buildArgs(ENDPOINT)).toEqual([])
   })
@@ -204,7 +204,7 @@ describe('muse adapter', () => {
       permissionModes: ['default', 'auto', 'plan'],
       sessionResume: true,
       liveSteer: true,
-      mcp: 'none'
+      mcp: 'streamable-http'
     })
   })
 })

@@ -29,9 +29,21 @@ export function listSpaceEntries(): SpaceEntry[] {
 // `spaces:set-status`.
 let statusReports = new Map<SpaceId, SpaceStatusReport>()
 
+export type SpaceStatusReportsListener = (reports: readonly SpaceStatusReport[]) => void
+const statusListeners = new Set<SpaceStatusReportsListener>()
+
+/** Subscribe to live space status report pushes (`spaces:set-status`). Returns an unsubscribe function. */
+export function onSpaceStatusReports(listener: SpaceStatusReportsListener): () => void {
+  statusListeners.add(listener)
+  return () => {
+    statusListeners.delete(listener)
+  }
+}
+
 /** Replace the live spaces' status reports. `ipc/spaceHandlers.ts` feeds it. */
 export function setSpaceStatusReports(reports: readonly SpaceStatusReport[]): void {
   statusReports = new Map(reports.map((r) => [r.id, r]))
+  for (const listener of statusListeners) listener(reports)
 }
 
 /** A live space's status report, or null when the window hasn't sent one. */

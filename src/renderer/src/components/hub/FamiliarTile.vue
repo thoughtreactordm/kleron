@@ -1,36 +1,45 @@
 <template>
-  <!-- A Familiar's strip tile: a success dot while it works, a warning count when it needs you,
-       dimmed while it waits, is paused or is off, and a happy face after a job finishes. Hover
-       peeks; a click opens its thread over the space, or in the Hub when you are there. Dropped
-       cards go to it. -->
+  <!-- A Familiar's folded strip tile: pure FamiliarAvatar with UChip warning badge when asks > 0
+       (or success dot while working), hover FamiliarPeek, and click routing to docked HubSideChat
+       on the Hub or a joined resizable mini chat popover inside a Space. Dropped cards go to it. -->
   <UChip
-    :show="!sheetOpen && (state === 'working' || state === 'needs-you')"
-    :text="state === 'needs-you' ? askCount : undefined"
-    :color="state === 'needs-you' ? 'warning' : 'success'"
-    :size="state === 'needs-you' ? 'xl' : 'sm'"
+    :show="!sheetOpen && (presented.hasAsks || presented.expression === 'working')"
+    :text="presented.hasAsks ? askCount : undefined"
+    :color="presented.hasAsks ? 'warning' : 'success'"
+    :size="presented.hasAsks ? 'xl' : 'sm'"
     position="top-right"
     inset
     :ui="{ base: 'ring-0 forced-color-adjust-none' }"
   >
     <PeekPopover
+      ref="popoverRef"
       v-model:pinned="threadOpen"
       :disabled="over"
       :side="side"
       :align="side === 'top' ? 'start' : 'end'"
       @peek="onPeek"
     >
-      <template #default="{ triggerRef, tabClass }">
+      <template #default="{ triggerRef, tabClass, open: peeking }">
         <UButton
           :ref="triggerRef"
           :aria-label="label"
+          :aria-expanded="active"
           color="neutral"
           variant="ghost"
-          class="fx-raised size-12 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity]"
+          class="fx-raised size-12 justify-center rounded-xl ring bg-default p-0 transition-[color,background-color,border-color,border-radius,box-shadow,opacity] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
           :class="[
+            peeking
+              ? ''
+              : active
+                ? 'ring-primary/50'
+                : presented.hasAsks
+                  ? 'ring-warning/40'
+                  : 'ring-default hover:ring-accented',
             tabClass,
-            asleep && !sheetOpen && 'opacity-50',
+            asleep && !peeking && 'opacity-50',
             over && 'bg-primary/10 ring-2 ring-primary/50'
           ]"
+          :data-familiar-tile="familiar.id"
           @click="onClick"
           @dragenter="onDragenter"
           @dragover="onDragover"
@@ -40,9 +49,9 @@
           <FamiliarAvatar
             :look="look"
             :expression="expression"
-            :size="44"
+            :size="46"
             :badge="false"
-            :gaze="160"
+            :gaze="440"
             :seed="familiar.id"
           />
         </UButton>
@@ -57,15 +66,14 @@
         />
       </template>
 
-      <template #pinned>
-        <FamiliarThreadPopover
-          v-if="threadId"
-          :familiar="familiar"
-          :status="status"
-          :expression="expression"
-          :done="done"
-          :thread-id="threadId"
+      <template
+        v-if="!strip.atHub.value"
+        #pinned
+      >
+        <SideChatFamiliarView
+          :familiar-id="familiar.id"
           :side="side"
+          embedded-popover
           @close="threadOpen = false"
         />
       </template>
@@ -80,39 +88,41 @@ import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/Familiar
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import PeekPopover from './PeekPopover.vue'
 import FamiliarPeek from './FamiliarPeek.vue'
-import FamiliarThreadPopover from './FamiliarThreadPopover.vue'
+import SideChatFamiliarView from './SideChatFamiliarView.vue'
+import { presentFamiliarStatus } from '@renderer/composables/presentFamiliarStatus'
 import { useFamiliarDrop } from '@renderer/composables/useFamiliarDrop'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
-import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
-import { useSquadThreads } from '@renderer/composables/useSquadThreads'
+import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
-import { notifyError } from '@renderer/utils/notifyError'
 
 /** How long the happy face shows after a job finishes. */
 const DONE_MS = 4000
 
 const props = defineProps<{
   familiar: SquadRosterEntry
-  /** Where its sheets open: `right` off the strip (the default), `top` off a row. */
+  /** Where its hover peek opens: `right` off the strip (the default), `top` off a row. */
   side?: 'top' | 'right'
 }>()
 const emit = defineEmits<{ peek: [open: boolean] }>()
 
-const threads = useSquadThreads()
+const sideChat = useHubSideChat()
 const strip = useSpacesStrip()
 const squadStatus = useSquadStatusStore()
+const popoverRef = ref<InstanceType<typeof PeekPopover> | null>(null)
+const threadOpen = ref(false)
 
 const status = computed(() => squadStatus.statusFor(props.familiar.id))
 // One object per Familiar: the avatar rebuilds its SVG on a new look, and a
 // rebuild under the pointer between pointerdown and pointerup eats the click.
 const look = computed(() => squadLook(props.familiar))
-const state = computed(() => (props.familiar.on ? (status.value?.state ?? 'idle') : 'off'))
 const askCount = computed(() => {
   const n = status.value?.asks.length ?? 0
-  return n > 9 ? '9+' : n
+  return n > 9 ? '9+' : n > 0 ? String(n) : undefined
 })
 
 const open = ref(false)
+const sheetOpen = computed(() => open.value || threadOpen.value)
 function onPeek(value: boolean): void {
   open.value = value
   emit('peek', value)
@@ -135,51 +145,41 @@ onUnmounted(() => {
   if (doneTimer) clearTimeout(doneTimer)
 })
 
-const asleep = computed(
-  () => state.value === 'waiting' || state.value === 'paused' || state.value === 'off'
+const presented = computed(() =>
+  presentFamiliarStatus({
+    status: status.value,
+    on: props.familiar.on,
+    allPaused: Boolean(squadStatus.summary?.paused),
+    done: done.value
+  })
 )
 
-const expression = computed((): FamiliarExpression => squadExpression(state.value, done.value))
+const expression = computed<FamiliarExpression>(() => presented.value.expression)
+const asleep = computed(() => presented.value.expression === 'asleep')
+const label = computed(() => `${props.familiar.name}, ${presented.value.label}`)
 
-const label = computed(() => {
-  const what = done.value
-    ? 'just finished'
-    : {
-        off: 'switched off',
-        idle: 'idle',
-        working: status.value?.job ? `working on ${status.value.job.title}` : 'working',
-        'needs-you': `needs you (${status.value?.asks.length ?? 0})`,
-        waiting: status.value?.waitReason ?? 'waiting',
-        paused: 'paused'
-      }[state.value]
-  return `${props.familiar.name}, ${what}`
-})
+const active = computed(() =>
+  strip.atHub.value
+    ? sideChat.target.value?.kind === 'familiar' &&
+      sideChat.target.value.familiarId === props.familiar.id
+    : threadOpen.value
+)
 
-const threadOpen = ref(false)
-/** Either sheet hangs off the tile, which turns into its tab. */
-const sheetOpen = computed(() => open.value || threadOpen.value)
-const threadId = ref<string | null>(null)
-
-async function onClick(): Promise<void> {
-  // At the Hub the thread is right there.
+function onClick(): void {
   if (strip.atHub.value) {
-    // openThread reports its own failures.
-    await threads.openThread(props.familiar.id)
+    popoverRef.value?.dismiss()
+    if (active.value) {
+      sideChat.close()
+      return
+    }
+    sideChat.openFamiliar(props.familiar.id)
     return
   }
-  if (threadOpen.value) {
-    threadOpen.value = false
-    return
-  }
-  try {
-    threadId.value = await threads.ensureThread(props.familiar.id)
-    threadOpen.value = true
-  } catch (error) {
-    notifyError({ title: `Couldn't open ${props.familiar.name}'s thread`, error })
-  }
+  const next = !threadOpen.value
+  if (next && sideChat.isOpen.value) sideChat.close()
+  threadOpen.value = next
 }
 
-// Going to the Hub or another space leaves it behind (Open thread in the Hub, Open job).
 watch([() => strip.atHub.value, () => strip.currentId.value], () => {
   threadOpen.value = false
 })

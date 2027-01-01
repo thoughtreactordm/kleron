@@ -17,8 +17,7 @@ vi.mock('../../services/windowBroadcast', () => ({
 }))
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: () => undefined,
-    getMode: () => 'advanced'
+    get: () => undefined
   }
 }))
 
@@ -189,8 +188,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     const parent = gateFor('parent')
     expect(parent.chatPeekable).toBe(true)
     expect(exposesKleronTool(chatPeek, parent.gate)).toBe(true)
-
-    expect(exposesKleronTool(chatPeek, { ...grouped.gate, modeSelected: false })).toBe(false)
   })
 
   it('lists group siblings, the parent and spin-offs with their relation, excluding self and unrelated chats', async () => {

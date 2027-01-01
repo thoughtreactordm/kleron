@@ -201,8 +201,9 @@ export function askNote(ask: SquadAsk): string | null {
 /** main → renderer: post a job line into the Familiar's thread. Payload: {@link SquadJobLine}. */
 export const SQUAD_THREAD_LINE_CHANNEL = 'squad:thread-line'
 
-// `!name`, not `@name`: `@` stays the composer's file mention (the owner's call, 2026-11-21). The
-// chat app takes `@name` too, where `@` mentions nothing of ours.
+// `!name` is the original sigil; Hub chat also accepts `@name` now that `@` prioritizes Familiars
+// above Hub vault items instead of colliding with a Space's file list.
+export const HUB_ADDRESS_SIGILS = '!@'
 
 /**
  * A name after one of `sigils` at the start of a message, lowercased, and the

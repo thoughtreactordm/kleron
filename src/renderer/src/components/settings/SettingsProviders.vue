@@ -40,9 +40,6 @@
           :label="label('agents.planFlow.enabled')"
           :description="desc('agents.planFlow.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="agents.planFlow.enabled" />
-          </template>
           <USwitch v-model="planFlowEnabled" />
         </UFormField>
         <UFormField
@@ -417,7 +414,6 @@ import { AGENT_MEMORY_LIMIT_OPTIONS } from '@shared/agentMemory'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 import ProviderBrandSettings from './ProviderBrandSettings.vue'
 
 const props = defineProps<{
