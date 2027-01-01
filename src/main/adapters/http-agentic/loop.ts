@@ -501,6 +501,8 @@ function emitIterationLimit(
   messages: ChatMessage[],
   maxIterations: number
 ): LoopOutcome {
+  // Its own segment: in the last request's, it would show above the tool cards that followed.
+  emit.requestStarted?.()
   emit.text(`\n\n_(Stopped: reached the ${maxIterations}-iteration tool limit.)_`)
   messages.push({
     role: 'assistant',
