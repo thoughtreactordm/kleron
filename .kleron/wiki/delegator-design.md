@@ -58,6 +58,7 @@ Fan-out = start N, await each. Note: Kleron cannot "wake" a CLI orchestrator (pa
 - Await timeout: default 120s; an await timeout does not cancel the job, so re-await.
 - Concurrency cap: 4 running jobs per conversation; excess queue FIFO.
 - Delegate loop (HTTP-model delegates, run on Kleron's own loop): tool round limit from `agents.delegator.maxIterations` ("Tool Round Limit" in Settings → Delegation, 1 to 50, default 10; was a fixed 10 until #212). At the limit the model gets one last turn without tools to wrap up. Delegate has **no** delegate tools (no recursion).
+- Steering never picks a context window. A delegate job on an Ollama model uses the model profile's, else the Context Window setting (`ollama.numCtx`), so jobs and chats share one size: a change makes Ollama reload the model.
 - Cost: Claude one-shots report real `$` (`total_cost_usd`); Ollama reports tokens only — no synthetic $ estimate in v1.
 - Keep the harness electron-import-free where test-reached (vitest has no electron stub).
 

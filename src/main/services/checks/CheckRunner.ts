@@ -23,7 +23,13 @@ import { isFailedResult, REPORT_DIR_TOKEN, SHARED_CHECKOUT_LABEL } from '../../.
 export type { CheckRunListOptions }
 import { killProcessGroup } from '../../platform/processTree'
 import { buildDigest } from './digest'
-import { errorExcerpt, parseCheckOutput } from './parsers'
+import {
+  errorExcerpt,
+  failureKey,
+  freshFailures,
+  MAX_FAILURES_KEPT,
+  parseCheckOutput
+} from './parsers'
 import type { CheckRunStore } from './runStore'
 
 const checkDrop = createDropRecorder('checks:probe')
@@ -46,6 +52,8 @@ const RUNS_IN_MEMORY = 20
 const DEFAULT_KILL_GRACE_MS = 3000
 
 const CARD_RUNS_SCANNED = 200
+
+const BASELINE_RUNS_SCANNED = 30
 
 const ANSI_BOLD = '\x1b[1m'
 const ANSI_DIM = '\x1b[2m'
@@ -133,6 +141,9 @@ export interface CheckRunRequest {
 
   sharedCheckout?: boolean
 
+  /** Set each failed check's `fresh`: failures no run that ended before this time had. */
+  freshSince?: number
+
   conversationId?: string | null
 
   trigger?: CheckRunTrigger
@@ -164,6 +175,7 @@ interface ActiveRun {
 
   stop: (() => void) | null
   summaryAbort: AbortController
+  freshSince?: number
 
   liveLog: { name: string; log: TailBuffer } | null
 }
@@ -171,6 +183,7 @@ interface ActiveRun {
 interface QueuedRun {
   run: CheckRun
   checks: CheckDefinition[]
+  freshSince?: number
   shouldRun?: () => Promise<boolean> | boolean
   done: Promise<CheckRun>
   resolve: (run: CheckRun) => void
@@ -468,7 +481,7 @@ export class CheckRunner {
       }))
     }
     if (!isBusy) {
-      const active = this.startActive(dir, run, checks)
+      const active = this.startActive(dir, run, checks, req.freshSince)
       return { runId: run.id, done: active.done }
     }
     let resolve!: (r: CheckRun) => void
@@ -477,7 +490,15 @@ export class CheckRunner {
       resolve = res
       reject = rej
     })
-    const entry: QueuedRun = { run, checks, shouldRun: req.shouldRun, done, resolve, reject }
+    const entry: QueuedRun = {
+      run,
+      checks,
+      freshSince: req.freshSince,
+      shouldRun: req.shouldRun,
+      done,
+      resolve,
+      reject
+    }
     let queue = this.queues.get(dir)
     if (!queue) {
       queue = []
@@ -544,6 +565,11 @@ export class CheckRunner {
     return removed
   }
 
+  /** The app is quitting: runs that end now were cut off. */
+  get stopping(): boolean {
+    return this.shutDown
+  }
+
   shutdown(): void {
     this.shutDown = true
     for (const active of this.active.values()) this.cancelActive(active, 'shutdown')
@@ -570,13 +596,19 @@ export class CheckRunner {
     return (this.queues.get(dir) ?? []).map((q) => structuredClone(q.run))
   }
 
-  private startActive(dir: string, run: CheckRun, checks: CheckDefinition[]): ActiveRun {
+  private startActive(
+    dir: string,
+    run: CheckRun,
+    checks: CheckDefinition[],
+    freshSince?: number
+  ): ActiveRun {
     const active: ActiveRun = {
       run,
       done: Promise.resolve(run),
       cancelled: false,
       stop: null,
       summaryAbort: new AbortController(),
+      ...(freshSince !== undefined && { freshSince }),
       liveLog: null
     }
     this.active.set(dir, active)
@@ -658,7 +690,7 @@ export class CheckRunner {
         const now = this.deps.now ?? Date.now
         next.run.status = 'running'
         next.run.startedAt = now()
-        const active = this.startActive(dir, next.run, next.checks)
+        const active = this.startActive(dir, next.run, next.checks, next.freshSince)
         active.done.then(next.resolve, next.reject)
         return
       }
@@ -1019,9 +1051,42 @@ export class CheckRunner {
       result.failures = parsed.failures
       result.failureCount = parsed.total
       result.digestSource = 'parsed'
+      const all = parsed.all ?? parsed.failures
+      result.keys = all.map(failureKey)
+      const before = this.earlierResult(active, check.name)
+      if (before) {
+        const fresh = freshFailures(all, before.keys)
+        result.fresh = fresh.slice(0, MAX_FAILURES_KEPT)
+        result.freshCount = fresh.length
+        result.comparedAt = before.startedAt
+      }
       return
     }
     await this.summarizeFailure(active, check, result, log.toString())
+  }
+
+  /** What the newest usable earlier run of a check in this folder failed on; null when there is none. */
+  private earlierResult(
+    active: ActiveRun,
+    checkName: string
+  ): { keys: string[]; startedAt: number } | null {
+    const { freshSince, run } = active
+    if (freshSince === undefined) return null
+    const earlier =
+      this.deps.store?.(run.pmRoot)?.latestForDir(run.dir, BASELINE_RUNS_SCANNED) ?? []
+    for (const old of earlier) {
+      if (old.id === run.id || (old.finishedAt ?? Infinity) > freshSince) continue
+      const result = old.results.find((r) => r.name === checkName)
+      const startedAt = result?.startedAt ?? old.startedAt
+      if (result?.status === 'passed') return { keys: [], startedAt }
+      if (result?.status !== 'failed') continue
+      if (result.keys) return { keys: result.keys, startedAt }
+      // Runs saved before keys existed: usable when their list wasn't cut.
+      if (result.failureCount > 0 && result.failureCount === result.failures.length) {
+        return { keys: result.failures.map(failureKey), startedAt }
+      }
+    }
+    return null
   }
 
   private async summarizeFailure(

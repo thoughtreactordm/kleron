@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEditSliceDiff } from '../editSliceDiff'
+import { buildEditSliceDiff, unifiedHunks } from '../editSliceDiff'
 
 describe('buildEditSliceDiff', () => {
   it('builds a hunk from edit_file old_string/new_string', () => {
@@ -106,5 +106,34 @@ describe('buildEditSliceDiff', () => {
     expect(buildEditSliceDiff('edit_file', { old_string: 'a', new_string: 'b' })).toBeNull()
     expect(buildEditSliceDiff('Read', { path: 'x.ts' })).toBeNull()
     expect(buildEditSliceDiff('Bash', { command: 'ls' })).toBeNull()
+  })
+})
+
+describe('unifiedHunks', () => {
+  const lines = Array.from({ length: 40 }, (_, i) => `l${i + 1}`)
+  const change = (at: Record<number, string>): string =>
+    lines.map((line, i) => at[i + 1] ?? line).join('\n')
+
+  it('gives changes that are far apart a hunk each, with their line numbers', () => {
+    expect(unifiedHunks(lines.join('\n'), change({ 5: 'five', 30: 'thirty\nmore' }))).toEqual([
+      '@@ -2,7 +2,7 @@',
+      ...[' l2', ' l3', ' l4', '-l5', '+five', ' l6', ' l7', ' l8'],
+      '@@ -27,7 +27,8 @@',
+      ...[' l27', ' l28', ' l29', '-l30', '+thirty', '+more', ' l31', ' l32', ' l33']
+    ])
+  })
+
+  it('keeps close changes in one hunk, and returns nothing for equal texts', () => {
+    const close = unifiedHunks(lines.join('\n'), change({ 5: 'five', 10: 'ten' }))
+    expect(close.filter((l) => l.startsWith('@@'))).toEqual(['@@ -2,12 +2,12 @@'])
+    expect(unifiedHunks('a\nb', 'a\nb')).toEqual([])
+  })
+
+  it('finds a small change in a file too long to compare whole', () => {
+    const long = Array.from({ length: 9_000 }, (_, i) => `l${i}`)
+    const after = [...long.slice(0, 8_000), 'new', ...long.slice(8_000)]
+    const hunk = unifiedHunks(long.join('\n'), after.join('\n'))
+    expect(hunk).toHaveLength(8)
+    expect(hunk[0]).toBe('@@ -7998,6 +7998,7 @@')
   })
 })

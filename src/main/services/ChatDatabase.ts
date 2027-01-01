@@ -14,6 +14,7 @@ import {
 import { parsePlacement } from '../../shared/chatPlacement'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
 import { remapLegacyLucideIcon } from '../../shared/legacyLucideIcons'
+import type { DelegateChecks } from '../../shared/delegate/steering'
 import type {
   AnswerVersions,
   ChatGroup,
@@ -1963,9 +1964,25 @@ function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
 }
 
 /**
- * Insert or update a subagent's `{ task, steps }` snapshot, keyed by (conversationId, taskId). The
- * renderer fires this from live parser events that don't wait for the conversation row (an
- * executor session never has one), so a FK miss is swallowed rather than thrown.
+ * Put a delegate's check verdict on its saved card. Main writes it because the
+ * verdict can arrive with the chat closed; a missing row is a no-op.
+ */
+export function setSubagentRunChecks(
+  projectPath: string,
+  conversationId: string,
+  taskId: string,
+  checks: DelegateChecks
+): void {
+  stmt(
+    getChatDatabase(projectPath),
+    `UPDATE subagent_runs SET data = json_set(data, '$.task.checks', json(@checks))
+     WHERE conversationId = @conversationId AND taskId = @taskId AND json_valid(data)`
+  ).run({ conversationId, taskId, checks: JSON.stringify(checks) })
+}
+
+/**
+ * Upserts a subagent `{ task, steps }` snapshot. Swallows FK misses (like upsertAgentRun)
+ * because live parser events can fire before a conversation row exists (e.g. `exec-*` runs).
  */
 export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunInput): void {
   const db = getChatDatabase(projectPath)

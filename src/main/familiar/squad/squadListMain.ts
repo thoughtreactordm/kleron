@@ -97,6 +97,7 @@ async function draftFamiliar(sentence: string): Promise<FamiliarDraftCheck> {
     prompt: draftPrompt(sentence, draftContext(roster)),
     cwd: scratch,
     hints: { taskClass: 'writing' },
+    think: true,
     timeoutSeconds: DRAFT_TIMEOUT_SECONDS
   })
   if (!done) {

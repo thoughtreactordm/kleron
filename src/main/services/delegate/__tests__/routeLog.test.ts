@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs'
+import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -12,7 +12,7 @@ import {
   type RouteLogDb,
   type RouteLogRow
 } from '../routeLog'
-import type { DelegateJobRecord } from '../DelegateJobService'
+import type { DelegateJobRecord, OwedCheck } from '../DelegateJobService'
 import type { DelegateRunResult } from '../runners'
 import type { RouteDecision } from '../../../../shared/delegate/route'
 
@@ -20,7 +20,10 @@ import type { RouteDecision } from '../../../../shared/delegate/route'
 // here — same prepare/run/get/all surface, same migration SQL.
 function openStore(): RouteLogStore {
   const db = new DatabaseSync(':memory:')
-  db.exec(readFileSync(join(__dirname, '../sql/001_delegate_routes.sql'), 'utf8'))
+  // Apply every migration in order, as the app does.
+  for (const file of readdirSync(join(__dirname, '../sql')).sort()) {
+    db.exec(readFileSync(join(__dirname, '../sql', file), 'utf8'))
+  }
   return new RouteLogStore(db as unknown as RouteLogDb)
 }
 
@@ -52,6 +55,14 @@ function row(overrides: Partial<RouteLogRow> = {}): RouteLogRow {
     costUnknown: false,
     durationMs: 42,
     promptHead: 'do a thing',
+    jobKind: null,
+    firstPass: null,
+    checked: null,
+    checksPassed: null,
+    calls: null,
+    inputTokens: null,
+    outputTokens: null,
+    lengthCapped: null,
     ...overrides
   }
 }
@@ -85,6 +96,25 @@ describe('RouteLogStore', () => {
   let store: RouteLogStore
   beforeEach(() => {
     store = openStore()
+  })
+
+  it('keeps an owed check until its verdict is in', () => {
+    const owed: OwedCheck = {
+      jobId: 'dlg-x-1',
+      conversationId: 'c1',
+      label: 'Delegate',
+      status: 'done',
+      startedAt: 1,
+      finishedAt: 2,
+      cwd: '/repo',
+      writes: [{ path: '/repo/a.ts', before: null, after: 'x' }],
+      calls: 1
+    }
+    store.saveOwedCheck(owed)
+    store.saveOwedCheck(owed)
+    expect(store.owedChecks()).toEqual([owed])
+    store.removeOwedCheck('dlg-x-1')
+    expect(store.owedChecks()).toEqual([])
   })
 
   it('round-trips a row, newest first', () => {
@@ -318,5 +348,257 @@ describe('finishedJobData', () => {
       outcome: 'success'
     })
     expect(JSON.stringify(data)).not.toMatch(/secret detail|summarise/)
+  })
+})
+
+describe('migration 004 (checked and calls columns)', () => {
+  it('leaves every existing row unchanged and adds the new columns as NULL', () => {
+    const db = new DatabaseSync(':memory:')
+    const sqlDir = join(__dirname, '../sql')
+    for (const file of [
+      '001_delegate_routes.sql',
+      '002_delegate_steering.sql',
+      '003_delegate_owed_checks.sql'
+    ]) {
+      db.exec(readFileSync(join(sqlDir, file), 'utf8'))
+    }
+    const store = new RouteLogStore(db as unknown as RouteLogDb)
+    const seeded = [
+      row({ jobKind: 'digest', firstPass: true }),
+      row({ jobKind: 'review', firstPass: false }),
+      row({ jobKind: 'patch', firstPass: false }),
+      row({ jobKind: 'greenfield', firstPass: true }),
+      row({ jobKind: null, firstPass: null })
+    ]
+    // Seed with the pre-004 column list, as the old code wrote these rows.
+    const insertOld = db.prepare(
+      `INSERT INTO delegate_routes (
+         id, created_at, project_id, conv_id, job_id, source,
+         decision_transport, decision_ms, decision_cost_usd,
+         task_class, complexity, flags, confidence, base_tier, final_tier, model, hops,
+         outcome, cost_usd, cost_unknown, duration_ms, prompt_head, job_kind, first_pass
+       ) VALUES (
+         @id, @created_at, @project_id, @conv_id, @job_id, @source,
+         @decision_transport, @decision_ms, @decision_cost_usd,
+         @task_class, @complexity, @flags, @confidence, @base_tier, @final_tier, @model, @hops,
+         @outcome, @cost_usd, @cost_unknown, @duration_ms, @prompt_head, @job_kind, @first_pass
+       )`
+    )
+    for (const r of seeded) {
+      insertOld.run({
+        id: r.id,
+        created_at: r.createdAt,
+        project_id: r.projectId,
+        conv_id: r.convId,
+        job_id: r.jobId,
+        source: r.source,
+        decision_transport: r.decisionTransport,
+        decision_ms: r.decisionMs,
+        decision_cost_usd: r.decisionCostUsd,
+        task_class: r.taskClass,
+        complexity: r.complexity,
+        flags: JSON.stringify(r.flags),
+        confidence: r.confidence,
+        base_tier: r.baseTier,
+        final_tier: r.finalTier,
+        model: r.model,
+        hops: JSON.stringify(r.hops),
+        outcome: r.outcome,
+        cost_usd: r.costUsd,
+        cost_unknown: r.costUnknown ? 1 : 0,
+        duration_ms: r.durationMs,
+        prompt_head: r.promptHead,
+        job_kind: r.jobKind,
+        first_pass: r.firstPass === null ? null : r.firstPass ? 1 : 0
+      })
+    }
+    const before = store.list()
+
+    const migration004 = readdirSync(sqlDir)
+      .sort()
+      .find((f) => f.startsWith('004_'))!
+    db.exec(readFileSync(join(sqlDir, migration004), 'utf8'))
+
+    const after = store.list()
+    expect(after).toEqual(
+      before.map((r) => ({ ...r, checked: null, checksPassed: null, calls: null }))
+    )
+  })
+
+  it('fills calls for new jobs and checked when the late verdict lands', () => {
+    const built = buildRouteRow(
+      record({ runs: [{ model: 'ollama:m', result: result({ perf: { calls: 3 } }) }] }),
+      env
+    )
+    expect(built.calls).toBe(3)
+    expect(built.checked).toBeNull()
+
+    const store = openStore()
+    store.insert(built)
+    store.setVerdict(built.jobId, { firstPass: false, checksPassed: true })
+    const stored = store.list().find((r) => r.jobId === built.jobId)!
+    expect(stored.firstPass).toBe(false)
+    expect(stored.checked).toBe(true)
+    expect(stored.calls).toBe(3)
+    expect(store.resultsSummary(0)).toEqual([
+      expect.objectContaining({ checksRun: 1, checksPassed: 1, medianCalls: 3 })
+    ])
+  })
+
+  it("leaves calls empty for a runner that doesn't count them", () => {
+    const built = buildRouteRow(
+      record({ runs: [{ model: 'claude:opus', result: result({ perf: undefined }) }] }),
+      env
+    )
+    expect(built.calls).toBeNull()
+  })
+})
+
+describe('resultsSummary', () => {
+  it('groups by model and kind with checked-only pass counts and medians', () => {
+    const store = openStore()
+    const since = at(2026, 9, 1, 0, 0)
+    const seeded = [
+      row({
+        model: 'ollama:m1',
+        jobKind: 'patch',
+        outcome: 'success',
+        durationMs: 1000,
+        calls: 2,
+        checked: true,
+        firstPass: true
+      }),
+      row({
+        model: 'ollama:m1',
+        jobKind: 'patch',
+        outcome: 'success',
+        durationMs: 3000,
+        calls: 4,
+        checked: true,
+        firstPass: true
+      }),
+      row({
+        model: 'ollama:m1',
+        jobKind: 'patch',
+        outcome: 'failed',
+        durationMs: 2000,
+        calls: null,
+        checked: true,
+        firstPass: false
+      }),
+      // Old-style row: no checked/calls — counts as a job, not as checked.
+      row({
+        model: 'ollama:m1',
+        jobKind: 'digest',
+        outcome: 'success',
+        durationMs: 500,
+        calls: null,
+        checked: null,
+        firstPass: true
+      }),
+      // Before the window: excluded.
+      row({
+        model: 'ollama:m2',
+        jobKind: 'patch',
+        createdAt: at(2026, 8, 1, 0, 0),
+        outcome: 'success',
+        durationMs: 999,
+        calls: 9,
+        checked: true,
+        firstPass: true
+      })
+    ]
+    for (const r of seeded) store.insert(r)
+
+    expect(store.resultsSummary(since)).toEqual([
+      {
+        model: 'ollama:m1',
+        jobKind: 'digest',
+        jobs: 1,
+        finishedCleanly: 1,
+        checksPassed: 0,
+        checksRun: 0,
+        firstPasses: 0,
+        lengthCapped: 0,
+        medianDurationMs: 500,
+        medianCalls: null,
+        medianInputTokens: null,
+        medianOutputTokens: null
+      },
+      {
+        model: 'ollama:m1',
+        jobKind: 'patch',
+        jobs: 3,
+        finishedCleanly: 2,
+        checksPassed: 2,
+        checksRun: 3,
+        firstPasses: 2,
+        lengthCapped: 0,
+        medianDurationMs: 2000,
+        medianCalls: 3,
+        medianInputTokens: null,
+        medianOutputTokens: null
+      }
+    ])
+  })
+
+  it('keeps the tokens and cut-off of the run that answered, and filters by model and kind', () => {
+    const store = openStore()
+    const job = (
+      model: string,
+      jobKind: string,
+      over: Partial<DelegateRunResult>
+    ): RouteLogRow => ({
+      ...buildRouteRow(record({ model, result: result(over) }), { ...env, id: `t${++seq}` }),
+      jobId: `t-${seq}`,
+      jobKind
+    })
+    store.insert(
+      job('ollama:a', 'patch', {
+        inputTokens: 1000,
+        outputTokens: 50,
+        perf: { calls: 1, doneReason: 'length' }
+      })
+    )
+    store.insert(
+      job('ollama:a', 'patch', {
+        inputTokens: 3000,
+        outputTokens: 150,
+        perf: { calls: 1, doneReason: 'stop' }
+      })
+    )
+    store.insert(job('ollama:a', 'digest', { inputTokens: undefined, outputTokens: undefined }))
+    store.insert(job('claude:haiku', 'patch', { inputTokens: 10, outputTokens: 1 }))
+
+    const [patch, ...others] = store.resultsSummary(0, { model: 'ollama:a', jobKind: 'patch' })
+    expect(others).toEqual([])
+    expect(patch).toMatchObject({
+      jobs: 2,
+      lengthCapped: 1,
+      medianInputTokens: 2000,
+      medianOutputTokens: 100
+    })
+    expect(store.resultsSummary(0, { model: 'ollama:a' }).map((r) => r.jobKind)).toEqual([
+      'digest',
+      'patch'
+    ])
+    expect(store.resultsSummary(0, { jobKind: 'patch' }).map((r) => r.model)).toEqual([
+      'claude:haiku',
+      'ollama:a'
+    ])
+  })
+})
+
+describe('setVerdict', () => {
+  it('adds the late verdict to the job it belongs to and no other', () => {
+    const store = openStore()
+    const a = row()
+    const b = row()
+    store.insert(a)
+    store.insert(b)
+    store.setVerdict(a.jobId, { firstPass: true, checksPassed: true })
+    const verdicts = new Map(store.list().map((r) => [r.jobId, r.firstPass]))
+    expect(verdicts.get(a.jobId)).toBe(true)
+    expect(verdicts.get(b.jobId)).toBeNull()
   })
 })

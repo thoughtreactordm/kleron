@@ -127,11 +127,15 @@ export async function nudgeBlocks(tool: KleronTool, ctx: CardCtx): Promise<strin
     const p = boundRoot(ctx) ? null : previewNudge()
     if (p) blocks.push(`[Kleron preview] ${p}`)
   }
-  // Delegate tools carry this line inside their JSON reply.
+  // Delegate tools carry both lines below inside their JSON reply.
   if (!tool.name.startsWith('kleron_delegate')) {
     const line = earlierJobsLine(delegateJobService.takeEarlierJobs(ctx.conversationId))
     if (line) blocks.push(`[Kleron delegates] ${line}`)
   }
+  const checks = tool.name.startsWith('kleron_delegate')
+    ? null
+    : delegateJobService.takeCheckReport(ctx.conversationId)
+  if (checks) blocks.push(`[Kleron checks] ${checks}`)
   return blocks
 }
 

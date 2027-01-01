@@ -11,7 +11,16 @@ import {
 } from '../delegatorGuidance'
 
 const WRITE_OPT_IN =
-  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
+  "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only. " +
+  'Its result then carries a diff: read it against what you asked, because passing checks does ' +
+  'not mean the job did that.'
+
+// Steering sentence appended after the write opt-in on every assertiveness level.
+const STEERING =
+  'Pass `jobKind` (digest | patch | sweep | greenfield | rework | review) on kleron_delegate ' +
+  'when you know the shape — or omit it and Kleron infers the kind. ' +
+  'Kleron enforces the rest (toolless digests, shell off unless needs includes ' +
+  "'shell', runtime defaults, prompt clauses, post-write gates)."
 
 // Verbatim copy of the guidance strings, so a later edit to delegatorGuidance.ts cannot silently
 // change what ships to Claude.
@@ -44,16 +53,16 @@ const CLAUDE_FORCE =
 
 describe('delegatorGuidance — Claude output keeps the pre-move text and names the write grant', () => {
   it('encourage', () => {
-    expect(delegatorGuidance('encourage')).toBe(`${CLAUDE_ENCOURAGE} ${WRITE_OPT_IN}`)
+    expect(delegatorGuidance('encourage')).toBe(`${CLAUDE_ENCOURAGE} ${WRITE_OPT_IN} ${STEERING}`)
   })
 
   it('insist', () => {
-    expect(delegatorGuidance('insist')).toBe(`${CLAUDE_INSIST} ${WRITE_OPT_IN}`)
+    expect(delegatorGuidance('insist')).toBe(`${CLAUDE_INSIST} ${WRITE_OPT_IN} ${STEERING}`)
   })
 
   it('force, with Task passed as the disabled native subagent tool', () => {
     expect(delegatorGuidance('force', { disabledNativeSubagentTool: 'Task' })).toBe(
-      `${CLAUDE_FORCE} ${WRITE_OPT_IN}`
+      `${CLAUDE_FORCE} ${WRITE_OPT_IN} ${STEERING}`
     )
   })
 })
@@ -96,14 +105,14 @@ describe('delegatorGuidance — force without a disabled native tool (Antigravit
 describe('delegatorGuidance — router-aware variant (WS23-8)', () => {
   it('router off (or unset) adds the write grant and no router steer', () => {
     expect(delegatorGuidance('encourage', { routerEnabled: false })).toBe(
-      `${CLAUDE_ENCOURAGE} ${WRITE_OPT_IN}`
+      `${CLAUDE_ENCOURAGE} ${WRITE_OPT_IN} ${STEERING}`
     )
     expect(delegatorGuidance('insist', { routerEnabled: false })).toBe(
-      `${CLAUDE_INSIST} ${WRITE_OPT_IN}`
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN} ${STEERING}`
     )
     expect(
       delegatorGuidance('force', { disabledNativeSubagentTool: 'Task', routerEnabled: false })
-    ).toBe(`${CLAUDE_FORCE} ${WRITE_OPT_IN}`)
+    ).toBe(`${CLAUDE_FORCE} ${WRITE_OPT_IN} ${STEERING}`)
     expect(delegatorGuidance('insist', { routerEnabled: false })).not.toContain('Smart routing')
   })
 
@@ -144,7 +153,7 @@ describe('delegatorGuidance — routing profiles', () => {
     expect(text.startsWith(`${CLAUDE_INSIST} `)).toBe(true)
     expect(text).toContain('Smart routing is ON')
     expect(text.indexOf('Routing profiles')).toBeGreaterThan(text.indexOf('Smart routing is ON'))
-    expect(text.endsWith(WRITE_OPT_IN)).toBe(true)
+    expect(text.endsWith(STEERING)).toBe(true)
     expect(text).toContain('"Default" (the default)')
     expect(text).toContain('"Offline": Local models only.')
   })
@@ -158,17 +167,26 @@ describe('delegatorGuidance — routing profiles', () => {
           { name: 'B', description: '', isDefault: false }
         ]
       })
-    ).toBe(`${CLAUDE_INSIST} ${WRITE_OPT_IN}`)
+    ).toBe(`${CLAUDE_INSIST} ${WRITE_OPT_IN} ${STEERING}`)
+  })
+})
+
+describe('delegatorGuidance with the job kind defaults off', () => {
+  it('never claims Kleron applies them', () => {
+    const text = delegatorGuidance('insist', { steeringApplied: false })
+    expect(text).toContain('Pass `jobKind`')
+    expect(text).toContain('set `noTools` and `runtime` yourself')
+    expect(text).not.toContain('Kleron enforces')
   })
 })
 
 describe('delegatorGuidance — configurable wiki playbook', () => {
   it('omitting or passing blank/unsafe playbookWikiDoc leaves output unchanged', () => {
     expect(delegatorGuidance('insist', { playbookWikiDoc: '' })).toBe(
-      `${CLAUDE_INSIST} ${WRITE_OPT_IN}`
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN} ${STEERING}`
     )
     expect(delegatorGuidance('insist', { playbookWikiDoc: '../secret' })).toBe(
-      `${CLAUDE_INSIST} ${WRITE_OPT_IN}`
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN} ${STEERING}`
     )
     expect(normalizePlaybookWikiDoc('  delegation-playbook.md  ')).toBe('delegation-playbook')
     expect(normalizePlaybookWikiDoc('notes\\delegation-playbook.md')).toBe(
@@ -185,7 +203,7 @@ describe('delegatorGuidance — configurable wiki playbook', () => {
   it('appends playbook guidance when playbookWikiDoc is set', () => {
     const text = delegatorGuidance('insist', { playbookWikiDoc: 'delegation-playbook.md' })
     expect(text).toBe(
-      `${CLAUDE_INSIST} ${WRITE_OPT_IN} ${delegationPlaybookGuidance('delegation-playbook')}`
+      `${CLAUDE_INSIST} ${WRITE_OPT_IN} ${STEERING} ${delegationPlaybookGuidance('delegation-playbook')}`
     )
   })
 

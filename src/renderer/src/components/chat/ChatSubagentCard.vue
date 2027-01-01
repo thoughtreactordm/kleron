@@ -88,6 +88,10 @@
           "
           :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
         />
+        <DelegateChecksBadge
+          v-if="props.task?.checks"
+          :checks="props.task.checks"
+        />
         <!-- Rendered as a span: the header itself is a button, and a button
              inside a button is invalid HTML with undefined click behaviour. -->
         <UTooltip
@@ -239,6 +243,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import RunAgainConfirm from './RunAgainConfirm.vue'
 import SubagentDetail from './SubagentDetail.vue'
 import DelegateRouteBadge from './DelegateRouteBadge.vue'
+import DelegateChecksBadge from './DelegateChecksBadge.vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatStore } from '@renderer/stores/chat'

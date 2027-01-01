@@ -281,6 +281,82 @@ describe('resolveOllamaRuntime: per-job override', () => {
   })
 })
 
+describe('delegate precedence: caller > profile > steering > fallback', () => {
+  const F_CTX = 45000
+  const at = (args: {
+    profiles?: Record<string, unknown>
+    caller?: Parameters<typeof resolveOllamaRuntime>[5]
+    defaults?: Parameters<typeof resolveOllamaRuntime>[6]
+  }): ReturnType<typeof resolveOllamaRuntime> =>
+    resolveOllamaRuntime(
+      'qwen3.8:27b',
+      'delegate',
+      args.profiles ?? {},
+      { numCtx: F_CTX, think: true },
+      facts,
+      args.caller,
+      args.defaults
+    )
+
+  const fullProfile = {
+    'qwen3.8:27b': {
+      numCtx: 43000,
+      numPredict: 3333,
+      think: 'on',
+      surfaces: { delegate: { numCtx: 42000, numPredict: 2222, think: 'off' } }
+    }
+  }
+  const defaults = { numCtx: 44000, numPredict: 4444, think: 'off' } as const
+  const caller = { numCtx: 41000, numPredict: 1111, think: 'on' } as const
+
+  it('caller wins every field', () => {
+    expect(at({ profiles: fullProfile, caller, defaults })).toMatchObject({
+      numCtx: 41000,
+      numPredict: 1111,
+      think: true
+    })
+  })
+
+  it('the delegate profile surface wins over profile base, steering and fallback', () => {
+    expect(at({ profiles: fullProfile, defaults })).toMatchObject({
+      numCtx: 42000,
+      numPredict: 2222,
+      think: false
+    })
+  })
+
+  it('the profile base wins over steering and fallback', () => {
+    const profiles = {
+      'qwen3.8:27b': { numCtx: 43000, numPredict: 3333, think: 'on' }
+    }
+    expect(at({ profiles, defaults })).toMatchObject({
+      numCtx: 43000,
+      numPredict: 3333,
+      think: true
+    })
+  })
+
+  it('steering defaults win over the fallback when the profile is silent', () => {
+    expect(at({ defaults })).toMatchObject({ numCtx: 44000, numPredict: 4444, think: false })
+  })
+
+  it('the fallback stands when no layer sets a field', () => {
+    const rt = at({})
+    expect(rt.numCtx).toBe(F_CTX)
+    expect(rt.numPredict).toBeUndefined()
+    expect(rt.think).toBe(true)
+  })
+
+  it('fields are resolved independently per layer', () => {
+    const profiles = { 'qwen3.8:27b': { surfaces: { delegate: { numPredict: 2222 } } } }
+    expect(at({ profiles, caller: { numCtx: 41000 }, defaults })).toMatchObject({
+      numCtx: 41000,
+      numPredict: 2222,
+      think: false
+    })
+  })
+})
+
 describe('setOllamaModelProfile', () => {
   it('replaces one entry, keyed canonically, and keeps the others', () => {
     const before = { 'a:1': { numCtx: 8192 }, b: { numPredict: 512 } }

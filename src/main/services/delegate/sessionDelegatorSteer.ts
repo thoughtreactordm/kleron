@@ -34,6 +34,7 @@ export function currentDelegatorSteer(opts: SessionDelegatorSteerOptions = {}): 
 
   let level: DelegatorAssertiveness = 'insist'
   let routerEnabled = false
+  let steeringApplied = true
   let routingProfiles: ReturnType<typeof routingProfileSummaries> = []
   let wikiEnabled = true
   let rawPlaybook = ''
@@ -45,6 +46,9 @@ export function currentDelegatorSteer(opts: SessionDelegatorSteerOptions = {}): 
       settingsService.get('agents.delegator.router.profiles'),
       settingsService.get('agents.delegator.router.activeProfile')
     )
+    steeringApplied =
+      settingsService.get('agents.delegator.steering.enabled') !== false &&
+      settingsService.get('agents.delegator.steering.mode') !== 'warn'
     wikiEnabled = settingsService.get('wiki.enabled') !== false
     rawPlaybook = String(settingsService.get('agents.delegator.playbookWikiDoc') ?? '')
   } catch {
@@ -74,6 +78,7 @@ export function currentDelegatorSteer(opts: SessionDelegatorSteerOptions = {}): 
     disabledNativeSubagentTool: opts.disabledNativeSubagentTool,
     routerEnabled,
     routingProfiles,
+    steeringApplied,
     ...(playbookWikiDoc ? { playbookWikiDoc } : {})
   })
 }

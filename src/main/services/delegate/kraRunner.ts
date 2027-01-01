@@ -39,9 +39,9 @@ import {
 } from './runnerCore'
 import {
   composeDelegate,
+  delegatePreamble,
   delegateSystemPrompt,
-  preloadBudgetBytes,
-  TOOLLESS_SYSTEM_PROMPT
+  preloadBudgetBytes
 } from './promptBuilder'
 
 /**
@@ -97,6 +97,10 @@ export interface KraDelegateParams {
   writable?: boolean
   /** Effective command allowlist (`agents.delegator.commandAllowlist`); default when omitted. */
   commandAllowlist?: readonly string[]
+  /** Steering clauses appended to the system prompt (the steering engine). */
+  steeringClauses?: readonly string[]
+  /** Test-authoring micro-spec id appended to the system prompt, when set. */
+  microSpec?: string
   temperature?: number
   numCtx?: number
   think?: boolean | 'low' | 'medium' | 'high'
@@ -140,9 +144,15 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   const messages: ChatMessage[] = [
     {
       role: 'system',
-      content: toolless
-        ? TOOLLESS_SYSTEM_PROMPT
-        : delegateSystemPrompt(allowBash, useMarkers, commandAllowlist, writable)
+      content: delegatePreamble({
+        toolless,
+        allowBash,
+        useMarkers,
+        allowlist: commandAllowlist,
+        writable,
+        steeringClauses: params.steeringClauses,
+        microSpec: params.microSpec
+      })
     }
   ]
   const composed = composeDelegate(params.preload, params.prompt, preloadBudgetBytes(params.numCtx))
@@ -373,7 +383,14 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       flattenToolHistory(messages)
       messages[0] = {
         role: 'system',
-        content: delegateSystemPrompt(allowBash, true, commandAllowlist, writable)
+        content: delegateSystemPrompt(
+          allowBash,
+          true,
+          commandAllowlist,
+          writable,
+          params.steeringClauses,
+          params.microSpec
+        )
       }
       outcome = await runLoop(loopArgs(true))
     }

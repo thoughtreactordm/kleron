@@ -275,6 +275,7 @@ import type {
   RewindPoint,
   RewindTarget
 } from '../streamEvents'
+import type { DelegateResultsRow } from '../delegate/results'
 import type { TerminalShellInfo } from '../terminalShell'
 import type {
   KleronThemeFile,
@@ -969,6 +970,7 @@ export interface IpcInvokeMap {
   'claudeStream:stopDelegate': (conversationId: string, jobId: string) => boolean
   'claudeStream:stopTask': (conversationId: string, taskId: string) => void
   'claudeStream:delegateTasks': (conversationId: string) => BackgroundTask[]
+  'delegate:resultsSummary': () => DelegateResultsRow[]
   'claudeStream:rerunDelegates': (conversationId: string, jobIds: string[]) => DelegateRerun[]
   'claudeStream:isAlive': (conversationId: string) => boolean
   'claudeStream:getAgent': (conversationId: string) => {

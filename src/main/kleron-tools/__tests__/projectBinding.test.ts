@@ -54,8 +54,15 @@ vi.mock('../../services/ChatDatabase', async () => {
 const delegateStart = vi.hoisted(() =>
   vi.fn<(params: Record<string, unknown>) => string>(() => 'job-1')
 )
+const takeCheckReport = vi.hoisted(() => vi.fn<() => string | null>(() => null))
 vi.mock('../../services/delegate', () => ({
-  delegateJobService: { start: delegateStart, sessionEnded: () => {}, takeEarlierJobs: () => [] },
+  delegateJobService: {
+    start: delegateStart,
+    sessionEnded: () => {},
+    clearConversation: () => {},
+    takeEarlierJobs: () => [],
+    takeCheckReport
+  },
   resolveDelegateModel: async () => ({ id: 'ollama:test', source: 'explicit' }),
   previewDelegateRoute: async () => ({})
 }))
@@ -260,6 +267,17 @@ describe('bound nudge', () => {
     expect(blocks[0]).toContain('kleron_run_checks')
     expect(blocks[0]).toContain('kleron_task_in_review')
     expect((await call(taskStatus, {}, c)).bound).toBe(true)
+  })
+})
+
+describe('delegate check report', () => {
+  it('rides any Kleron result, but not a delegate one, which carries it as a field', async () => {
+    takeCheckReport.mockReturnValue('dlg-1 failed: test: boom')
+    const c = ctx({ projectRoot: B })
+    expect(await nudgeBlocks(taskStatus, c)).toEqual(['[Kleron checks] dlg-1 failed: test: boom'])
+    expect(await nudgeBlocks(delegate, c)).toEqual([])
+    takeCheckReport.mockReturnValue(null)
+    expect(await nudgeBlocks(taskStatus, c)).toEqual([])
   })
 })
 

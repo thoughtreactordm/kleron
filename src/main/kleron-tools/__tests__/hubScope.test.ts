@@ -41,7 +41,13 @@ vi.mock('../../services/ChatDatabase', async () => {
   }
 })
 vi.mock('../../services/delegate', () => ({
-  delegateJobService: { start: () => 'job-1', sessionEnded: () => {}, takeEarlierJobs: () => [] },
+  delegateJobService: {
+    start: () => 'job-1',
+    sessionEnded: () => {},
+    clearConversation: () => {},
+    takeEarlierJobs: () => [],
+    takeCheckReport: () => null
+  },
   resolveDelegateModel: async () => ({ id: 'ollama:test', source: 'explicit' }),
   previewDelegateRoute: async () => ({})
 }))

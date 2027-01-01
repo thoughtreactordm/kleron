@@ -56,7 +56,8 @@ import { registerBroadcastTarget } from './services/windowBroadcast'
 import { registerGateRouteOpener } from './services/gateHook'
 import {
   registerDelegateAgentLookup,
-  registerWidgetDelegateSessionOpener
+  registerWidgetDelegateSessionOpener,
+  restoreOwedChecks
 } from './services/delegate'
 import { registerKanbanHandlers } from './ipc/kanbanHandlers'
 import {
@@ -379,6 +380,7 @@ app.whenReady().then(() => {
   installSquad()
 
   pruneRouteLog()
+  restoreOwedChecks()
 
   refreshTray()
 

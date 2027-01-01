@@ -2,14 +2,38 @@
 // call, since Kleron cannot wake a CLI orchestrator. Concurrency is capped per conversation (FIFO
 // queue). Electron-free: the runner is injected. Every terminal job goes to onFinished.
 
-import { randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, writeFileSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import type { DelegateRouteInfo, RouteDecision } from '../../../shared/delegate/route'
 import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/streamEvents'
 import type { DelegateRunResult } from './runnerCore'
 import type { OllamaRuntimeOverride } from '../../../shared/ollamaRuntime'
 import type { DelegateEscalation } from './router/resolveDelegate'
+import {
+  checksState,
+  type DelegateChecks,
+  type SteeringGate,
+  type ReworkFile,
+  type SteeringPlan
+} from '../../../shared/delegate/steering'
+import { isWriteTool, toolTarget } from '../../../shared/delegate/writtenFiles'
 import type { AwakeHolder } from '../../platform/keepAwake'
+import {
+  fileChangedAt,
+  readTag,
+  samePath,
+  type GateJob,
+  type TaggedWrite
+} from './steering/attribution'
+import type { WrittenFile } from './formatWrites'
+import { writtenDiff } from './writtenDiff'
+import {
+  GateScheduler,
+  type DelegateActivity,
+  type DelegateGatesFn
+} from './steering/gateScheduler'
+import { computeFirstPass } from './steering/policy'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
 export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
@@ -24,7 +48,13 @@ export type DelegateDecisionFn = (req: {
   message: string
 }) => Promise<{ behavior: 'allow' | 'deny'; message?: string }>
 
-/** The runner the service drives — real impl is `runDelegate` from `./index`. */
+/** What the checks said about a write job once they ran. */
+export interface DelegateVerdict {
+  firstPass: boolean
+  checksPassed: boolean
+}
+
+/** The runner the service drives; the real one is `runDelegate` in `./index`. */
 export type DelegateRunner = (opts: {
   id: string
   /** The job's id, for the runner's diagnostics lines. */
@@ -52,6 +82,14 @@ export type DelegateRunner = (opts: {
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
   runtime?: OllamaRuntimeOverride
+  /** Steering runtime defaults (from the job's plan); applied below the model profile. */
+  steeringRuntime?: OllamaRuntimeOverride
+  /** Steering clauses for the system prompt (from the job's steering plan). */
+  steeringClauses?: readonly string[]
+  /** Test-authoring micro-spec id (from the job's steering plan), when set. */
+  microSpec?: string
+  /** Files the error output names (from the job's steering plan), when set. */
+  reworkFiles?: readonly ReworkFile[]
 }) => Promise<DelegateRunResult>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -87,8 +125,17 @@ export interface DelegateJobParams {
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
   runtime?: OllamaRuntimeOverride
+  /** Ollama defaults for a job with no steering plan; applied below the model profile. */
+  steeringRuntime?: OllamaRuntimeOverride
   /** The `kleron_delegate` arguments without the prompt, saved with the job so it can run again. */
   call?: Record<string, unknown>
+  /**
+   * The steering plan this job runs under (tool surface + runtime defaults +
+   * clauses + warnings). Rides the route-log record via `params`.
+   */
+  steering?: SteeringPlan
+  /** The caller runs its own checks: skip the post-write ones, and give no first-pass verdict. */
+  skipChecks?: boolean
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -113,9 +160,57 @@ export interface DelegateJobRecord {
   runs: DelegateJobRun[]
   result: DelegateRunResult
   cancelled: boolean
+  /** Post-write gates known at settle time; later runs report to `onVerdict`. */
+  gates?: SteeringGate[]
+  /** First-pass verdict for steered jobs; absent on unsteered jobs. */
+  firstPass?: boolean
 }
 
 export type DelegateJobFinished = (record: DelegateJobRecord) => void
+
+/** A finished job whose checks haven't reported. Plain data, so it can outlive the app. */
+export interface OwedCheck extends GateJob {
+  conversationId: string
+  label: string
+  status: 'done' | 'failed'
+  finishedAt: number
+  cwd: string
+  projectRoot?: string
+  /** What `computeFirstPass` needs beside the gates. */
+  doneReason?: string
+  calls: number
+}
+
+/** Formats what a job wrote before anyone reads it, injected as the checks are. */
+export interface DelegateFormatOptions {
+  /** The formatted text, or undefined when the file must stay as it is. */
+  format(file: WrittenFile): Promise<string | undefined>
+  /** Whether a file's text from before the job held changes that weren't committed. */
+  hasUncommittedChanges(path: string, text: string): Promise<boolean>
+}
+
+/** The post-write checks, injected so the service stays electron-free. */
+export interface DelegateCheckOptions {
+  run: DelegateGatesFn
+  /** Why a job's writes can't be checked at all, or null when they can. */
+  unavailable?: (params: DelegateJobParams) => string | null
+  /** The verdict of a finished job. Not called when the checks couldn't tell. */
+  onVerdict?: (jobId: string, verdict: DelegateVerdict) => void
+  /** Every change in where a job's checks stand. A verdict ends them. */
+  onState?: (owed: OwedCheck, checks: DelegateChecks) => void
+  quietMs?: number
+  maxWaitMs?: number
+}
+
+interface JobWrite {
+  before: string | null
+  changedAt?: number
+  /** The job's first write to the file, while it is under way. */
+  callId?: string
+  /** The latest write to it, and the text that write left. Unset when it wasn't seen. */
+  lastCallId?: string
+  after?: string | null
+}
 
 interface DelegateJob {
   jobId: string
@@ -134,6 +229,10 @@ interface DelegateJob {
   /** Resolves when the job reaches a terminal state; backs `await`. */
   completion: Promise<DelegateRunResult>
   settle: (result: DelegateRunResult) => void
+  /** Resolves when post-write checks reported; set while they are owed. */
+  checked?: Promise<void>
+  /** Files its tools wrote, by path, with the text from before its first write. */
+  writes: Map<string, JobWrite>
   controller: AbortController
   /** Runner inputs, retained so a queued job can start when a slot frees. */
   params: DelegateJobParams
@@ -161,6 +260,10 @@ export interface DelegateJobSnapshot {
   durationMs?: number
   success?: boolean
   error?: string
+  checksPending?: true
+  firstPass?: boolean
+  /** One job by id only: the list stays small. */
+  gates?: SteeringGate[]
   /** Finished jobs only: whether the result was collected. */
   read?: boolean
   writtenFiles?: string[]
@@ -194,6 +297,14 @@ const UNREAD_TEXT_KEPT = 5_000_000
 /** Unread jobs remembered per conversation, with or without their text. */
 const UNREAD_JOBS_KEPT = 1000
 const DEFAULT_JOB_TIMEOUT_MS = 120_000
+/** Files remembered as holding only committed and delegated text. */
+const DELEGATED_FILES_KEPT = 1000
+/** Formatting past this is given up, so a hanging Prettier can't hold the result back for long. */
+const FORMAT_BUDGET_MS = 30_000
+/** Unread check verdicts kept per conversation. */
+const REPORTS_PER_CONVERSATION = 20
+
+const hashOf = (text: string): string => createHash('sha1').update(text).digest('hex')
 
 function promptHead(prompt: string): string {
   const oneLine = prompt.replace(/\s+/g, ' ').trim()
@@ -216,6 +327,8 @@ export class DelegateJobService {
   private sessions = new Map<string, number>()
   /** Chats whose new session has not heard about earlier jobs yet, with the last job before it. */
   private earlier = new Map<string, number>()
+  /** Per conversation, the job ids whose one rework is spent. Outlives the trim of finished jobs. */
+  private reworkSpent = new Map<string, Set<string>>()
   /**
    * Marks this process's ids (`dlg-<boot>-<n>`). `seq` restarts at 1 with the
    * app, and the chat stores each job's card by conversation and job id, so a
@@ -245,8 +358,52 @@ export class DelegateJobService {
     private readonly runner: DelegateRunner,
     private readonly onFinished?: DelegateJobFinished,
     private readonly exclusiveKey?: (model: string) => string | undefined,
-    private readonly awake?: AwakeHolder
-  ) {}
+    private readonly checks?: DelegateCheckOptions,
+    private readonly awake?: AwakeHolder,
+    private readonly formatter?: DelegateFormatOptions
+  ) {
+    if (!checks) return
+    this.gates = new GateScheduler(checks.run, () => this.activity(), {
+      ...(checks.quietMs !== undefined && { quietMs: checks.quietMs }),
+      ...(checks.maxWaitMs !== undefined && { maxWaitMs: checks.maxWaitMs }),
+      inProgress: () => this.inProgress(),
+      onState: (jobIds, state) => {
+        for (const id of jobIds) {
+          const owed = this.owed.get(id)
+          if (owed) this.checksChanged(owed, { state })
+        }
+      }
+    })
+  }
+
+  private readonly gates?: GateScheduler
+  /** Hashes of files as a job left them, where nothing in them was the user's uncommitted work. */
+  private readonly delegated = new Map<string, string>()
+  /** Finished jobs whose checks haven't reported, whether or not their chat is still open. */
+  private readonly owed = new Map<string, OwedCheck>()
+  /** Verdicts the conversation's agent hasn't been told, by job. */
+  private readonly reports = new Map<string, Map<string, SteeringGate[]>>()
+
+  /**
+   * What the steered jobs are doing: a writer makes a check run stale, a job on
+   * the local model is slowed by one. Host completions are not steered, so a
+   * check's own failure summary never stops the run it belongs to.
+   */
+  private activity(): DelegateActivity {
+    let reading = false
+    for (const job of this.jobs.values()) {
+      if (job.result || !job.params.steering) continue
+      if (job.params.writable) return 'write'
+      reading ||= this.exclusiveKey?.(job.model) !== undefined
+    }
+    return reading ? 'read' : null
+  }
+
+  private inProgress(): GateJob[] {
+    return [...this.jobs.values()]
+      .filter((j) => !j.result && j.writes.size > 0)
+      .map((j) => ({ jobId: j.jobId, startedAt: j.startedAt, writes: this.tagged(j) }))
+  }
 
   /**
    * Register a job and either run it now (a slot is free) or queue it FIFO.
@@ -273,6 +430,7 @@ export class DelegateJobService {
       controller: new AbortController(),
       params,
       runs: [],
+      writes: new Map(),
       ...(params.route && {
         route: {
           tier: params.route.tier,
@@ -289,8 +447,14 @@ export class DelegateJobService {
       })
     }
     this.jobs.set(jobId, job)
+    const reworkOf = params.call?.['reworkOf']
+    if (typeof reworkOf === 'string') {
+      this.spendRework(params.conversationId, reworkOf, jobId)
+    }
+    if (params.steering?.jobKind === 'rework') this.spendRework(params.conversationId, jobId)
     if (this.awake) this.awakeHolds.set(jobId, this.awake.hold(`delegate ${jobId}`))
     this.pump(params.conversationId, jobId)
+    this.gates?.poke()
     this.announceQueue(params.conversationId)
     return jobId
   }
@@ -325,18 +489,21 @@ export class DelegateJobService {
   }
 
   /**
-   * Returns the DelegateRunResult when the job finishes; a DelegateAwaitTimeout if the wait ends
-   * first (not a job failure); null for a job unknown to this conversation. An await timeout does
-   * NOT cancel the job, which self-terminates at its own wall-clock.
+   * Waits for the job (and post-write checks when `forChecks` is set) until `timeoutSeconds`.
+   * An await timeout returns `DelegateAwaitTimeout` without cancelling the job, so a later
+   * await still sees it; if checks miss the deadline, the result keeps `checksPending`. Null for a
+   * job this conversation doesn't know.
    */
   async await(
     conversationId: string,
     jobId: string,
-    timeoutSeconds?: number
+    timeoutSeconds?: number,
+    forChecks = false
   ): Promise<DelegateRunResult | null> {
     const job = this.jobs.get(jobId)
     if (!job || job.conversationId !== conversationId) return null
-    if (job.result) return this.markRead(job, job.result)
+    if (job.result && !(forChecks && job.checked))
+      return this.markRead(job, this.read(job, job.result))
 
     const session = this.sessions.get(conversationId)
     const timeoutMs =
@@ -344,11 +511,12 @@ export class DelegateJobService {
         ? timeoutSeconds * 1000
         : DEFAULT_JOB_TIMEOUT_MS
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<DelegateAwaitTimeout>((resolve) => {
+    const timeout = new Promise<DelegateRunResult>((resolve) => {
       timer = setTimeout(() => {
+        if (job.result) return resolve(this.read(job, job.result))
         const status = job.status === 'queued' ? 'queued' : 'running'
         const seconds = Math.round(timeoutMs / 1000)
-        resolve({
+        const waiting: DelegateAwaitTimeout = {
           success: false,
           text: '',
           model: job.model,
@@ -358,14 +526,20 @@ export class DelegateJobService {
           error:
             `Still ${status} after waiting ${seconds}s: the wait ended, the job did not. ` +
             'Await it again.'
-        })
+        }
+        resolve(waiting)
       }, timeoutMs)
       timer.unref?.()
     })
     try {
-      const result = await Promise.race([job.completion, timeout])
+      const done = await Promise.race([job.completion, timeout])
       const listening = this.sessions.get(conversationId) === session
-      return listening && !isAwaitTimeout(result) ? this.markRead(job, result) : result
+      const deliver = (r: DelegateRunResult): DelegateRunResult =>
+        listening && !isAwaitTimeout(r) ? this.markRead(job, this.read(job, r)) : r
+      if (!forChecks || !job.checked) return deliver(job.result ?? done)
+      this.gates?.expedite()
+      const checked = await Promise.race([job.checked.then(() => job.result ?? done), timeout])
+      return deliver(checked)
     } finally {
       if (timer) clearTimeout(timer)
     }
@@ -393,6 +567,17 @@ export class DelegateJobService {
     this.sessions.set(conversationId, (this.sessions.get(conversationId) ?? 0) + 1)
   }
 
+  /** Whether this job was itself a rework, or already had one. */
+  reworkBudgetSpent(conversationId: string, jobId: string): boolean {
+    return this.reworkSpent.get(conversationId)?.has(jobId) === true
+  }
+
+  private spendRework(conversationId: string, ...jobIds: string[]): void {
+    const spent = this.reworkSpent.get(conversationId) ?? new Set<string>()
+    for (const jobId of jobIds) spent.add(jobId)
+    this.reworkSpent.set(conversationId, spent)
+  }
+
   /**
    * The jobs from before this session, once per session. Empty when each of
    * them is finished and read.
@@ -414,7 +599,9 @@ export class DelegateJobService {
   ): DelegateJobSnapshot | DelegateJobSnapshot[] | null {
     if (jobId) {
       const job = this.jobs.get(jobId)
-      return job && job.conversationId === conversationId ? this.snapshot(job) : null
+      if (!job || job.conversationId !== conversationId) return null
+      if (job.result) this.read(job, job.result)
+      return { ...this.snapshot(job), ...(job.result?.gates && { gates: job.result.gates }) }
     }
     return Array.from(this.jobs.values())
       .filter((j) => j.conversationId === conversationId)
@@ -496,6 +683,7 @@ export class DelegateJobService {
       job.settle(result)
       this.releaseAwake(jobId)
       this.finished(job)
+      this.gates?.poke()
       // A queued job never sent `agent:task-started`, so the chat has no task
       // for its card. This one event carries the whole card: what was asked,
       // of which model, and that it was cancelled.
@@ -543,7 +731,10 @@ export class DelegateJobService {
     return outcome
   }
 
-  /** Drop a conversation's jobs (session end) — aborts anything in flight. */
+  /**
+   * Drop a conversation's jobs (session end) — aborts anything in flight. What
+   * they wrote stays on disk, so checks still owed run and report all the same.
+   */
   clearConversation(conversationId: string): void {
     // Cancel first, so open waits settle and the cards stop saying "Queued".
     this.cancelAll(conversationId)
@@ -556,6 +747,8 @@ export class DelegateJobService {
     this.queues.delete(conversationId)
     this.running.delete(conversationId)
     this.earlier.delete(conversationId)
+    this.reworkSpent.delete(conversationId)
+    this.gates?.poke()
   }
 
   private snapshot(job: DelegateJob): DelegateJobSnapshot {
@@ -570,7 +763,10 @@ export class DelegateJobService {
       success: job.result?.success,
       error: job.result?.error,
       ...(job.result && { read: job.readSeq !== undefined }),
-      ...(job.result?.writtenFiles?.length && { writtenFiles: job.result.writtenFiles })
+      ...(job.result?.writtenFiles?.length && { writtenFiles: job.result.writtenFiles }),
+      ...(job.result?.checksPending && { checksPending: true as const }),
+      ...(job.result?.firstPass !== undefined && { firstPass: job.result.firstPass }),
+      ...(job.result?.perf && { perf: job.result.perf })
     }
   }
 
@@ -646,7 +842,95 @@ export class DelegateJobService {
     const model = job.model
     const result = await this.callRunner(job)
     job.runs.push({ model, result })
+    for (const file of result.writtenFiles ?? []) {
+      const path = this.resolveWrite(job, file)
+      // Reported but never seen as a tool call: with no earlier text, its
+      // current one stands in, so no single line gets pinned on this job.
+      if (!job.writes.has(path)) job.writes.set(path, { before: readTag(path) })
+    }
     return result
+  }
+
+  private resolveWrite(job: DelegateJob, file: string): string {
+    return resolvePath(job.params.cwd ?? '', file)
+  }
+
+  /** Note each file a tool call writes, with its text from before the job's first write to it. */
+  private tagWrite(job: DelegateJob, step: SubagentStep): void {
+    if (!job.params.writable) return
+    if (step.kind === 'tool-use') {
+      const target = isWriteTool(step.toolName) && toolTarget(step.toolInput)
+      if (!target) return
+      const path = this.resolveWrite(job, target)
+      const earlier = job.writes.get(path)
+      if (earlier) {
+        earlier.lastCallId = step.callId
+      } else {
+        const changedAt = fileChangedAt(path)
+        job.writes.set(path, {
+          before: readTag(path),
+          ...(changedAt !== undefined && { changedAt }),
+          ...(step.callId && { callId: step.callId, lastCallId: step.callId })
+        })
+      }
+    } else if (step.kind === 'tool-result' && step.callId) {
+      for (const [path, write] of job.writes) {
+        if (write.lastCallId === step.callId && !step.isError) write.after = readTag(path)
+        if (write.callId !== step.callId) continue
+        // A refused or failed call changed nothing; a later one is tagged afresh.
+        if (step.isError) job.writes.delete(path)
+        else delete write.callId
+      }
+    }
+  }
+
+  /** The job's writes as they are on disk now. */
+  private tagged(job: DelegateJob): TaggedWrite[] {
+    return [...job.writes].map(([path, { before, changedAt }]) => ({
+      path,
+      before,
+      after: readTag(path),
+      ...(changedAt !== undefined && { changedAt })
+    }))
+  }
+
+  /**
+   * Format the files the job wrote. A file is left alone when anyone else may have text in it: it
+   * held uncommitted changes before the job, it changed since the job's last write, or another job
+   * is still writing it.
+   */
+  private async formatWrites(job: DelegateJob): Promise<void> {
+    const { formatter } = this
+    if (!formatter) return
+    const giveUpAt = Date.now() + FORMAT_BUDGET_MS
+    for (const [path, write] of job.writes) {
+      const { before, after, changedAt } = write
+      // A file that was there but too large to tag also has no `before`.
+      if (typeof after !== 'string' || (before === null && changedAt !== undefined)) continue
+      const untouched = (): boolean => readTag(path) === after && !this.writtenByOther(job, path)
+      const known = before !== null && this.delegated.get(path) === hashOf(before)
+      if (!untouched()) continue
+      if (!known && before !== null && (await formatter.hasUncommittedChanges(path, before))) {
+        continue
+      }
+      const late = Date.now() > giveUpAt
+      const formatted = late ? undefined : await formatter.format({ path, before, after })
+      if (job.controller.signal.aborted) return
+      if (!untouched()) continue
+      if (formatted !== undefined && formatted !== after) writeFileSync(path, formatted)
+      this.delegated.delete(path)
+      this.delegated.set(path, hashOf(formatted ?? after))
+      if (this.delegated.size > DELEGATED_FILES_KEPT) {
+        this.delegated.delete([...this.delegated.keys()][0])
+      }
+    }
+  }
+
+  private writtenByOther(job: DelegateJob, path: string): boolean {
+    return [...this.jobs.values()].some(
+      (other) =>
+        other !== job && !other.result && [...other.writes.keys()].some((p) => samePath(p, path))
+    )
   }
 
   private async callRunner(job: DelegateJob): Promise<DelegateRunResult> {
@@ -656,6 +940,7 @@ export class DelegateJobService {
       if (job.announcedPlace && job.params.cwd && !existsSync(job.params.cwd)) {
         throw new Error(`The folder this job was started in no longer exists: ${job.params.cwd}`)
       }
+      const steeringRuntime = job.params.steering?.runtime ?? job.params.steeringRuntime
       const result = await this.runner({
         id: job.model,
         jobId: job.jobId,
@@ -672,22 +957,31 @@ export class DelegateJobService {
         ...(job.params.disallowBash && { disallowBash: true }),
         ...(job.params.taskClass && { taskClass: job.params.taskClass }),
         ...(job.params.runtime && { runtime: job.params.runtime }),
+        ...(steeringRuntime && { steeringRuntime }),
+        ...(job.params.steering?.clauses.length && {
+          steeringClauses: job.params.steering.clauses
+        }),
+        ...(job.params.steering?.microSpec && { microSpec: job.params.steering.microSpec }),
+        ...(job.params.steering?.reworkFiles && { reworkFiles: job.params.steering.reworkFiles }),
         signal: job.controller.signal,
-        // Step updates omit `subagent` on purpose: the prompt already went out on
-        // agent:task-started and the renderer merges by id, so resending it per step is wasted
-        // IPC. Same rail as Claude-native children: agent:task-updated with subagentStep.
-        onStep: (step) =>
+        // Rides the shared `agent:task-updated` + `subagentStep` rail; `subagent` is omitted
+        // because the prompt already shipped on `agent:task-started` and the renderer merges by id.
+        onStep: (step) => {
+          this.tagWrite(job, step)
           job.emit({
             type: 'agent:task-updated',
             message: `Delegate: ${job.promptHead}`,
             backgroundTask: { ...this.task(job), status: 'running' },
             subagentStep: step
           })
+        }
       })
-      // Echo the override only on the hop it applied to: an escalation off Ollama drops it.
-      return job.params.runtime && job.model.startsWith('ollama:')
-        ? { ...result, runtime: job.params.runtime }
-        : result
+      // Echo the runtime that applied: the runner's resolved values when it reports them, else the
+      // caller's override on an Ollama hop, else nothing.
+      const { runtime: resolved, ...rest } = result
+      const caller = job.model.startsWith('ollama:') ? job.params.runtime : undefined
+      const runtime = [resolved, caller].find((r) => r && Object.keys(r).length > 0)
+      return { ...rest, ...(runtime && { runtime }) }
     } catch (err) {
       // surfaced: becomes the failed run result's error
       return {
@@ -738,6 +1032,7 @@ export class DelegateJobService {
       this.trimFinished(job.conversationId)
       this.pump(job.conversationId)
       this.announceQueue(job.conversationId)
+      this.gates?.poke()
     }
   }
 
@@ -796,28 +1091,201 @@ export class DelegateJobService {
       }
     }
 
+    if (job.writes.size > 0 && !job.controller.signal.aborted) {
+      // The model is done, so the next job for it needn't wait for this.
+      this.releaseKey(job)
+      try {
+        await this.formatWrites(job)
+      } catch (err) {
+        console.warn(`[delegate] formatting what ${job.jobId} wrote failed:`, err)
+      }
+    }
+
+    // Writable jobs are first-pass only after checks pass (job OK ≠ correct).
+    // Checks run after settle so they never hold the model or block reading the result.
+    if (job.params.steering) {
+      result = { ...result, steering: job.params.steering, ...this.verdict(job) }
+    }
     if (!result.success && job.cancelledWhy) result = { ...result, error: job.cancelledWhy }
+    const diff = writtenDiff(this.tagged(job), resolvePath(job.params.cwd ?? ''))
+    if (diff) result = { ...result, diff }
     job.status = result.success ? 'done' : 'failed'
     job.finishedAt = Date.now()
     job.result = result
     job.settle(result)
     this.finished(job)
-    job.emit({
-      type: 'agent:task-done',
-      message: `Delegate: ${job.promptHead}`,
-      backgroundTask: {
-        ...this.task(job),
-        finishedAt: job.finishedAt,
-        status: result.success ? 'done' : 'failed',
-        ...(!result.success && job.cancelledWhile && { cancelled: job.cancelledWhile }),
-        // Merge-friendly: only `result` is new here — the renderer keeps the
-        // prompt/model it already learned from `agent:task-started`.
-        subagent: {
-          source: 'kleron-delegate',
-          result: cardResult(result)
+    try {
+      job.emit({
+        type: 'agent:task-done',
+        message: `Delegate: ${job.promptHead}`,
+        backgroundTask: {
+          ...this.task(job),
+          finishedAt: job.finishedAt,
+          status: result.success ? 'done' : 'failed',
+          ...(!result.success && job.cancelledWhile && { cancelled: job.cancelledWhile }),
+          // Merge-friendly: only `result` is new here — the renderer keeps the
+          // prompt/model it already learned from `agent:task-started`.
+          subagent: {
+            source: 'kleron-delegate',
+            result: cardResult(result)
+          }
         }
-      }
+      })
+    } finally {
+      // The result already says its checks are pending, so they must run.
+      this.afterWrites(job, result)
+    }
+  }
+
+  /** What is known about a steered job's quality as it settles, before any checks. */
+  private verdict(
+    job: DelegateJob
+  ): Pick<DelegateRunResult, 'gates' | 'firstPass' | 'checksPending'> {
+    const { steering, skipChecks } = job.params
+    if (!steering?.writable) {
+      return {}
+    }
+    if (skipChecks) return {}
+    const notRun =
+      job.writes.size === 0
+        ? 'no files written; nothing to gate'
+        : !this.checks
+          ? 'post-write gates not configured in this host'
+          : (this.checks.unavailable?.(job.params) ?? null)
+    if (notRun === null) return { checksPending: true }
+    // One honest not-run gate instead of silence: first-pass must never count
+    // a job's own success as verified.
+    return { gates: [{ name: 'checks', passed: false, summary: notRun }], firstPass: false }
+  }
+
+  private outcome(result: DelegateRunResult): {
+    success: boolean
+    doneReason?: string
+    calls: number
+  } {
+    return {
+      success: result.success,
+      ...(result.perf?.doneReason !== undefined && { doneReason: result.perf.doneReason }),
+      calls: result.perf?.calls ?? 1
+    }
+  }
+
+  /** Queue the checks a settled job owes. A failed or cancelled job owes them too: its files changed. */
+  private afterWrites(job: DelegateJob, settled: DelegateRunResult): void {
+    if (!this.gates || job.writes.size === 0 || !job.params.steering) return
+    const { calls, doneReason } = this.outcome(settled)
+    const { projectRoot } = job.params
+    const owed: OwedCheck = {
+      jobId: job.jobId,
+      conversationId: job.conversationId,
+      label: this.task(job).label,
+      status: settled.success ? 'done' : 'failed',
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt ?? Date.now(),
+      cwd: resolvePath(job.params.cwd ?? ''),
+      ...(projectRoot !== undefined && { projectRoot }),
+      writes: this.tagged(job),
+      calls,
+      ...(doneReason !== undefined && { doneReason })
+    }
+    if (!settled.checksPending) {
+      this.gates.note(owed, owed.cwd)
+      return
+    }
+    job.checked = this.check(owed).then(({ gates, firstPass }) => {
+      job.result = { ...settled, gates, ...(firstPass !== undefined && { firstPass }) }
+      delete job.result.checksPending
+      job.checked = undefined
     })
+  }
+
+  /** Take up checks a previous run of the app still owed. */
+  restoreChecks(owed: readonly OwedCheck[]): void {
+    for (const o of owed) void this.check(o)
+  }
+
+  /** Get a finished job's verdict and pass it on. It never flips the job's own success. */
+  private async check(
+    owed: OwedCheck
+  ): Promise<{ gates: SteeringGate[]; firstPass: boolean | undefined }> {
+    this.owed.set(owed.jobId, owed)
+    this.checksChanged(owed, { state: 'waiting' })
+    const gates = (await this.gates?.add(owed, owed.cwd, owed.projectRoot)) ?? []
+    this.owed.delete(owed.jobId)
+    // Undefined when only unclear checks stand between the job and a pass.
+    const clean = computeFirstPass({
+      success: owed.status === 'done',
+      ...(owed.doneReason !== undefined && { doneReason: owed.doneReason }),
+      calls: owed.calls,
+      writable: true,
+      gates: gates.map((g) => ({ passed: g.passed || g.unclear === true }))
+    })
+    const firstPass = clean && gates.some((g) => g.unclear) ? undefined : clean
+
+    const reports = this.reports.get(owed.conversationId) ?? new Map<string, SteeringGate[]>()
+    reports.set(owed.jobId, gates)
+    if (reports.size > REPORTS_PER_CONVERSATION) reports.delete([...reports.keys()][0])
+    this.reports.set(owed.conversationId, reports)
+
+    this.checksChanged(owed, { state: checksState(gates), gates })
+    if (firstPass !== undefined) {
+      try {
+        this.checks?.onVerdict?.(owed.jobId, {
+          firstPass,
+          checksPassed: gates.length > 0 && gates.every((g) => g.passed)
+        })
+      } catch (err) {
+        console.warn('[delegate] onVerdict hook failed:', err)
+      }
+    }
+    return { gates, firstPass }
+  }
+
+  private checksChanged(owed: OwedCheck, checks: DelegateChecks): void {
+    try {
+      this.checks?.onState?.(owed, checks)
+    } catch (err) {
+      console.warn('[delegate] check state hook failed:', err)
+    }
+  }
+
+  /** The caller is getting this job's result: its verdict, if in, needs no separate report. */
+  private read(job: DelegateJob, result: DelegateRunResult): DelegateRunResult {
+    if (result.gates) this.dropReport(job.conversationId, job.jobId)
+    return result
+  }
+
+  private dropReport(conversationId: string, jobId: string): void {
+    const reports = this.reports.get(conversationId)
+    reports?.delete(jobId)
+    if (reports?.size === 0) this.reports.delete(conversationId)
+  }
+
+  /**
+   * Verdicts that came in since the agent last heard, as text for its next
+   * Kleron tool result. Null when there are none; each is given once.
+   */
+  takeCheckReport(conversationId: string): string | null {
+    const reports = this.reports.get(conversationId)
+    if (!reports) return null
+    this.reports.delete(conversationId)
+    const passed: string[] = []
+    const lines: string[] = []
+    for (const [jobId, gates] of reports) {
+      const state = checksState(gates)
+      if (state === 'passed') {
+        passed.push(jobId)
+        continue
+      }
+      const details = gates.filter((g) => !g.passed).map((g) => `${g.name}: ${g.summary}`)
+      lines.push(`${jobId} ${state}: ${details.join('; ')}`)
+    }
+    if (passed.length) {
+      lines.push(
+        `passed: ${passed.join(', ')} (this doesn't show a job did what was asked; its diff does)`
+      )
+    }
+    return `Project checks on finished delegate jobs:\n${lines.join('\n')}`
   }
 
   /** Hand a terminal job to `onFinished`; a throwing hook never breaks the job. */
@@ -834,7 +1302,9 @@ export class DelegateJobService {
         ...(job.route && { route: { ...job.route, hops: [...job.route.hops] } }),
         runs: [...job.runs],
         result: job.result,
-        cancelled: job.controller.signal.aborted
+        cancelled: job.controller.signal.aborted,
+        ...(job.result.gates !== undefined && { gates: job.result.gates }),
+        ...(job.result.firstPass !== undefined && { firstPass: job.result.firstPass })
       })
     } catch (err) {
       console.warn('[delegate] onFinished hook failed:', err)
@@ -864,7 +1334,7 @@ export class DelegateJobService {
     for (const job of unread) {
       if (job.dropped) continue
       kept++
-      chars += job.result?.text.length ?? 0
+      chars += (job.result?.text.length ?? 0) + (job.result?.diff?.length ?? 0)
       if (kept > UNREAD_RESULTS_KEPT || chars > UNREAD_TEXT_KEPT) this.dropText(job)
     }
     for (const job of [...read.slice(READ_RESULTS_KEPT), ...unread.slice(UNREAD_JOBS_KEPT)]) {
@@ -882,6 +1352,7 @@ export class DelegateJobService {
       ...job.result,
       text: `This job finished, but its text was dropped to save memory.${files}`
     }
+    delete result.diff
     job.dropped = true
     job.result = result
     // The settled promise holds the full text too.

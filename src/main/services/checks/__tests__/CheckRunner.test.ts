@@ -674,3 +674,61 @@ describe('isMainCheckout', () => {
     expect(isMainCheckout(workdir())).toBe(false)
   })
 })
+
+describe('new failures (freshSince)', () => {
+  const line = (n: number, msg: string): string => `src/a.ts(${n},1): error TS2322: ${msg}`
+
+  /** One `lines` check whose output is set per run; plain node, so it runs on every OS. */
+  function rig(): { run: (out: string[], freshSince?: number) => Promise<CheckRun['results'][0]> } {
+    let out: string[] = []
+    let clock = 0
+    const dir = workdir()
+    const { runner } = makeRunner([check({ name: 'types', command: 'x', parser: 'lines' })], {
+      now: () => ++clock,
+      spawn: (_command, cwd) =>
+        spawn(
+          process.execPath,
+          [
+            '-e',
+            `console.log(${JSON.stringify(out.join('\n'))});process.exitCode=${out.length ? 1 : 0}`
+          ],
+          { cwd, stdio: ['ignore', 'pipe', 'pipe'] }
+        )
+    })
+    return {
+      run: async (lines, freshSince) => {
+        out = lines
+        const run = await runner.run({ dir, pmRoot: dir, ...(freshSince && { freshSince }) })
+        return run.results[0]
+      }
+    }
+  }
+
+  it('compares with the last run, however far its failures have moved', async () => {
+    const r = rig()
+    const earlier = await r.run([line(3, 'old'), line(9, 'gone')])
+    const result = await r.run([line(40, 'old'), line(5, 'new'), line(6, 'old')], 1_000)
+    // A second copy of an old failure is a new one.
+    expect(result.freshCount).toBe(2)
+    expect(result.fresh?.map((f) => f.line)).toEqual([5, 6])
+    expect(result.failureCount).toBe(3)
+    expect(result.comparedAt).toBe(earlier.startedAt)
+  })
+
+  it('compares every failure, past the ones a run keeps', async () => {
+    const r = rig()
+    const many = Array.from({ length: 80 }, (_, i) => line(i + 1, `old ${'abcdefghij'[i % 10]}`))
+    await r.run(many)
+    const result = await r.run([...many, line(99, 'new')], 1_000)
+    expect(result.failureCount).toBe(81)
+    expect(result.fresh?.map((f) => f.message)).toEqual([expect.stringContaining('new')])
+  })
+
+  it('makes no claim without a run from before the work', async () => {
+    const r = rig()
+    expect((await r.run([line(1, 'a')], 1_000)).fresh).toBeUndefined()
+    // That run ended after this work began, so its failures may be the work's own.
+    expect((await r.run([line(1, 'a')], 1)).fresh).toBeUndefined()
+    expect((await r.run([line(1, 'a')])).fresh).toBeUndefined()
+  })
+})

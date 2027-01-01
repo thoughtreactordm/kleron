@@ -19,6 +19,7 @@ import {
   runKraDelegate
 } from '../runners'
 import { layoutPreload } from '../promptBuilder'
+import { composeCliMessage } from '../cliRunner'
 
 /** A fetch that returns each queued SSE body once, in order. */
 function stubFetchSequence(bodies: string[]): void {
@@ -332,6 +333,24 @@ describe('delegateSystemPrompt', () => {
     }
   })
 
+  it('appends the Kleron test micro-spec only when microSpec is set', () => {
+    const withSpec = delegateSystemPrompt(
+      false,
+      false,
+      undefined,
+      true,
+      ['Be brief.'],
+      'kleron-tests'
+    )
+    expect(withSpec).toContain('Be brief.')
+    expect(withSpec).toContain('mountInApp')
+    expect(withSpec).toContain('vi.hoisted')
+
+    const without = delegateSystemPrompt(false, false, undefined, true, ['Be brief.'])
+    expect(without).toContain('Be brief.')
+    expect(without).not.toContain('mountInApp')
+  })
+
   it('still teaches the marker grammar when useMarkers is on, omitting write verbs unless writable', () => {
     expect(delegateSystemPrompt(true, true)).toContain('⟦KLERON:<verb>')
     expect(delegateSystemPrompt(false, true)).toContain('⟦KLERON:<verb>')
@@ -381,6 +400,24 @@ describe('layoutPreload', () => {
     const out = layoutPreload([{ label: 'a.ts', content: 'x' }], 0).text
     expect(out).not.toContain('Reference material')
     expect(out).toMatch(/Not preloaded .*: a\.ts\)/)
+  })
+})
+
+describe('composeCliMessage', () => {
+  it('appends steering clauses and the test micro-spec to the CLI message', () => {
+    const out = composeCliMessage({
+      model: 'm',
+      prompt: 'Write the test',
+      steeringClauses: ['CLAUSE-ONE'],
+      microSpec: 'kleron-tests'
+    })
+    expect(out).toContain('Write the test')
+    expect(out).toContain('CLAUSE-ONE')
+    expect(out).toContain('mountInApp')
+  })
+
+  it('adds nothing without steering material', () => {
+    expect(composeCliMessage({ model: 'm', prompt: 'Plain task' })).not.toContain('mountInApp')
   })
 })
 

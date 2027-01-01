@@ -1,5 +1,6 @@
 // Stream event types used by main (`StreamParserService`) and the renderer.
 
+import type { DelegateChecks } from './delegate/steering'
 import type { ArtifactOpenPayload } from './artifacts'
 import type { DelegateRouteInfo } from './delegate/route'
 import type { WarningAction } from './museTrust'
@@ -137,6 +138,8 @@ export interface BackgroundTask {
   lostWhile?: 'queued' | 'running' | 'unknown'
   /** Delegates only: the job that ran this one again. */
   rerunId?: string
+  /** `kleron_delegate` jobs that wrote files: their post-write checks. Arrives after the job is done. */
+  checks?: DelegateChecks
 }
 
 /** What running one delegate again did: the new job, or why it was refused. */

@@ -3,6 +3,7 @@
 // Null means unreadable; the runner then asks a delegate to summarise the error lines
 // (errorExcerpt).
 
+import { createHash } from 'crypto'
 import path from 'path'
 import type { CheckFailure, CheckParser } from '../../../shared/checks'
 import { stripAnsi } from '../../../shared/stripAnsi'
@@ -23,6 +24,8 @@ export interface ParsedCheck {
   failures: CheckFailure[]
   /** The full count; `failures` may be capped. */
   total: number
+  /** Every failure, set only when `failures` was cut. */
+  all?: CheckFailure[]
 }
 
 /** Failures kept per check. The digest shows fewer; this bounds the record. */
@@ -56,7 +59,32 @@ function relativeTo(dir: string, file: string): string {
 }
 
 function capped(failures: CheckFailure[]): ParsedCheck {
-  return { failures: failures.slice(0, MAX_FAILURES_KEPT), total: failures.length }
+  return {
+    failures: failures.slice(0, MAX_FAILURES_KEPT),
+    total: failures.length,
+    ...(failures.length > MAX_FAILURES_KEPT && { all: failures })
+  }
+}
+
+/** The same failure in two runs has one key: numbers are left out, as edits move lines and counts. */
+export function failureKey(f: CheckFailure): string {
+  const text = [f.file, f.code, f.test, f.message].map((v) => v ?? '').join('\0')
+  return createHash('sha1').update(text.replace(/\d+/g, '#')).digest('base64').slice(0, 12)
+}
+
+/** The failures `before` doesn't account for. Two alike count as two. */
+export function freshFailures(
+  now: readonly CheckFailure[],
+  before: readonly string[]
+): CheckFailure[] {
+  const known = new Map<string, number>()
+  for (const key of before) known.set(key, (known.get(key) ?? 0) + 1)
+  return now.filter((f) => {
+    const key = failureKey(f)
+    const left = known.get(key) ?? 0
+    if (left > 0) known.set(key, left - 1)
+    return left === 0
+  })
 }
 
 function lines(text: string): string[] {

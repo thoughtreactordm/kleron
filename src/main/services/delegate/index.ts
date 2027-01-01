@@ -4,7 +4,7 @@ import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 
 const delegateDrops = createRepeatCollapser(60_000)
 import { app } from 'electron'
-import { promises as fs } from 'fs'
+import { existsSync, promises as fs } from 'fs'
 import { join, resolve } from 'path'
 import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
@@ -21,11 +21,16 @@ import { widgetBackendManager } from '../widgets/WidgetBackendManager'
 import { CURSOR_MCP_URL_ENV } from '../../../shared/adapters/cursor'
 import type { KleronMcpEndpoint, WidgetMcpEndpoint } from '../../../shared/adapters/types'
 import type { SpaceId } from '../../../shared/spaces'
+import { canonicalLocalPath } from '../../../shared/platform'
 import { widgetIdFromMcpServerName, widgetMcpAttribution } from '../../../shared/widgets'
 import type { ToolDefinition } from '../../adapters/http-agentic/request'
-import { hashProjectPath } from '../ChatDatabase'
+import { hashProjectPath, setSubagentRunChecks } from '../ChatDatabase'
+import { broadcast } from '../windowBroadcast'
+import { hasChecksFile } from '../checks/checksFile'
 import { WikiService, wikiService } from '../WikiService'
-import { ollamaRuntimeFor } from '../ollamaRuntime'
+import { appliedOllamaRuntime, delegateRuntimeLayers, ollamaRuntimeFor } from '../ollamaRuntime'
+import { KLERON_MOUNT_TS_PATH, mountPreloadFiles } from './steering/testMicroSpec'
+import { readErrorSlice, windowLabel } from './steering/errorWindows'
 import type { OllamaRuntimeOverride } from '@shared/ollamaRuntime'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
@@ -33,7 +38,12 @@ import { resolveModelCapabilities } from '../../adapters/http-agentic/capabiliti
 import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
-import type { SubagentStep } from '../../../shared/streamEvents'
+import {
+  isDetachedTaskOwner,
+  type StreamEvent,
+  type SubagentStep
+} from '../../../shared/streamEvents'
+import type { DelegateChecks, SteeringGate } from '../../../shared/delegate/steering'
 import {
   BASH_TOOL,
   buildDelegateTools,
@@ -44,7 +54,6 @@ import {
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, DELEGATE_SHELL_ENV } from './commandPolicy'
 import { normalizeCommandAllowlist } from '../../../shared/delegate/commandAllowlist'
 import { getAdapter } from '../../../shared/adapters'
-import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
@@ -52,8 +61,12 @@ import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigr
 import {
   DelegateJobService,
   type DelegateDecisionFn,
-  type DelegateJobRecord
+  type DelegateJobRecord,
+  type OwedCheck
 } from './DelegateJobService'
+import { gatesPerJob } from './steering/attribution'
+import type { DelegateGatesFn } from './steering/gateScheduler'
+import { formatWritten, hasUncommittedChanges } from './formatWrites'
 import { buildRouteRow, finishedJobData, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
 import { delegateAvailability, routeDeps } from './roster'
@@ -67,6 +80,7 @@ import {
 } from './router/resolveDelegate'
 import type { PreloadManifest, RouterConfig } from './router/types'
 import type { RouteHints, RoutingProfile } from '../../../shared/delegate/route'
+import type { ReworkFile } from '../../../shared/delegate/steering'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import {
   DEFAULT_ROUTING_PROFILE_ID,
@@ -132,6 +146,14 @@ export interface RunDelegateOptions {
   taskClass?: string
 
   runtime?: OllamaRuntimeOverride
+  /** Steering runtime defaults (the steering engine's plan); below the model profile. */
+  steeringRuntime?: OllamaRuntimeOverride
+  /** Steering clauses for the system prompt (the steering engine's plan). */
+  steeringClauses?: readonly string[]
+  /** Test-authoring micro-spec id (the steering engine's plan), when set. */
+  microSpec?: string
+  /** Files a rework's error output names (the steering engine's plan). */
+  reworkFiles?: readonly ReworkFile[]
 }
 
 function delegateWiki(projectRoot?: string): Pick<WikiService, 'read' | 'search'> {
@@ -240,11 +262,32 @@ async function buildPreload(
   cwd: string,
   files: string[] | undefined,
   wikiDocs: string[] | undefined,
-  wiki: Pick<WikiService, 'read'>
+  wiki: Pick<WikiService, 'read'>,
+  reworkFiles: readonly ReworkFile[] = []
 ): Promise<PreloadDoc[]> {
   const docs: PreloadDoc[] = []
+  // Cut again here: the file may have changed while the job waited in the queue.
+  const cut = new Map<string, PreloadDoc>()
+  for (const file of reworkFiles) {
+    const slice = readErrorSlice(cwd, file)
+    if (!slice) continue
+    const key = canonicalLocalPath(resolve(cwd, file.path))
+    cut.set(key, { label: windowLabel(file.path, slice), content: slice.text })
+  }
+  const seen = new Set<string>()
   for (const rawPath of files ?? []) {
     const abs = confine(cwd, rawPath)
+    if (abs) {
+      if (seen.has(abs)) continue
+      seen.add(abs)
+      const key = canonicalLocalPath(abs)
+      const window = cut.get(key)
+      if (window) {
+        docs.push(window)
+        cut.delete(key)
+        continue
+      }
+    }
     if (!abs) {
       docs.push({
         label: rawPath,
@@ -281,6 +324,8 @@ async function buildPreload(
       })
     }
   }
+  // Last, so a tight budget drops these before anything the caller asked for.
+  docs.push(...cut.values())
   return docs
 }
 
@@ -328,23 +373,6 @@ function delegateTimeouts(requestedSeconds?: number): {
   return {
     timeoutMs: requestedMs ? Math.min(requestedMs, ceilingMs) : ceilingMs,
     idleTimeoutMs
-  }
-}
-
-function delegateNumCtx(): number | undefined {
-  try {
-    const n = settingsService.get('ollama.numCtx')
-    return typeof n === 'number' && n > 0 ? n : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function delegateKeepAlive(): string | number | undefined {
-  try {
-    return ollamaKeepAliveValue(settingsService.get('ollama.keepAlive'))
-  } catch {
-    return undefined
   }
 }
 
@@ -660,7 +688,15 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const cwd = opts.cwd ?? getCurrentProjectPath() ?? process.cwd()
   const { timeoutMs, idleTimeoutMs } = delegateTimeouts(opts.timeoutSeconds)
   const wiki = delegateWiki(opts.projectRoot)
-  const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
+  const preloadFiles =
+    mountPreloadFiles({
+      files: opts.files,
+      prompt: opts.prompt,
+      microSpec: opts.microSpec,
+      mountExists: existsSync(join(cwd, KLERON_MOUNT_TS_PATH)),
+      projectPath: cwd
+    }) ?? opts.files
+  const preload = await buildPreload(cwd, preloadFiles, opts.wikiDocs, wiki, opts.reworkFiles)
 
   // A doc the caller asked for and did not get fails the job here: a delegate that starts without
   // it answers from nothing and looks like it succeeded.
@@ -692,7 +728,9 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     idleTimeoutMs,
     signal: opts.signal,
     onStep: opts.onStep,
-    toolless
+    toolless,
+    steeringClauses: opts.steeringClauses,
+    microSpec: opts.microSpec
   }
 
   if (target.brand === 'claude' || target.brand === 'codex' || target.brand === 'cursor') {
@@ -785,20 +823,21 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     target.model
   )
 
+  const delegateLayers = delegateRuntimeLayers(opts.steeringRuntime)
   const ollamaRuntime =
     target.brand === 'ollama'
       ? await ollamaRuntimeFor(
           target.model,
           'delegate',
           {
-            numCtx: delegateNumCtx(),
-            keepAlive: delegateKeepAlive(),
+            ...delegateLayers.fallbacks,
             think: resolveOllamaDelegateThink(
               { thinking, thinkLevels },
               opts.taskClass ?? (writable ? 'codegen' : 'read-digest')
             )
           },
-          opts.runtime
+          opts.runtime,
+          delegateLayers.defaults
         )
       : undefined
   const kraWidgetTools =
@@ -826,7 +865,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
           return baseRunTool(call, signal)
         }
       : baseRunTool
-  return runKraDelegate({
+  const result = await runKraDelegate({
     provider,
     model: target.model,
     jobId: opts.jobId,
@@ -845,11 +884,14 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
 
     numCtx: ollamaRuntime?.numCtx,
     ollamaRuntime,
+    steeringClauses: opts.steeringClauses,
+    microSpec: opts.microSpec,
     timeoutMs,
     idleTimeoutMs,
     signal: opts.signal,
     onStep: opts.onStep
   })
+  return ollamaRuntime ? { ...result, runtime: appliedOllamaRuntime(ollamaRuntime) } : result
 }
 
 function setting<K extends keyof SettingsSchema>(
@@ -1085,6 +1127,87 @@ function localOllamaKey(id: string): string | undefined {
   }
 }
 
+const checksRoot = (at: { projectRoot?: string; cwd?: string }): string | undefined =>
+  at.projectRoot ?? at.cwd
+
+/**
+ * Runs the project's post-write checks in the checkout `GateScheduler` names.
+ * Imported lazily because `services/checks` imports `hostCompletion` from here (circular at init).
+ */
+const runSteeringGates: DelegateGatesFn = async ({ dir, projectRoot, jobs, others, signal }) => {
+  const pmRoot = projectRoot ?? dir
+  const unclear = (summary: string): Map<string, SteeringGate[]> =>
+    new Map(jobs.map((j) => [j.jobId, [{ name: 'checks', passed: false, unclear: true, summary }]]))
+  if (!existsSync(dir)) return unclear(`not checked: ${dir} no longer exists`)
+
+  const { checkRunner } = await import('../checks')
+  if (signal.aborted) return null
+  const freshSince = Math.min(...jobs.map((j) => j.startedAt))
+  // Waits its turn when the checkout already has a run; an abort stops only this one.
+  const { runId, done } = checkRunner.start({ dir, pmRoot, freshSince })
+  signal.addEventListener('abort', () => checkRunner.cancelById(runId), { once: true })
+  const run = await done
+  // The app is quitting: no verdict, so these checks are still owed next time.
+  if (checkRunner.stopping) return new Promise(() => {})
+  if (signal.aborted) return null
+  if (run.status === 'cancelled') return unclear('the check run was cancelled')
+  return gatesPerJob(dir, run.results, jobs, others())
+}
+
+function trackChecks(owed: OwedCheck, checks: DelegateChecks): void {
+  const { jobId, conversationId, label, startedAt, finishedAt, status } = owed
+  broadcast('parser:event', [
+    {
+      type: 'agent:task-updated',
+      // By conversation, not by terminal: its session may have ended by now.
+      agentId: isDetachedTaskOwner(conversationId) ? conversationId : `stream:${conversationId}`,
+      timestamp: Date.now(),
+      message: label,
+      backgroundTask: {
+        id: jobId,
+        taskType: 'delegate',
+        label,
+        startedAt,
+        finishedAt,
+        status,
+        checks
+      }
+    } satisfies StreamEvent
+  ])
+  if (checks.state === 'waiting') routeLogStore().saveOwedCheck(owed)
+  else if (checks.gates) routeLogStore().removeOwedCheck(jobId)
+  const root = checksRoot(owed)
+  if (root) setSubagentRunChecks(root, conversationId, jobId, checks)
+}
+
+/** Checks older than this say little about the job that owed them. */
+const OWED_CHECK_MAX_AGE_MS = 24 * 60 * 60_000
+/** Leaves startup alone; the usual quiet period comes on top. */
+const RESTORE_CHECKS_DELAY_MS = 60_000
+
+/** Take up the checks owed when the app last closed (call on startup). Best-effort. */
+export function restoreOwedChecks(now = Date.now()): void {
+  try {
+    const owed = routeLogStore().owedChecks()
+    const old = owed.filter((o) => now - o.finishedAt > OWED_CHECK_MAX_AGE_MS)
+    for (const o of old) {
+      const summary = 'not checked: Kleron was closed for too long after the job'
+      const gate: SteeringGate = { name: 'checks', passed: false, unclear: true, summary }
+      trackChecks(o, { state: 'unclear', gates: [gate] })
+    }
+    const due = owed.filter((o) => !old.includes(o))
+    if (due.length === 0) return
+    setTimeout(() => delegateJobService.restoreChecks(due), RESTORE_CHECKS_DELAY_MS).unref()
+  } catch (err) {
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'delegate',
+      msg: 'owed post-write checks could not be restored',
+      data: { error: serializeError(err) }
+    })
+  }
+}
+
 export const delegateJobService = new DelegateJobService(
   (opts) => runDelegate(opts),
   (record) => {
@@ -1104,7 +1227,21 @@ export const delegateJobService = new DelegateJobService(
     )
   },
   localOllamaKey,
-  keepAwakeGate
+  {
+    run: runSteeringGates,
+    unavailable: (params) => {
+      const root = checksRoot(params)
+      if (!root) return 'no project root to gate delegate writes against'
+      return hasChecksFile(root)
+        ? null
+        : 'no .kleron/checks.json configured — add checks to gate delegate writes'
+    },
+    // The job's row is already written (its spend counts at once), so add the verdict.
+    onVerdict: (jobId, verdict) => routeLogStore().setVerdict(jobId, verdict),
+    onState: trackChecks
+  },
+  keepAwakeGate,
+  { format: formatWritten, hasUncommittedChanges }
 )
 
 export interface HostCompletionOptions {
@@ -1116,6 +1253,8 @@ export interface HostCompletionOptions {
 
   explicit?: string
   timeoutSeconds: number
+  /** Let a local model reason first. Off by default: it can spend the whole reply on a short summary. */
+  think?: boolean
 }
 
 export interface HostCompletion {
@@ -1147,6 +1286,9 @@ export async function hostCompletion(opts: HostCompletionOptions): Promise<HostC
     timeoutSeconds: opts.timeoutSeconds,
     cwd: opts.cwd,
     toolless: true,
+    // A default, not an override: the model's own profile wins, and it only reaches Ollama models.
+    ...(!opts.think && { steeringRuntime: { think: 'off' as const } }),
+    ...(opts.hints.taskClass && { taskClass: opts.hints.taskClass }),
     source: resolved.source,
     ...(resolved.route && { route: resolved.route }),
     ...(resolved.escalation && { escalation: resolved.escalation })
