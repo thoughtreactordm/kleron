@@ -19,9 +19,6 @@
         :label="label('layout.allowEditorMode')"
         :description="desc('layout.allowEditorMode')"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="layout.allowEditorMode" />
-        </template>
         <USwitch v-model="layoutAllowEditorMode" />
       </UFormField>
 
@@ -84,9 +81,6 @@
           :label="flag.label"
           :description="flag.description"
         >
-          <template #hint>
-            <SettingTierBadge :setting-key="flag.key" />
-          </template>
           <USwitch
             :model-value="settingsStore.get(flag.key) as boolean"
             @update:model-value="(v: boolean) => settingsStore.set(flag.key, v)"
@@ -95,18 +89,22 @@
       </div>
 
       <div
-        v-show="anyVis(...HUB_FLAG_KEYS, 'hub.warmSpaces')"
+        v-show="anyVis(...HUB_FLAG_KEYS, 'hub.warmSpaces', 'hub.showUsageInStrip')"
         class="space-y-4"
       >
         <p class="type-section-label text-muted">Hub</p>
+        <UFormField
+          v-show="vis('hub.showUsageInStrip')"
+          :label="label('hub.showUsageInStrip')"
+          :description="desc('hub.showUsageInStrip')"
+        >
+          <USwitch v-model="hubShowUsageInStrip" />
+        </UFormField>
         <UFormField
           v-show="vis('hub.warmSpaces')"
           :label="label('hub.warmSpaces')"
           :description="desc('hub.warmSpaces')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="hub.warmSpaces" />
-          </template>
           <SettingControl setting-key="hub.warmSpaces" />
         </UFormField>
         <UFormField
@@ -133,7 +131,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -176,7 +173,7 @@ const HUB_FLAGS = flagFields(HUB_FLAG_KEYS)
 const settingsStore = useSettingsStore()
 
 const LAYOUT_PRESET_ITEMS = [
-  { label: 'Orchestration', value: 'Orchestration' },
+  { label: 'Standard', value: 'Standard' },
   { label: 'Minimal', value: 'Minimal' },
   { label: 'Writing', value: 'Writing' },
   { label: 'Designer', value: 'Designer' },
@@ -191,6 +188,7 @@ const LAYOUT_MODE_ITEMS = [
 const layoutActivePreset = settingModel('layout.activePreset')
 const layoutAllowEditorMode = settingModel('layout.allowEditorMode')
 const layoutEdgeAutoHide = settingModel('layout.edgeAutoHide')
+const hubShowUsageInStrip = settingModel('hub.showUsageInStrip')
 const workspaceChatToEditKeepChat = settingModel('workspace.chatToEditKeepChat')
 const workspaceEditToChatFocusLatest = settingModel('workspace.editToChatFocusLatest')
 

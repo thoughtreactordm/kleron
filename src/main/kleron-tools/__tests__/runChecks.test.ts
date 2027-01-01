@@ -18,7 +18,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] }
 }))
 vi.mock('../../services/SettingsService', () => ({
-  settingsService: { get: () => undefined, getMode: () => 'advanced' }
+  settingsService: { get: () => undefined }
 }))
 vi.mock('../conversation', () => ({ resolveBoundTaskId: () => 'card-1' }))
 

@@ -3,6 +3,7 @@
 import type { DelegateChecks } from './delegate/steering'
 import type { ArtifactOpenPayload } from './artifacts'
 import type { DelegateRouteInfo } from './delegate/route'
+import type { WarningAction } from './museTrust'
 import type { PermissionOption } from './permissions'
 
 export type StreamEventType =
@@ -300,6 +301,8 @@ export interface StreamEvent {
   timestamp: number
   /** Human-readable one-line summary of the event. */
   message: string
+  /** On an `agent:warning`: what the user can do about it from the chat. */
+  warningAction?: WarningAction
   /** Structured error classification for `agent:error` events with dedicated UI handling. */
   errorCode?: 'oom-kill' | 'process-died'
   /** Present when `errorCode === 'oom-kill'`: scope cap and observed peak in bytes. */

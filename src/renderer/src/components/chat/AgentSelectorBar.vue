@@ -51,6 +51,7 @@
           />
         </template>
       </AgentSelector>
+      <slot name="after-agent" />
       <!-- Wide: controls inline. Narrow (~320px): collapse into an overflow popover so the composer
            stays usable without horizontal clipping. Same conversation target either way. -->
       <ComposerControlsCluster
@@ -86,7 +87,7 @@
     </div>
     <div class="flex items-center gap-1 shrink-0">
       <UButton
-        v-if="convHasMessages"
+        v-if="convHasMessages && !props.hideClear"
         variant="ghost"
         color="neutral"
         size="xs"
@@ -98,7 +99,7 @@
       />
       <template v-if="$slots.actions">
         <USeparator
-          v-if="convHasMessages"
+          v-if="convHasMessages && !props.hideClear"
           orientation="vertical"
           class="h-4 mx-1"
         />
@@ -126,6 +127,8 @@ const props = defineProps<{
    * permission mode) is scoped to that panel's thread.
    */
   conversationId?: string | null
+  /** Hide the destructive Clear button in compact quick-act surfaces such as SideChat. */
+  hideClear?: boolean
 }>()
 
 const emit = defineEmits<{

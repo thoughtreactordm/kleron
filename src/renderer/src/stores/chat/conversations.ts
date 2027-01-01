@@ -409,6 +409,36 @@ export function createConversations(c: ConversationsContext) {
     rememberFocus(null)
   }
 
+  /**
+   * Rebinds a live Hub conversation that main migrated into `spaceId`'s SQLite DB:
+   * drops Hub tracking, resets hydration so the persisted handoff separator loads cleanly,
+   * binds it to `spaceId` with `projectPath` as its cwd, and focuses it.
+   */
+  async function adoptMovedHubConversation(
+    conversationId: string,
+    spaceId: SpaceId,
+    projectPath: string
+  ): Promise<void> {
+    window.api.claudeStreamEnd(conversationId, 'fafo-change')
+    persistentStreamConvIds.delete(conversationId)
+    hubConvIds.delete(conversationId)
+    convSpace.set(conversationId, spaceId)
+    if (_hubConvId.value === conversationId) {
+      _hubConvId.value = null
+    }
+    const existing = convStates.get(conversationId)
+    if (existing) {
+      existing.hydrated = false
+      existing.cwd = projectPath
+      existing.chatSession.claudeSessionId = undefined
+      existing.chatSession.sessionIds = {}
+      existing.streamingTurnTerminalId = null
+      existing.activeTerminalId = null
+    }
+    await loadConversations()
+    await switchConversation(conversationId)
+  }
+
   return {
     ensureConversation,
     createConversation,
@@ -420,6 +450,7 @@ export function createConversations(c: ConversationsContext) {
     togglePin,
     deleteConversation,
     switchConversation,
-    startNewChat
+    startNewChat,
+    adoptMovedHubConversation
   }
 }

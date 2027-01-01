@@ -18,6 +18,7 @@ import {
   ArtifactStoreService,
   artifactStoreService
 } from '../services/artifacts/ArtifactStoreService'
+import { hubVaultService } from '../services/HubVaultService'
 
 export function slog(event: string, meta?: Record<string, unknown>): void {
   console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
@@ -132,12 +133,19 @@ export function kanbanFor(ctx: BindingCtx): KanbanService {
   return kanbanServiceFor(serviceRoot(ctx))
 }
 
+/** True when a Hub chat call targets the global Hub vault (no specific Space named). */
+export function isHubVaultCtx(ctx: BindingCtx): boolean {
+  return Boolean(ctx.hub && !ctx.spaceRoot)
+}
+
 export function wikiFor(ctx: BindingCtx): WikiService {
+  if (isHubVaultCtx(ctx)) return hubVaultService.wiki
   const root = serviceRoot(ctx)
   return root ? new WikiService(() => root) : wikiService
 }
 
 export function artifactsFor(ctx: BindingCtx): ArtifactStoreService {
+  if (isHubVaultCtx(ctx)) return hubVaultService.artifacts
   const root = serviceRoot(ctx)
   return root ? new ArtifactStoreService(() => root) : artifactStoreService
 }
@@ -204,11 +212,13 @@ export interface KleronTool {
 }
 
 /**
- * A space-scoped tool in a Hub chat. `read` and `write` add the `space` argument a Hub chat must
- * pass; `write` also needs the space live. `refuse` keeps the tool to space chats: deletes, and
- * tools that reveal something in a space's window or work the chat's own card.
+ * A space-scoped tool in a Hub chat.
+ * - `read` / `write`: add a required `space` argument in Hub chats (`write` also needs the space live).
+ * - `read-or-hub` / `write-or-hub`: add an optional `space` argument in Hub chats; omitting it (or
+ *   passing `"hub"`) targets the global Hub vault (`~/.kleron/hub/`).
+ * - `refuse`: keeps the tool to space chats (deletes, window-reveal tools, chat-bound card tools).
  */
-export type HubScope = 'read' | 'write' | 'refuse'
+export type HubScope = 'read' | 'write' | 'read-or-hub' | 'write-or-hub' | 'refuse'
 
 const SPACE_ARG = z
   .string()
@@ -218,16 +228,28 @@ const SPACE_ARG = z
       "A space's own chat ignores it."
   )
 
+const SPACE_OR_HUB_ARG = z
+  .string()
+  .optional()
+  .describe(
+    'Hub chats only: optional id or name of a space to act on. Omit (or pass "hub") to use ' +
+      "the global Hub vault (~/.kleron/hub/). A space's own chat ignores it."
+  )
+
 /**
  * Wrap a space-scoped handler for Hub chats. A space chat runs it as before,
- * minus any `space` it was passed. A Hub chat runs it on the named space, or
- * gets the refusal listing the spaces.
+ * minus any `space` it was passed. A Hub chat runs it on the named space, on
+ * the Hub vault (for `*-or-hub`), or gets the refusal listing the spaces.
  */
 function hubScoped(tool: KleronTool, scope: HubScope): KleronTool {
   const run = tool.handler
+  const allowsHubVault = scope === 'read-or-hub' || scope === 'write-or-hub'
+  const spaceArg = allowsHubVault ? SPACE_OR_HUB_ARG : SPACE_ARG
+  const resolveMode: 'read' | 'write' =
+    scope === 'write' || scope === 'write-or-hub' ? 'write' : 'read'
   return {
     ...tool,
-    inputSchema: scope === 'refuse' ? tool.inputSchema : { ...tool.inputSchema, space: SPACE_ARG },
+    inputSchema: scope === 'refuse' ? tool.inputSchema : { ...tool.inputSchema, space: spaceArg },
     async handler(args, ctx) {
       const { space, ...rest } = args
       if (!ctx.hub) return run(rest, ctx)
@@ -237,7 +259,11 @@ function hubScoped(tool: KleronTool, scope: HubScope): KleronTool {
           true
         )
       }
-      const resolved = resolveHubSpace(typeof space === 'string' ? space : undefined, scope)
+      const spaceName = typeof space === 'string' ? space.trim() : ''
+      if (allowsHubVault && (!spaceName || spaceName.toLowerCase() === 'hub')) {
+        return run(rest, { ...ctx, spaceRoot: undefined })
+      }
+      const resolved = resolveHubSpace(spaceName || undefined, resolveMode)
       if ('error' in resolved) return textResult(resolved.error, true)
       return run(rest, { ...ctx, spaceRoot: resolved.root })
     }

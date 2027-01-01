@@ -154,7 +154,6 @@ describe('kleron_delegate_stats', () => {
   it('is offered only while delegation is on', () => {
     const gate = (delegatorEnabled: boolean): boolean =>
       delegateStats.gate({
-        modeSelected: true,
         transport: 'stream-session',
         delegatorEnabled
       } as KleronToolGateInput)

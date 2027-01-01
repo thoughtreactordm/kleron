@@ -102,7 +102,7 @@ export function jobRouteReason(resolved: ResolvedJobModel): string | undefined {
     case 'familiar':
       return 'Familiar default'
     case 'squad-default':
-      return 'Squad default'
+      return 'Familiars default'
     case 'chat-default':
       return 'App default'
     default:

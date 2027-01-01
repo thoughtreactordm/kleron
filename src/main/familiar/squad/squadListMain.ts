@@ -115,7 +115,7 @@ export function installListIpc(current: () => ListedSquad | null): void {
     listWrite(async (roster) => {
       if (input.on && roomUnderCap(roster, input.familiar) <= 0) {
         const cap = settingsService.get('familiar.squad.maxDomains')
-        throw new Error(`The squad is at its cap of ${cap} switched on. ${DOMAIN_CAP_HINT}.`)
+        throw new Error(`Familiars are at the cap of ${cap} switched on. ${DOMAIN_CAP_HINT}.`)
       }
       await roster.setOn(input.familiar, input.on)
     })

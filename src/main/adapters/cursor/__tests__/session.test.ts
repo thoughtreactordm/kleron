@@ -102,7 +102,6 @@ vi.mock('../../../services/StreamParserService', () => ({
   }
 }))
 vi.mock('../../../kleron-tools/modeSteer', () => ({
-  currentExperienceModeSteer: () => null,
   sessionSteer: () => null
 }))
 const gateMock = vi.hoisted(() => ({

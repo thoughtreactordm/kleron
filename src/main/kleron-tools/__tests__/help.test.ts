@@ -57,18 +57,8 @@ describe('kleron_help (WS64-4 / Q10)', () => {
       if (panel.internal) continue
       expect(data.content, `missing panel ${panel.id}`).toContain(`\`${panel.id}\``)
     }
-    expect(data.content).toContain('Orchestration')
+    expect(data.content).toContain('Standard')
     expect(data.content).toContain('workspace.chatToEditKeepChat')
-  })
-
-  it('resolves aliases and documents Experience Modes dynamically', async () => {
-    const res = await kleronHelp.handler({ topic: 'experience-modes' }, ctx)
-    expect(res.isError).toBe(false)
-    const data = JSON.parse(res.content)
-    expect(data.topic).toBe('modes')
-    expect(data.content).toContain('Lite (`lite`)')
-    expect(data.content).toContain('Nimble (`nimble`)')
-    expect(data.content).toContain('Advanced (`advanced`)')
   })
 
   it('derives keyboard shortcuts with user overrides and documents middle-click ergonomics', async () => {
@@ -149,5 +139,14 @@ describe('kleron_help (WS64-4 / Q10)', () => {
     expect(res.isError).toBe(true)
     const data = JSON.parse(res.content)
     expect(data.availableTopics.length).toBe(HELP_TOPIC_IDS.length)
+  })
+
+  it('uses Familiars terminology in the squad/familiars help topic', async () => {
+    const res = await kleronHelp.handler({ topic: 'familiars' }, ctx)
+    expect(res.isError).toBe(false)
+    const data = JSON.parse(res.content)
+    expect(data.title).toBe('Familiars')
+    expect(data.content).toContain('Settings → Familiars')
+    expect(data.content).not.toContain('Settings → Squad')
   })
 })

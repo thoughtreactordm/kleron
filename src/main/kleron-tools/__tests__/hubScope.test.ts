@@ -16,8 +16,7 @@ vi.mock('../../services/windowBroadcast', () => ({
 }))
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'archive.kanban' ? false : undefined),
-    getMode: () => 'advanced'
+    get: (key: string) => (key === 'archive.kanban' ? false : undefined)
   }
 }))
 vi.mock('../../services/ChatDatabase', async () => {
@@ -89,7 +88,9 @@ import {
   kanbanMoveCard,
   openCard
 } from '../kanban'
-import { wikiCreate, wikiRead } from '../wiki'
+import { wikiCreate, wikiList, wikiRead } from '../wiki'
+import { createArtifact } from '../artifacts'
+import { hubVaultService } from '../../services/HubVaultService'
 
 let root: string
 let A: string // visible
@@ -117,6 +118,7 @@ const entry = (
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'kleron-hub-'))
+  hubVaultService.setRoot(join(root, 'hub-vault'))
   A = join(root, 'alpha')
   B = join(root, 'beta')
   C = join(root, 'gamma')
@@ -136,7 +138,10 @@ beforeAll(async () => {
   await new KanbanService(() => W).createCard({ title: 'Workspace card', status: 'todo' })
 })
 
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => {
+  hubVaultService.setRoot()
+  rmSync(root, { recursive: true, force: true })
+})
 
 beforeEach(() => {
   const alpha = showOnlyFolder(A)!
@@ -303,7 +308,6 @@ describe('chatToolScope', () => {
 
 describe('gateHub (H31)', () => {
   const g = (overrides: Partial<KleronToolGateInput>): KleronToolGateInput => ({
-    modeSelected: true,
     nativeInteractionTools: false,
     transport: 'stream-session',
     planFlow: 'emulated',
@@ -332,5 +336,41 @@ describe('gateHub (H31)', () => {
     expect(
       gateHub(g({ hub: true, kanbanEnabled: false, wikiEnabled: false, workstreamsEnabled: false }))
     ).toBe(true)
+  })
+})
+
+describe('Hub vault fallback for wiki and artifacts', () => {
+  it('defaults wiki tools to the Hub vault when space is omitted in Hub chat', async () => {
+    const slug = `hub-vault-test-${Date.now()}`
+    try {
+      const created = await ok(
+        wikiCreate,
+        { title: 'Hub Scratch', name: slug, body: 'global hub note' },
+        hub()
+      )
+      expect(created.name).toBe(slug)
+      const read = await ok(wikiRead, { name: slug }, hub())
+      expect(read.body).toContain('global hub note')
+      const list = await ok(wikiList, {}, hub())
+      expect(list.some((d: { name: string }) => d.name === slug)).toBe(true)
+      // Must never have leaked into the visible space (Alpha).
+      expect(await new WikiService(() => A).read(slug)).toBeNull()
+    } finally {
+      await hubVaultService.deleteWiki(slug)
+    }
+  })
+
+  it('defaults kleron_create_artifact to the Hub vault when space is omitted in Hub chat', async () => {
+    const src = join(root, 'hub-art.html')
+    writeFileSync(src, '<p>hub artifact</p>')
+    let createdId: string | null = null
+    try {
+      const res = await ok(createArtifact, { type: 'html', title: 'Hub Widget', path: src }, hub())
+      createdId = res.id
+      expect(res.openRequested).toBe(false)
+      expect(hubVaultService.readArtifact(res.id)?.content).toBe('<p>hub artifact</p>')
+    } finally {
+      if (createdId) hubVaultService.deleteArtifact(createdId)
+    }
   })
 })

@@ -32,7 +32,7 @@ describe('filterTopology', () => {
 
   it('removes emptied groups and edges — no orphans', () => {
     const t = filterTopology(
-      PRESET_TOPOLOGIES.Orchestration,
+      PRESET_TOPOLOGIES.Standard,
       without('kanban', 'wiki', 'explorer', 'agents')
     )
     expect(t.groups).toEqual([{ ids: [CHAT_SEED], relativeTo: null }])

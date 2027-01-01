@@ -1,4 +1,5 @@
 import { app, dialog } from 'electron'
+import { randomUUID } from 'crypto'
 import { sameLocalPath } from '@shared/platform'
 import { findSpaceIcon } from '../services/spaceIcon'
 import path from 'path'
@@ -29,9 +30,22 @@ import { getMainWindow } from '../window/WindowManager'
 import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
 import { type SpaceId, type SpaceOpenInput } from '../../shared/spaces'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
-import { closeChatDatabase } from '../services/ChatDatabase'
+import {
+  adoptConversations,
+  closeChatDatabase,
+  createMessage,
+  updateConversation
+} from '../services/ChatDatabase'
+import { chatDbRouter, SCRATCH_PROJECT_KEY } from '../services/chatDbRouting'
+import { ProjectCreatorService } from '../services/ProjectCreatorService'
+import { settingsService } from '../services/SettingsService'
+import { broadcast } from '../services/windowBroadcast'
 import type { FileWatcherService } from '../services/FileWatcherService'
-import { handleIpc } from './typedIpc'
+import type { ProjectCreateInput, ProjectOpenConfirmedPayload } from '../../shared/projectCreate'
+import { getBlueprintService } from './blueprintHandlers'
+import { recordSpaceOpen } from './spaceHandlers'
+import { setProjectCreator } from '../kleron-tools/workspace'
+import { handleIpc, onIpcMessage } from './typedIpc'
 import { ipcRefused } from './ipcFailure'
 import {
   attachSpaceFileWatcher,
@@ -56,13 +70,63 @@ function dialogDefaultPath(): string {
   return lastPickedFolder ?? getPmRoot() ?? app.getPath('home')
 }
 
+let projectCreatorInstance: ProjectCreatorService | null = null
+
+export function getProjectCreatorService(): ProjectCreatorService {
+  if (!projectCreatorInstance) {
+    projectCreatorInstance = new ProjectCreatorService({
+      blueprintService: getBlueprintService(),
+      homeDir: () => app.getPath('home'),
+      defaultBoardStorage: () => settingsService.get('kanban.defaultBoardStorage'),
+      registerSpace: ({ name, path: targetPath }) =>
+        recordSpaceOpen({
+          kind: 'project',
+          name,
+          location: { type: 'local', path: targetPath }
+        }),
+      migrateChat: async ({ conversationId, targetProjectPath, handoffNote }) => {
+        const moved = adoptConversations(SCRATCH_PROJECT_KEY, targetProjectPath, [conversationId])
+        if (!moved.includes(conversationId)) {
+          return { moved: false, error: `Conversation "${conversationId}" was not found in Hub.` }
+        }
+        updateConversation(targetProjectPath, conversationId, { cwd: targetProjectPath })
+        createMessage(targetProjectPath, conversationId, {
+          id: randomUUID(),
+          role: 'system',
+          content: handoffNote,
+          timestamp: new Date().toISOString()
+        })
+        chatDbRouter.pin(targetProjectPath, [conversationId])
+        return { moved: true }
+      },
+      emitOpenProject: (payload) => {
+        const win = getMainWindow()
+        if (!win || win.isDestroyed()) {
+          throw new Error('The Kleron window is closed.')
+        }
+        broadcast('kleron:open-project', payload)
+      }
+    })
+  }
+  return projectCreatorInstance
+}
+
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   attachSpaceFileWatcher(fileWatcherService)
+  setProjectCreator(getProjectCreatorService)
   handleIpc('project:getStartupProject', () => getCurrentProjectPath())
 
   handleIpc('project:spaceIcon', (_event, dir: string) => findSpaceIcon(dir))
 
   handleIpc('project:claimHolder', (_event, projectPath: string) => claimHolder(projectPath))
+
+  handleIpc('project:create', (_event, input: ProjectCreateInput) =>
+    getProjectCreatorService().createProject(input)
+  )
+
+  onIpcMessage('project:open-confirmed', (_event, payload: ProjectOpenConfirmedPayload) => {
+    getProjectCreatorService().confirmProjectOpen(payload)
+  })
 
   // With no workspace roots (mid-switch, or every folder claimed elsewhere) the answer is unknown,
   // not false: `false` would block sends and offer `git init` for a project that may well be a
@@ -231,7 +295,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
 
   handleIpc('dialog:openFolder', async (_e, opts?: OpenFolderOptions) => {
     const result = await dialog.showOpenDialog({
-      properties: ['openDirectory'],
+      properties: ['openDirectory', 'createDirectory'],
       title: opts?.title ?? 'Open Project Folder',
       defaultPath: opts?.defaultPath ?? dialogDefaultPath()
     })

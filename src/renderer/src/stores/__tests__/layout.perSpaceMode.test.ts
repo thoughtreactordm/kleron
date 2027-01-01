@@ -50,7 +50,6 @@ describe('layout store — per-space workspace mode persistence', () => {
     const ls = installLocalStorage()
     const h1 = setupHarness()
     ;(h1.api.settingsGetAll as Mock).mockResolvedValue({
-      'experience.mode': 'advanced',
       'layout.defaultMode': 'chat'
     })
     await useSettingsStore().hydrate()
@@ -80,7 +79,6 @@ describe('layout store — per-space workspace mode persistence', () => {
     // Simulate a full app restart (fresh Pinia stores, same localStorage).
     const h2 = setupHarness()
     ;(h2.api.settingsGetAll as Mock).mockResolvedValue({
-      'experience.mode': 'advanced',
       'layout.defaultMode': 'chat'
     })
     await useSettingsStore().hydrate()

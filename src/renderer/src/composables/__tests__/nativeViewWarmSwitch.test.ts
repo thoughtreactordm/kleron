@@ -154,7 +154,7 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
     hMock.api.artifactsCloseView = vi.fn(async () => undefined)
     hMock.api.onPreviewEvent = vi.fn(() => () => {})
     hMock.api.onArtifactBlockedRequest = vi.fn(() => () => {})
-    ;(hMock.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(hMock.api.settingsGetAll as Mock).mockResolvedValue({})
     await useSettingsStore().hydrate()
     atHub.value = false
   })

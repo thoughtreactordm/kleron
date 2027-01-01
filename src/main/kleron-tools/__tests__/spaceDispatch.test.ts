@@ -17,8 +17,7 @@ vi.mock('../../services/windowBroadcast', () => ({
 }))
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'archive.kanban' ? false : undefined),
-    getMode: () => 'advanced'
+    get: (key: string) => (key === 'archive.kanban' ? false : undefined)
   }
 }))
 vi.mock('../../services/ChatDatabase', () => ({
@@ -237,6 +236,34 @@ describe('kleron_space_dispatch (WS35-24)', () => {
     const out = await spaceDispatch.handler({ space: 'Alpha', prompt: 'p' }, hubCtx)
     expect(out.isError).toBe(true)
     expect(out.content).toBe('Alpha is open in another Kleron window.')
+  })
+
+  it('forces an isolated mission worktree and tags origin when missionId is provided, even if worktree is false', async () => {
+    const out = await spaceDispatch.handler(
+      {
+        space: 'Alpha',
+        prompt: 'Implement persistence',
+        worktree: false,
+        missionId: 'Ship Hub 2',
+        milestoneId: 'SQLite & Dispatch',
+        cardId: 'WS73-5'
+      },
+      hubCtx
+    )
+    expect(out.isError, out.content).toBe(false)
+    expect(dispatched[0]).toMatchObject({
+      origin: {
+        kind: 'hub',
+        conversationId: 'hub-conv',
+        missionId: 'Ship Hub 2',
+        milestoneId: 'SQLite & Dispatch'
+      },
+      missionId: 'Ship Hub 2',
+      milestoneId: 'SQLite & Dispatch',
+      cardId: 'WS73-5',
+      worktree: { branch: 'mission/ship-hub-2/sqlite-dispatch' }
+    })
+    expect(JSON.parse(out.content)).toMatchObject({ worktree: true })
   })
 })
 

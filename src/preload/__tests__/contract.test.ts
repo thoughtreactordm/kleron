@@ -130,6 +130,9 @@ function contains(hay: unknown, needle: unknown): boolean {
 const RESHAPES_ARGS: Record<string, string> = {
   antigravityListModels: 'coerces `force` to a boolean',
   museListModels: 'coerces `force` to a boolean',
+  museFolderToTrust: 'names its argument in a payload',
+  museTrustFolder: 'names both arguments in one payload',
+  museUntrustFolder: 'names its argument in a payload',
   httpAgenticListModels: 'turns `force` into `{ force: true } | undefined`',
   kiroListModels: 'turns `force` into `{ force: true } | undefined`'
 }

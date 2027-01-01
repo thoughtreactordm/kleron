@@ -3,11 +3,14 @@ import { previewApi } from './preview'
 import { invokeIpc, sendSyncIpc } from './ipc'
 import { agentsApi } from './domains/agents'
 import { artifactsApi } from './domains/artifacts'
+import { blueprintsApi } from './domains/blueprints'
 import { chatApi } from './domains/chat'
 import { editorApi } from './domains/editor'
 import { fsApi } from './domains/fs'
 import { gitApi } from './domains/git'
+import { hubVaultApi } from './domains/hubVault'
 import { kanbanApi } from './domains/kanban'
+import { missionsApi } from './domains/missions'
 import { modelApi } from './domains/model'
 import { popoutApi } from './domains/popout'
 import { previewPanelApi } from './domains/preview'
@@ -59,6 +62,8 @@ const api = {
   ...kanbanApi,
   ...wikiApi,
   ...chatApi,
+  ...missionsApi,
+  ...hubVaultApi,
   ...agentsApi,
   ...squadApi,
   ...editorApi,
@@ -66,6 +71,7 @@ const api = {
   ...settingsApi,
   ...themesApi,
   ...artifactsApi,
+  ...blueprintsApi,
   ...speechApi,
   ...widgetsApi,
   ...modelApi,

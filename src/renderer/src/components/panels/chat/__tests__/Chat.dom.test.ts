@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
+import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
@@ -346,5 +347,68 @@ describe('Chat', () => {
     await settle()
     expect(renameSpy).toHaveBeenCalledWith(CONV, 'Fix slash menu')
     expect(composer.value).toBe('')
+  })
+
+  it('centers the opaque Hub composer inside Calm Pulse when empty and switches to the frosted reading column once messages exist', async () => {
+    const HubChatHost = defineComponent({
+      name: 'HubChatHost',
+      setup() {
+        provideChatEmbed({ embedded: true, hideFamiliarAvatars: true })
+        return () => h(Chat, { conversationId: CONV })
+      }
+    })
+
+    ;({ wrapper } = mountInApp(HubChatHost, {
+      global: {
+        stubs: {
+          ChatSidebar: true,
+          ChatMessageList: true,
+          AgentSelectorBar: {
+            template: '<div><slot name="leading" /><slot name="actions" /></div>'
+          },
+          AttachPicker: true,
+          ChatUsageHUD: true,
+          ChatChangesCard: true
+        }
+      }
+    }))
+    await settle(5)
+
+    // Empty Hub chat: composer sits inline inside Calm Pulse hero with opaque surface & Hub placeholder.
+    const hero = wrapper.find('[data-calm-pulse-hero]')
+    expect(hero.exists()).toBe(true)
+    const inlineComposer = hero.find('[data-calm-pulse-composer] form[data-slot="root"]')
+    expect(inlineComposer.exists()).toBe(true)
+    expect(inlineComposer.classes()).toContain('bg-default')
+    expect(inlineComposer.classes()).not.toContain('border-accented')
+    expect(hero.text()).not.toContain('Drop items or files here to add context')
+    // ContextCardStrip must render nothing (no stray "0" badge or auto-dismiss button) when empty in Calm Pulse.
+    expect(
+      hero.find('[data-calm-pulse-composer] [aria-label="Toggle auto-dismiss on send"]').exists()
+    ).toBe(false)
+    expect(hero.find('[data-calm-pulse-composer]').text()).not.toMatch(/\b0\b/)
+    expect(hero.find('textarea').attributes('placeholder')).toBe(
+      'Ask across spaces, start a project, or message a Familiar…'
+    )
+    expect(wrapper.find('[data-hub-reading-column]').exists()).toBe(false)
+
+    // Once messages exist: Calm Pulse yields to the frosted max-w-5xl reading column and bottom composer.
+    const chat = useChatStore()
+    chat.ensureConvState(CONV).messages = [
+      { id: 'm1', role: 'user', content: 'Check live spaces', timestamp: Date.now() } as never
+    ]
+    await settle(5)
+
+    expect(wrapper.find('[data-calm-pulse-hero]').exists()).toBe(false)
+    const scrim = wrapper.find('[data-hub-reading-scrim]')
+    expect(scrim.exists()).toBe(true)
+    expect(scrim.classes()).toContain('hub-reading-scrim')
+    expect(scrim.classes()).toContain('max-w-5xl')
+    const readingCol = wrapper.find('[data-hub-reading-column]')
+    expect(readingCol.exists()).toBe(true)
+    expect(readingCol.classes()).toContain('max-w-5xl')
+    const dockedComposer = wrapper.find('form[data-slot="root"]')
+    expect(dockedComposer.exists()).toBe(true)
+    expect(dockedComposer.classes()).toContain('bg-default')
   })
 })

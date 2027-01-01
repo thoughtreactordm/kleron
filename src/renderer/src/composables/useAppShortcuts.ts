@@ -149,7 +149,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'explorer.findInFiles',
   'project.open',
   'project.openAlt',
-  'preset.orchestration',
+  'preset.standard',
   'preset.minimal',
   'preset.writing',
   'preset.designer',
@@ -568,7 +568,7 @@ export function useAppShortcuts(): AppShortcuts {
   const BUBBLE_BINDINGS: readonly (readonly [ShortcutAction, () => void, (() => boolean)?])[] = [
     ['project.open', () => void handleOpenFolder()],
     ['project.openAlt', () => void handleOpenFolder()],
-    ['preset.orchestration', () => layoutStore.applyPreset('Orchestration')],
+    ['preset.standard', () => layoutStore.applyPreset('Standard')],
     ['preset.minimal', () => layoutStore.applyPreset('Minimal')],
     ['preset.writing', () => layoutStore.applyPreset('Writing')],
     ['preset.designer', () => layoutStore.applyPreset('Designer')],

@@ -6,6 +6,7 @@ import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
 import { findSpaceNameByPath, getSpaceEntry, registerSpaceHandlers } from './ipc/spaceHandlers'
+import { registerBlueprintHandlers } from './ipc/blueprintHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerThemeHandlers, stopThemeWatchers } from './ipc/themeHandlers'
@@ -74,7 +75,8 @@ import { registerProseHandlers } from './ipc/proseHandlers'
 import { registerArtifactHandlers } from './ipc/artifactHandlers'
 import {
   registerArtifactScheme,
-  registerArtifactProtocolHandler
+  registerArtifactProtocolHandler,
+  registerExtraArtifactStoresProvider
 } from './services/artifacts/artifactProtocol'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
 import { registerTrackerHandlers } from './ipc/trackerHandlers'
@@ -86,6 +88,9 @@ import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { restoreLiveSpacesInMain } from './ipc/spaceLifecycle'
 import { registerHubDispatchHandlers } from './ipc/hubDispatchHandlers'
+import { registerHubVaultHandlers } from './ipc/hubVaultHandlers'
+import { registerMissionHandlers } from './ipc/missionHandlers'
+import { hubVaultService } from './services/HubVaultService'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
@@ -104,7 +109,12 @@ import { closeRouteLogDatabase, pruneRouteLog } from './services/delegate/routeL
 import { FileWatcherService } from './services/FileWatcherService'
 import { searchService } from './services/search/SearchService'
 import { ptyRegistry } from './services/ptyRegistry'
-import { getCurrentProjectPath, getWorkspaceRoots, spaceIdForPmRoot } from './services/projectState'
+import {
+  allowAppRoot,
+  getCurrentProjectPath,
+  getWorkspaceRoots,
+  spaceIdForPmRoot
+} from './services/projectState'
 import { initProjectClaimRegistry, releaseAllForThisProcess } from './services/ProjectClaimRegistry'
 import { languageServerManager } from './services/LanguageServerManager'
 import {
@@ -256,6 +266,7 @@ app.whenReady().then(() => {
 
   registerStoreHandlers()
   registerSpaceHandlers()
+  registerBlueprintHandlers()
   registerStorageHandlers()
   registerGitHandlers()
   registerWorktreeHandlers()
@@ -319,6 +330,8 @@ app.whenReady().then(() => {
   installProjectModelTap()
   registerProseHandlers()
   registerArtifactHandlers(() => getMainWindow())
+  registerExtraArtifactStoresProvider('hub-vault', () => [hubVaultService.artifacts])
+  allowAppRoot(hubVaultService.rootDir)
   registerArtifactProtocolHandler()
   registerWorkstreamHandlers()
   registerTrackerHandlers()
@@ -344,6 +357,8 @@ app.whenReady().then(() => {
   registerProjectHandlers(fileWatcherService)
 
   registerHubDispatchHandlers()
+  registerHubVaultHandlers(() => getMainWindow())
+  registerMissionHandlers()
   registerTerminalHandlers()
   registerFilesystemHandlers(fileOps)
   registerSearchHandlers()

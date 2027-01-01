@@ -1,6 +1,5 @@
 // On-demand Kleron product guide (`kleron_help`): agents look up live-derived docs for panels,
-// Experience Modes, shortcuts, settings tabs and workflows only when the user asks, which keeps
-// system prompts lean.
+// shortcuts, settings tabs and workflows only when the user asks, which keeps system prompts lean.
 
 import { z } from 'zod'
 import {
@@ -14,14 +13,7 @@ import {
   REPORT_PARSERS
 } from '../../shared/checks'
 import { PANEL_METADATA, type PanelMeta } from '../../shared/panels'
-import {
-  EXPERIENCE_MODE_COPY,
-  MODE_ORDER,
-  SETTINGS_METADATA,
-  SETTINGS_SECTIONS,
-  SETTINGS_SECTION_CATEGORIES,
-  resolveModeDefaults
-} from '../../shared/settings'
+import { SETTINGS_SECTIONS, SETTINGS_SECTION_CATEGORIES } from '../../shared/settings'
 import {
   SHORTCUT_DEFAULTS,
   SHORTCUT_SCOPE_LABELS,
@@ -37,7 +29,6 @@ import { gateAlways } from './gate'
 
 export type HelpTopicId =
   | 'overview'
-  | 'modes'
   | 'panels'
   | 'shortcuts'
   | 'spaces'
@@ -122,38 +113,7 @@ function formatPanelLine(panel: PanelMeta): string {
   const desc = PANEL_DESCRIPTIONS[panel.id] ?? ''
   const flag = panel.featureKey ? `, flag: \`${panel.featureKey}\`` : ''
   const multi = panel.multiInstance ? ', multi-instance' : ''
-  return `- **${panel.title}** (\`${panel.id}\` — default slot: ${panel.defaultSlot}, min mode: ${panel.minTier}${flag}${multi}): ${desc}`
-}
-
-function buildModesContent(): string {
-  const metaByKey = new Map(SETTINGS_METADATA.map((m) => [m.key, m]))
-  const sections: string[] = [
-    'Experience Modes are layered defaults over Kleron settings. Any setting you customize explicitly survives mode switches unless you choose to reset customizations.',
-    ''
-  ]
-
-  for (const mode of MODE_ORDER) {
-    const copy = EXPERIENCE_MODE_COPY[mode]
-    const layer = resolveModeDefaults(mode)
-    const turnedOff = Object.entries(layer)
-      .filter(([, v]) => v === false)
-      .map(([k]) => metaByKey.get(k as keyof typeof layer)?.label ?? k)
-    sections.push(`### ${copy.label} (\`${mode}\`)`)
-    sections.push(copy.description)
-    sections.push(`- Includes: ${copy.includes.join(', ')}.`)
-    if (turnedOff.length > 0) {
-      sections.push(`- Switched off by default: ${turnedOff.join(', ')}.`)
-    } else {
-      sections.push('- Switched off by default: None (Advanced is the full base layer).')
-    }
-    sections.push('')
-  }
-
-  sections.push('### Switching modes')
-  sections.push(
-    '- Use the Experience Mode switcher in Settings or Command Palette, or ask the agent to propose `kleron_change_settings` with `{ "changes": { "experience.mode": "lite" | "nimble" | "advanced" } }`.'
-  )
-  return sections.join('\n').trim()
+  return `- **${panel.title}** (\`${panel.id}\` — default slot: ${panel.defaultSlot}${flag}${multi}): ${desc}`
 }
 
 function buildPanelsContent(tokens: readonly string[]): string {
@@ -166,7 +126,6 @@ function buildPanelsContent(tokens: readonly string[]): string {
               p.id,
               p.title,
               p.defaultSlot,
-              p.minTier,
               p.featureKey ?? '',
               ...(p.keywords ?? []),
               PANEL_DESCRIPTIONS[p.id] ?? ''
@@ -181,11 +140,11 @@ function buildPanelsContent(tokens: readonly string[]): string {
     '',
     '### Chat Mode vs Editor Mode',
     '- **Chat Mode**: Chat sits in the center of the space grid alongside supporting panels.',
-    '- **Editor Mode** (Nimble+): Code Editor takes center stage. Toggle modes via Command Palette or the `layout.toggleMode` shortcut.',
+    '- **Editor Mode**: Code Editor takes center stage. Toggle modes via Command Palette or the `layout.toggleMode` shortcut.',
     '- Customize mode-switch behavior via `workspace.chatToEditKeepChat` (keep active chat open when switching Chat → Editor) and `workspace.editToChatFocusLatest` (focus the latest/streaming chat when returning Editor → Chat).',
     '',
     '### Built-in Layout Presets',
-    '- **Orchestration** (default): Chat center, Kanban & Wiki on the right, Explorer & Agents on the left edge rail.',
+    '- **Standard** (default): Chat center, Kanban & Wiki on the right, Explorer & Agents on the left edge rail.',
     '- **Minimal**: Chat only, Explorer collapsed on the left edge rail.',
     '- **Writing**: Chat with Wiki on the right, Explorer collapsed on the left.',
     '- **Designer**: Chat with Preview, Editor, Terminal, and Insights; Explorer, Git, and Agents on the left.',
@@ -400,14 +359,13 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       'What Kleron is, Hub vs Spaces, Chat/Editor modes, and how agents inspect settings or help.',
     aliases: ['intro', 'getting-started', 'about', 'basics'],
     keywords: ['kleron', 'overview', 'hub', 'space', 'panels', 'electron', 'mcp', 'workflows'],
-    relatedTopics: ['modes', 'panels', 'spaces', 'shortcuts'],
+    relatedTopics: ['panels', 'spaces', 'shortcuts'],
     buildContent: () =>
       [
         'Kleron is a local-first, panel-based desktop development workspace where you can work by hand, pair with AI agents in chat, or hand off kanban cards, backed by a git-tracked `.kleron/` kanban board and wiki.',
         '',
         '### Core concepts',
         '- **The Hub & Spaces**: The Hub is the home surface showing all your project Spaces and cross-space Hub chats. Switching between the Hub and a Space keeps the Space’s panel layout mounted.',
-        '- **Experience Modes**: Lite (chat-first), Nimble (full dev workspace), and Advanced (multi-folder workspaces, widgets, agent preview control, delegation, Familiars).',
         '- **Chat Mode & Editor Mode**: Switch between Chat-centered and Editor-centered grids without losing open panels.',
         '- **Agent Self-Awareness**: Agents can query `kleron_help` for Kleron workflows, inspect non-secret settings with `kleron_get_settings`, and propose safe preference changes with approval-gated `kleron_change_settings`.',
         '',
@@ -417,24 +375,14 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       ].join('\n')
   },
   {
-    id: 'modes',
-    title: 'Experience Modes (Lite, Nimble, Advanced)',
-    summary: 'What each Experience Mode turns on/off and how customizations survive mode switches.',
-    aliases: ['experience-modes', 'experience', 'tiers', 'lite', 'nimble', 'advanced'],
-    keywords: ['mode', 'lite', 'nimble', 'advanced', 'tier', 'defaults', 'customizations'],
-    relatedTopics: ['overview', 'panels', 'settings'],
-    buildContent: () => buildModesContent()
-  },
-  {
     id: 'panels',
     title: 'Panels, Presets & Layout',
-    summary:
-      'All panels, default slots, Experience Mode requirements, Layout Presets, Edge Rails, and Chat ↔ Editor mode.',
+    summary: 'All panels, default slots, Layout Presets, Edge Rails, and Chat ↔ Editor mode.',
     aliases: ['layout', 'presets', 'rails', 'dockview', 'workspace-layout'],
     keywords: [
       'panel',
       'preset',
-      'orchestration',
+      'standard',
       'minimal',
       'writing',
       'designer',
@@ -443,7 +391,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       'editor mode',
       'chat mode'
     ],
-    relatedTopics: ['shortcuts', 'modes', 'spaces'],
+    relatedTopics: ['shortcuts', 'spaces', 'settings'],
     buildContent: buildPanelsContent
   },
   {
@@ -487,7 +435,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       [
         '- **The Hub**: Your home dashboard across all projects. Toggle to/from the Hub (`spaces.goToHub`) without tearing down your active Space’s panel layout.',
         '- **Spaces**: Each open project lives in a Space with its own panel layout, chats, git repo, and `.kleron/` kanban/wiki. Kleron keeps recent Spaces warm (`hub.warmSpaces`) for instant switching.',
-        '- **Multi-Folder Workspaces** (Advanced, `workspaces.enabled`): Add additional folders to a Space (`workspace.addFolder`); one folder is designated the PM root (owning `.kleron/`). Agents use `kleron_workspace_info` to see all roots.',
+        '- **Multi-Folder Workspaces** (`workspaces.enabled`): Add additional folders to a Space (`workspace.addFolder`); one folder is designated the PM root (owning `.kleron/`). Agents use `kleron_workspace_info` to see all roots.',
         '- **Hub Chats**: A chat started in the Hub can list Spaces (`kleron_spaces_list`) and dispatch bounded work to a specific Space (`kleron_space_dispatch`).',
         '- **Opening & Creating Projects**: Open existing folders (`project.open` / `kleron_open_project`) or scaffold a new git + kanban project (`kleron_create_project`).'
       ].join('\n')
@@ -513,6 +461,8 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       'effort',
       'permission',
       'context card',
+      'radar',
+      'chat radar',
       'rolodex',
       'voice',
       'tts',
@@ -526,15 +476,15 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
         '- **HTTP & Local Providers**: Ollama (local models), OpenRouter, Vercel AI Gateway.',
         '',
         '### Isolation (Worktrees vs FAFO)',
-        '- By default (and always in Lite mode), code-changing chats run in an isolated git worktree (`wt/*`) so your working checkout stays untouched until you review and Apply changes.',
-        '- **FAFO** (`chat.allowFafo`, Nimble+, manual Settings toggle): Lets a chat edit your checkout directly without a worktree.',
+        '- By default, code-changing chats run in an isolated git worktree (`wt/*`) so your working checkout stays untouched until you review and Apply changes.',
+        '- **FAFO** (`chat.allowFafo`, manual Settings toggle): Lets a chat edit your checkout directly without a worktree.',
         '',
         '### Chat Productivity Features',
         '- **Permission Modes**: Control whether tools ask before running (`chat.permissionMode` / `chat.allowAutoPermission` are read-only for agents and changed manually in Settings → Chat).',
         '- **Effort Levels**: Tune reasoning effort per turn (capped by `chat.effortCeiling`; `max` and `ultracode` are Claude-only).',
         '- **Pinned Context Cards**: Pin files, cards, or wiki docs into a chat prompt (`contextCards.pinSelection`).',
         '- **Chat Groups & Search**: Organize chats into named groups (`kleron_chat_group_*`), read related chats — the chat this one was spun off from, its spin-offs, and its group (`kleron_chat_peek`), and full-text search past transcripts (`kleron_chat_search`).',
-        '- **Chat Rolodex**: Quick-jump timeline markers for messages, tool rounds, plans, diffs, and artifacts (`chat.rolodex.enabled`).',
+        '- **Chat Radar**: Quick-jump timeline markers along the left edge for messages, tool rounds, plans, diffs, and artifacts (`chat.rolodex.enabled`).',
         '- **Voice**: Dictate prompts (Whisper / system STT) and read replies aloud (Piper / system TTS) under Settings → Voice.'
       ].join('\n')
   },
@@ -558,7 +508,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
     relatedTopics: ['chat', 'settings', 'squad'],
     buildContent: () =>
       [
-        '- **Delegation** (`agents.delegator.enabled`, Advanced, manual Settings toggle): Exposes `kleron_delegate`, `kleron_delegate_await`, `kleron_delegate_status`, `kleron_delegate_cancel`, and `kleron_delegate_stats` so an orchestrator agent can offload read-and-digest, search, or bounded authoring subtasks to cheaper or local models.',
+        '- **Delegation** (`agents.delegator.enabled`, manual Settings toggle): Exposes `kleron_delegate`, `kleron_delegate_await`, `kleron_delegate_status`, `kleron_delegate_cancel`, and `kleron_delegate_stats` so an orchestrator agent can offload read-and-digest, search, or bounded authoring subtasks to cheaper or local models.',
         '- **Read-only by default**: Delegates only read/grep/list inside the workspace unless called with `needs: ["write"]`. Shell execution is blocked unless the user manually enables `agents.delegator.allowBash` in Settings → Delegation.',
         '- **Smart Routing** (`agents.delegator.router.enabled`): Automatically selects a model tier (`local`, `cheap`, `standard`, `strong`) based on `taskClass` (`read-digest`, `search`, `codegen`, `review`, `writing`, `reasoning`) and the active Routing Profile (e.g. profiles that exclude local GPU models).',
         '- **Budgets & Caps**: Session/daily USD budgets, iteration limits, and job timeouts live in Settings → Delegation (read-only for agents).'
@@ -591,7 +541,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
         '- **Card Kickoffs & Lifecycle**: Pin or kick off a card into a chat to work it on a dedicated branch/worktree. Agents use `kleron_kanban_*`, `kleron_task_status`, `kleron_task_in_review`, and `kleron_task_blocked`.',
         '- **Automated Checks (`.kleron/checks.json`)**: When configured, moving a bound card to In Review (`kleron_task_in_review`) automatically runs project checks (lint, typecheck, tests) and bounces the card back with a failure digest if anything fails. Call `kleron_help({ topic: "checks" })` for the full `.kleron/checks.json` schema and examples.',
         '- **Workstreams** (`workstreams.enabled`): Group cards into numbered workstreams (e.g. `WS64-4`). **Double-click a workstream header** in Kanban to open that workstream’s scoped board view.',
-        '- **External Trackers** (Nimble+, `trackers.enabled`): Optionally pull/sync issues from Jira, GitHub, or Linear (configured manually in Settings → Kanban & Workstreams).'
+        '- **External Trackers** (`trackers.enabled`): Optionally pull/sync issues from Jira, GitHub, or Linear (configured manually in Settings → Kanban & Workstreams).'
       ].join('\n')
   },
   {
@@ -663,20 +613,21 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
     relatedTopics: ['panels', 'settings'],
     buildContent: () =>
       [
-        '- **Browser** (Nimble+, `panels.enabled.preview`): Formerly Preview. Runs and embeds your project’s dev server inside Kleron with zoom, viewport presets, element picker, screenshots, and docked Insights.',
-        '- **Insights** (Nimble+, `panels.enabled.insights`): Live console logs, network requests, and storage paired with Browser — docked inside Browser by default (`browser.insightsDefaultDock`) or undockable to a standalone panel.',
-        '- **Agent Browser Control** (Advanced, `agents.preview.control`, manual Settings toggle): Lets agents navigate, take screenshots, inspect DOM snapshots, and read console/network logs (`kleron_preview_*`). Executing JS (`agents.preview.allowEvaluate`) and clicking/typing (`agents.preview.allowInput`) require separate manual opt-ins and per-session approval.',
-        '- **Artifacts** (Lite+, `artifacts.enabled`): Rich interactive HTML, SVG, Mermaid, or code documents published by agents (`kleron_create_artifact`) into the project artifact store, constrained by `artifacts.networkAllowlist`.'
+        '- **Browser** (`panels.enabled.preview`): Formerly Preview. Runs and embeds your project’s dev server inside Kleron with zoom, viewport presets, element picker, screenshots, and docked Insights.',
+        '- **Insights** (`panels.enabled.insights`): Live console logs, network requests, and storage paired with Browser — docked inside Browser by default (`browser.insightsDefaultDock`) or undockable to a standalone panel.',
+        '- **Agent Browser Control** (`agents.preview.control`, manual Settings toggle): Lets agents navigate, take screenshots, inspect DOM snapshots, and read console/network logs (`kleron_preview_*`). Executing JS (`agents.preview.allowEvaluate`) and clicking/typing (`agents.preview.allowInput`) require separate manual opt-ins and per-session approval.',
+        '- **Artifacts** (`artifacts.enabled`): Rich interactive HTML, SVG, Mermaid, or code documents published by agents (`kleron_create_artifact`) into the project artifact store, constrained by `artifacts.networkAllowlist`.'
       ].join('\n')
   },
   {
     id: 'squad',
-    title: 'Familiars & Squad',
+    title: 'Familiars',
     summary:
       'Autonomous background domain agents, spend/concurrency caps, Hub threads, and Familiar Library.',
     aliases: ['familiars', 'familiar', 'background-agents'],
     keywords: [
       'familiar',
+      'familiars',
       'squad',
       'autonomous',
       'allowance',
@@ -688,9 +639,9 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
     relatedTopics: ['spaces', 'delegation', 'settings'],
     buildContent: () =>
       [
-        '- **Familiars** (`familiar.enabled`, Advanced, off by default, manual Settings toggle): Autonomous background agents that own specific domains and work within strict weekly spend allowances, concurrency limits, and hard-line safety rules.',
+        '- **Familiars** (`familiar.enabled`, off by default, manual Settings toggle): Autonomous background agents that own specific domains and work within strict weekly spend allowances, concurrency limits, and hard-line safety rules.',
         '- **Hub Threads & Jobs**: Talk to a Familiar in its Hub thread (or address it with `!name`); code changes run as bounded jobs in Space worktrees, never directly in the thread.',
-        '- **Caps & Connectors**: Weekly USD allowance, max concurrent jobs, off-desk notifications, and Discord connector settings live in Settings → Squad (read-only for agents).'
+        '- **Caps & Connectors**: Weekly USD allowance, max concurrent jobs, off-desk notifications, and Discord connector settings live in Settings → Familiars (read-only for agents).'
       ].join('\n')
   },
   {
@@ -709,7 +660,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       'mcp',
       'bridge'
     ],
-    relatedTopics: ['modes', 'shortcuts', 'overview'],
+    relatedTopics: ['shortcuts', 'overview', 'panels'],
     buildContent: buildSettingsContent
   }
 ]
@@ -732,11 +683,11 @@ export const kleronHelp = defineTool({
   name: 'kleron_help',
   description:
     'Look up Kleron’s built-in feature guide on demand (read-only, no approval required). ' +
-    'Covers Experience Modes, panels & layout presets, keyboard and mouse shortcuts (including ' +
-    'middle-click / Shift+middle-click), Hub & Spaces, Chat & Providers, Delegation, Kanban & ' +
-    'Workstreams, Project Checks (.kleron/checks.json schema), Wiki & Prose, Live Preview & ' +
-    'Artifacts, Familiars, and Settings groups. Call with no arguments for the topic index, with ' +
-    '`topic` for a focused guide, or with `query` to search across features, panels, and shortcuts.',
+    'Covers panels & layout presets, keyboard and mouse shortcuts (including middle-click / ' +
+    'Shift+middle-click), Hub & Spaces, Chat & Providers, Delegation, Kanban & Workstreams, ' +
+    'Project Checks (.kleron/checks.json schema), Wiki & Prose, Live Preview & Artifacts, ' +
+    'Familiars, and Settings groups. Call with no arguments for the topic index, with `topic` ' +
+    'for a focused guide, or with `query` to search across features, panels, and shortcuts.',
   inputSchema: {
     topic: z
       .string()
@@ -827,7 +778,7 @@ export const kleronHelp = defineTool({
 
 function searchAll(tokens: readonly string[]): {
   sections: { topic: HelpTopicId; title: string; summary: string; content: string }[]
-  matchedPanels: { id: string; title: string; defaultSlot: string; minTier: string }[]
+  matchedPanels: { id: string; title: string; defaultSlot: string }[]
   matchedShortcuts: { action: string; scope: string; keybinding: string }[]
 } {
   const sections: { topic: HelpTopicId; title: string; summary: string; content: string }[] = []
@@ -864,7 +815,6 @@ function searchAll(tokens: readonly string[]): {
           p.id,
           p.title,
           p.defaultSlot,
-          p.minTier,
           p.featureKey ?? '',
           ...(p.keywords ?? []),
           PANEL_DESCRIPTIONS[p.id] ?? ''
@@ -875,8 +825,7 @@ function searchAll(tokens: readonly string[]): {
     .map((p) => ({
       id: p.id,
       title: p.title,
-      defaultSlot: p.defaultSlot,
-      minTier: p.minTier
+      defaultSlot: p.defaultSlot
     }))
 
   const overrides = readShortcutOverrides()

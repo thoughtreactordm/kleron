@@ -172,41 +172,44 @@
             />
 
             <!-- Collapsed groups stay genuinely collapsed (only Needs input bubbles out above). -->
-            <div
-              v-if="!entry.group.collapsed"
-              data-agents-group-body
-              :data-chat-group-id="entry.group.id"
-              class="flex flex-col gap-0.5 rounded-md transition-colors"
-              :class="
-                dnd.isChatDropTarget(entry.group.id) &&
-                'bg-primary/5 ring-1 ring-inset ring-primary/30'
-              "
-              @dragover="dnd.onGroupBodyDragOver($event, entry.group.id)"
-              @drop="dnd.onDrop"
-            >
-              <AgentRunRow
-                v-for="runGroup in entry.rows"
-                :key="runGroup.conversationId"
-                :group="runGroup"
-                :relative-now="relativeNow"
-                :chat-group="entry.group"
-                :is-dragging="dnd.draggingChatId.value === runGroup.conversationId"
-                draggable="true"
-                @dragstart="dnd.onChatDragStart($event, runGroup.conversationId)"
-                @dragend="dnd.endDrag()"
-                @open-subagent="openSubagentModal"
-              />
-              <p
-                v-if="entry.rows.length === 0"
-                class="px-2 py-1 text-xs text-dimmed"
-              >
-                {{
-                  entry.needsInputCount > 0
-                    ? 'Waiting for input above'
-                    : 'Drop chats here or start a new chat'
-                }}
-              </p>
-            </div>
+            <UCollapsible :open="!entry.group.collapsed">
+              <template #content>
+                <div
+                  data-agents-group-body
+                  :data-chat-group-id="entry.group.id"
+                  class="flex flex-col gap-0.5 rounded-md pt-0.5 transition-colors"
+                  :class="
+                    dnd.isChatDropTarget(entry.group.id) &&
+                    'bg-primary/5 ring-1 ring-inset ring-primary/30'
+                  "
+                  @dragover="dnd.onGroupBodyDragOver($event, entry.group.id)"
+                  @drop="dnd.onDrop"
+                >
+                  <AgentRunRow
+                    v-for="runGroup in entry.rows"
+                    :key="runGroup.conversationId"
+                    :group="runGroup"
+                    :relative-now="relativeNow"
+                    :chat-group="entry.group"
+                    :is-dragging="dnd.draggingChatId.value === runGroup.conversationId"
+                    draggable="true"
+                    @dragstart="dnd.onChatDragStart($event, runGroup.conversationId)"
+                    @dragend="dnd.endDrag()"
+                    @open-subagent="openSubagentModal"
+                  />
+                  <p
+                    v-if="entry.rows.length === 0"
+                    class="px-2 py-1 text-xs text-dimmed"
+                  >
+                    {{
+                      entry.needsInputCount > 0
+                        ? 'Waiting for input above'
+                        : 'Drop chats here or start a new chat'
+                    }}
+                  </p>
+                </div>
+              </template>
+            </UCollapsible>
           </div>
         </section>
 
@@ -234,71 +237,94 @@
             :data-agents-subsection="section.key"
             class="flex flex-col gap-0.5"
           >
-            <div class="flex items-center justify-between gap-2 px-1 min-h-6">
-              <h2 class="flex items-center">
-                <!-- History collapses to this header alone. -->
-                <UButton
+            <UCollapsible :open="section.key !== 'history' || !historyCollapsed">
+              <div class="flex items-center justify-between gap-2 px-1 min-h-6">
+                <h2 class="flex min-w-0 flex-1 items-center">
+                  <!-- History collapses to this header alone; caret sits on the right edge. -->
+                  <UButton
+                    v-if="section.key === 'history'"
+                    color="neutral"
+                    variant="link"
+                    size="xs"
+                    :aria-expanded="!historyCollapsed"
+                    class="type-section-label text-dimmed gap-1.5 p-0"
+                    @click="historyCollapsed = !historyCollapsed"
+                  >
+                    {{ section.label }}
+                    <span class="text-muted tabular-nums">{{ section.count }}</span>
+                  </UButton>
+                  <span
+                    v-else
+                    class="type-section-label text-dimmed flex items-center gap-1.5"
+                  >
+                    {{ section.label }}
+                    <span class="text-muted tabular-nums">{{ section.count }}</span>
+                  </span>
+                </h2>
+                <div
                   v-if="section.key === 'history'"
-                  color="neutral"
-                  variant="link"
-                  size="xs"
-                  :icon="historyCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
-                  :aria-expanded="!historyCollapsed"
-                  class="type-section-label text-dimmed gap-1.5 -ml-0.5 p-0"
-                  @click="historyCollapsed = !historyCollapsed"
+                  class="flex shrink-0 items-center gap-1"
                 >
-                  {{ section.label }}
-                  <span class="text-muted tabular-nums">{{ section.count }}</span>
-                </UButton>
-                <span
-                  v-else
-                  class="type-section-label text-dimmed flex items-center gap-1.5"
-                >
-                  {{ section.label }}
-                  <span class="text-muted tabular-nums">{{ section.count }}</span>
-                </span>
-              </h2>
-              <UButton
-                v-if="section.key === 'history'"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                label="Clear"
-                @click="requestClearHistory"
-              />
-            </div>
-            <template
-              v-for="block in section.blocks"
-              :key="block.key"
-            >
-              <h3
-                v-if="block.label"
-                class="type-section-label text-dimmed px-1 pt-1.5 pb-0.5"
-              >
-                {{ block.label }}
-              </h3>
-              <AgentRunRow
-                v-for="group in block.groups"
-                :key="group.conversationId"
-                :group="group"
-                :relative-now="relativeNow"
-                :chat-group="null"
-                :is-dragging="dnd.draggingChatId.value === group.conversationId"
-                draggable="true"
-                @dragstart="dnd.onChatDragStart($event, group.conversationId)"
-                @dragend="dnd.endDrag()"
-                @open-subagent="openSubagentModal"
-              />
-            </template>
-            <UButton
-              v-if="section.hidden > 0"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :label="`Show ${section.hidden} more`"
-              class="self-start"
-              @click="historyLimit += HISTORY_PAGE_SIZE"
-            />
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    label="Clear"
+                    @click="requestClearHistory"
+                  />
+                  <button
+                    type="button"
+                    :aria-expanded="!historyCollapsed"
+                    aria-label="Toggle History section"
+                    class="flex size-5 cursor-pointer items-center justify-center rounded text-dimmed transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
+                    @click="historyCollapsed = !historyCollapsed"
+                  >
+                    <UIcon
+                      name="i-tabler-chevron-down"
+                      class="size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none"
+                      :class="historyCollapsed && '-rotate-90'"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+              </div>
+              <template #content>
+                <div class="flex flex-col gap-0.5">
+                  <template
+                    v-for="block in section.blocks"
+                    :key="block.key"
+                  >
+                    <h3
+                      v-if="block.label"
+                      class="type-section-label text-dimmed px-1 pt-1.5 pb-0.5"
+                    >
+                      {{ block.label }}
+                    </h3>
+                    <AgentRunRow
+                      v-for="group in block.groups"
+                      :key="group.conversationId"
+                      :group="group"
+                      :relative-now="relativeNow"
+                      :chat-group="null"
+                      :is-dragging="dnd.draggingChatId.value === group.conversationId"
+                      draggable="true"
+                      @dragstart="dnd.onChatDragStart($event, group.conversationId)"
+                      @dragend="dnd.endDrag()"
+                      @open-subagent="openSubagentModal"
+                    />
+                  </template>
+                  <UButton
+                    v-if="section.hidden > 0"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    :label="`Show ${section.hidden} more`"
+                    class="self-start"
+                    @click="historyLimit += HISTORY_PAGE_SIZE"
+                  />
+                </div>
+              </template>
+            </UCollapsible>
           </section>
         </div>
       </template>
@@ -561,7 +587,6 @@ const ungroupedHistory = computed(() =>
 const historySection = computed<RunSection>(() => {
   const groups = ungroupedHistory.value
   const base = { key: 'history', label: 'History', count: groups.length }
-  if (historyCollapsed.value) return { ...base, blocks: [], hidden: 0 }
   const { days, hidden } = pageHistoryByDay(groups, historyLimit.value, relativeNow.value)
   return { ...base, blocks: days.map((d) => ({ ...d, groups: d.items })), hidden }
 })

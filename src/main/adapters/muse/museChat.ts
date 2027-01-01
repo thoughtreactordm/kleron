@@ -12,6 +12,7 @@ import type { AcpExit, AcpProcess } from '../acp/acpProcess'
 import type { AcpChatProfile, AcpConfig, AcpSessionDeps, AcpWanted } from '../acp/chatProfile'
 import { asRecord, nonEmptyString, type AcpEventDialect, type AcpToolCall } from '../acp/events'
 import type { AcpPermissionDialect, AcpPermissionMeta } from '../acp/permissions'
+import type { MuseMcpCause } from './museTrust'
 
 export type MuseSessionDeps = AcpSessionDeps<AcpProcess>
 
@@ -293,16 +294,34 @@ function describeMuseExit(exit: AcpExit | null, stderr: string[]): string {
 }
 
 /**
- * Muse's ACP adapter ignores MCP servers declared on session/new, and project .mcp.json adds
- * nothing in acp mode (live probe: zero connection attempts). Kleron tools are unavailable, so
- * warn the user and steer the agent.
+ * Muse only dials declared ACP `mcpServers` from 1.5.4+ in trusted folders; warn
+ * loudly with the cause and remedy instead of leaving Kleron tools silently absent.
  */
 export const MUSE_MCP_UNAVAILABLE_NOTICE =
-  'Kleron tools are unavailable in Muse sessions: Muse’s ACP adapter ignores the MCP servers declared for the session, so kanban, wiki and delegate tools cannot be called here. Board and wiki files under .kleron/ still work directly.'
+  'Kleron tools are unavailable in this Muse session: Muse did not connect to the MCP servers declared for the session, so kanban, wiki and delegate tools cannot be called here. Board and wiki files under .kleron/ still work directly.'
+
+export const MUSE_MCP_UPDATE_NOTICE =
+  'Kleron tools are unavailable in this Muse session: Muse 1.5.4 or newer is needed for declared MCP servers, and this install looks older (or its version could not be read). Update Muse, then start a new chat. Board and wiki files under .kleron/ still work directly.'
+
+export const MUSE_MCP_TRUST_NOTICE =
+  'Kleron tools are unavailable in this Muse session: Muse only connects declared MCP servers in folders it trusts, and this folder is not trusted yet. Use the button below to trust it for Kleron chats, or run `muse` in this folder and trust it there. Board and wiki files under .kleron/ still work directly.'
+
+export const MUSE_MCP_REFUSED_NOTICE =
+  'Kleron tools are unavailable in this Muse session: you told Muse not to trust this folder or its project, and Kleron keeps to that. To change it, run `muse` there and trust it, then start a new chat. Board and wiki files under .kleron/ still work directly.'
+
+export const MUSE_MCP_NEW_CHAT_NOTICE =
+  'Kleron tools did not connect in this Muse session even though Muse is up to date and this folder is trusted. Start a new chat; if it keeps happening, update Muse and re-trust this folder. Board and wiki files under .kleron/ still work directly.'
+
+export function museMcpNoticeForCause(cause: MuseMcpCause): string {
+  if (cause === 'update-muse') return MUSE_MCP_UPDATE_NOTICE
+  if (cause === 'trust-folder') return MUSE_MCP_TRUST_NOTICE
+  if (cause === 'folder-refused') return MUSE_MCP_REFUSED_NOTICE
+  return MUSE_MCP_NEW_CHAT_NOTICE
+}
 
 /** The same fact, phrased for the model (rides the session steer). */
 export const MUSE_MCP_UNAVAILABLE_STEER =
-  'Kleron MCP tools (kanban, wiki, delegate) are not available in this Muse session: Muse’s ACP adapter ignores declared MCP servers (live-probed, WS31-19). Do not attempt kleron_* calls; use files directly (.kleron/board/*.md, .kleron/wiki/).'
+  'Kleron MCP tools (kanban, wiki, delegate) are not connected in this Muse session: Muse only dials declared MCP servers from 1.5.4 in trusted folders. Do not attempt kleron_* calls; use files directly (.kleron/board/*.md, .kleron/wiki/).'
 
 export const MUSE_CHAT_PROFILE: AcpChatProfile<AcpProcess> = {
   dialect: MUSE_PERMISSION_DIALECT,
@@ -319,8 +338,10 @@ export const MUSE_CHAT_PROFILE: AcpChatProfile<AcpProcess> = {
   configFor: museConfigFor,
   offeredModels: (config) => config.choices.get('model'),
   describeExit: describeMuseExit,
-  // Declared MCP servers are never dialed by Muse's adapter.
-  mcpDeclaredNotice: MUSE_MCP_UNAVAILABLE_NOTICE
+  // Muse may connect up to a second after `session/new` returns, so the notice waits for the
+  // first turn's end.
+  mcpDeclaredNotice: MUSE_MCP_UNAVAILABLE_NOTICE,
+  mcpNoticeDeferred: true
 }
 
 /**

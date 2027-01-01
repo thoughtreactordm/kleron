@@ -15,9 +15,6 @@
         :label="label('agents.mcp.enabled')"
         :description="desc('agents.mcp.enabled')"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="agents.mcp.enabled" />
-        </template>
         <USwitch v-model="agentsMcpEnabled" />
       </UFormField>
       <UFormField
@@ -87,9 +84,6 @@
           :label="label('agents.preview.control')"
           :description="desc('agents.preview.control')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="agents.preview.control" />
-          </template>
           <USwitch
             v-model="agentsPreviewControl"
             :disabled="!agentsMcpEnabled"
@@ -134,7 +128,6 @@ import { useSettingsFields, settingModel } from '@renderer/composables/useSettin
 import { itemsMatching } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
 
 const props = defineProps<{

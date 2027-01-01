@@ -30,8 +30,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'onboarding.completed': false,
   'onboarding.tourShown': false,
 
-  'experience.mode': 'unset',
-
   'general.skipDeleteConfirm': false,
   'general.confirmBeforeCheckout': true,
   'general.minimalTopMenu': false,
@@ -111,6 +109,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'theme.customCss': '',
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0,
+  'appearance.reduceMotion': false,
   // All off is the flat look Kleron ships with by default.
   'appearance.polish.depth': false,
   'appearance.polish.sheen': false,
@@ -148,8 +147,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'hub.rightColumnExpanded': true,
   'hub.stripOpen': false,
   'hub.warmSpaces': 3,
+  'hub.showUsageInStrip': true,
 
-  'layout.activePreset': 'Orchestration',
+  'missions.defaultAutoResume': true,
+  'missions.maxAutoTurns': 10,
+
+  'layout.activePreset': 'Standard',
   'layout.defaultMode': 'chat' as const,
   'layout.customLayouts': {} as Record<string, object>,
   'layout.editorCustomLayouts': {} as Record<string, object>,
@@ -370,6 +373,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'muse.turnTimeoutMs': 120_000,
   'muse.suspendTimeoutDuringTools': true,
   'muse.idleTimeoutMinutes': 30,
+  'muse.trustedFolders': [],
   'secrets.allowPlaintextFallback': false,
 
   'decision.transports': ['vercel-gateway', 'typesafe', 'openrouter'],

@@ -301,7 +301,9 @@ function sharedLoginItem(): LoginItem {
     appPath: app.getAppPath(),
     app,
     fs,
-    run: (command, args) => execFileSync(command, args, { encoding: 'utf8', windowsHide: true }),
+    // Piped stderr: a missing task or key is an answer here, not an error for the terminal.
+    run: (command, args) =>
+      execFileSync(command, args, { encoding: 'utf8', windowsHide: true, stdio: 'pipe' }),
     warn: (message) => console.warn(`[loginItem] ${message}`)
   })
   return defaultLogin

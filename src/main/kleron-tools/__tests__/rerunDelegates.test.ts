@@ -21,8 +21,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'agents.delegator.enabled' ? h.enabled : undefined),
-    getMode: () => 'advanced'
+    get: (key: string) => (key === 'agents.delegator.enabled' ? h.enabled : undefined)
   }
 }))
 vi.mock('../../services/ChatDatabase', async (importOriginal) => ({

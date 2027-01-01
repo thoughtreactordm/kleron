@@ -145,7 +145,7 @@
         </UButton>
         <!-- Allow and deny are answered here; questions and plan reviews open their space instead. -->
         <div
-          v-if="item.actions.length"
+          v-if="item.actions.includes('allow') || item.actions.includes('deny')"
           class="flex gap-1.5 ps-10 pb-1.5"
         >
           <UButton

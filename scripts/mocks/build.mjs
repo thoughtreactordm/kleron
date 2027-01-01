@@ -2,18 +2,22 @@
 // `scripts/mocks/dist/<mock>[-view].html`, for publishing as a Kleron artifact. Run with `npm run
 // mock -- <mock> [view]`. Mocks use fixture data only: no stores, no IPC.
 import { build } from 'vite'
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING ??= 'true'
 const mock = process.argv[2]
 if (!mock) {
-  console.error('Usage: npm run mock -- <mock> [view]  (a folder in scripts/mocks)')
+  console.error(
+    'Usage: npm run mock -- <mock> [view]  (a folder in scripts/mocks/local or scripts/mocks)'
+  )
   process.exit(1)
 }
 const view = process.argv[3]
 if (view) process.env.VITE_MOCK_VIEW = view
+const localDir = join(here, 'local', mock)
+process.env.MOCK_DIR = existsSync(localDir) ? localDir : join(here, mock)
 process.env.MOCK = mock
 await build({ configFile: join(here, 'vite.config.mts'), logLevel: 'warn' })
 const out = join(here, 'dist', mock)

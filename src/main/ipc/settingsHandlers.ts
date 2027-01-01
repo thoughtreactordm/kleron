@@ -31,12 +31,7 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
 
   handleIpc('settings:getOverrideKeys', () => settingsService.getOverrideKeys())
 
-  handleIpc('settings:switchMode', (_event, mode: unknown, resetCustomizations: boolean) => {
-    settingsService.switchMode(mode, resetCustomizations === true)
-  })
-
   settingsService.on('changed', (settings: SettingsSchema) => {
-    // Override keys ride along so the renderer can tell customised values from mode defaults.
     broadcast(
       'settings:changed',
       redactSecrets(settings as unknown as Record<string, unknown>),

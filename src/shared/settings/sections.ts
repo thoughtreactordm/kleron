@@ -145,11 +145,11 @@ export const SETTINGS_SECTIONS = [
   },
   {
     id: 'squad',
-    label: 'Squad',
+    label: 'Familiars',
     icon: 'i-tabler-paw',
     category: 'Agents',
     description:
-      'Your Familiars, each working its own domain: switch the squad and each Familiar on and off, and set the caps it works within.',
+      'Your Familiars, each working its own domain: switch Familiars on and off, and set the caps they work within.',
     keywords:
       'familiar familiars squad autonomous background agent domain domains pip orin nora maren sage cap caps allowance quota jobs built in'
   },

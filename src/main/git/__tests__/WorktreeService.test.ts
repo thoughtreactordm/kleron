@@ -538,7 +538,8 @@ describe('a worktree git is stopped partway through', { timeout: 30_000 }, () =>
     Object.fromEntries(
       fs
         .readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
+        // Background git maintenance can unlink maintenance.lock between readdir and readFile.
+        .filter((entry) => entry.isFile() && entry.name !== 'maintenance.lock')
         .map((entry) => path.join(entry.parentPath, entry.name))
         .sort()
         .map((file) => [path.relative(dir, file), fs.readFileSync(file, 'base64')])

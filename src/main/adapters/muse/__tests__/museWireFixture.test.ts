@@ -262,7 +262,7 @@ describe('Muse declared-MCP notice (WS31-19)', () => {
       .filter((e) => e.type === 'agent:warning')
       .map((e) => (e as { message?: string }).message ?? '')
 
-  it('warns once when a Kleron bridge was declared for the session', async () => {
+  it('warns once, at the first turn’s end, when a Kleron bridge was declared but never contacted', async () => {
     const h = (current = harness(basicEntries(), {
       attachMcp: async () => ({
         server: {
@@ -275,8 +275,15 @@ describe('Muse declared-MCP notice (WS31-19)', () => {
       })
     }))
     await h.session.start({ conversationId: 'ws31', cwd: CWD })
+    expect(
+      warningMessages(h.events).filter((m) =>
+        m.includes('Kleron tools are unavailable in this Muse session')
+      )
+    ).toEqual([])
+    expect(h.session.sendUser('ws31', 'ping')).toBe(true)
+    await until(() => h.turnEnds('ws31') === 1)
     const warnings = warningMessages(h.events).filter((m) =>
-      m.includes('Kleron tools are unavailable in Muse sessions')
+      m.includes('Kleron tools are unavailable in this Muse session')
     )
     expect(warnings).toHaveLength(1)
   })
@@ -284,6 +291,8 @@ describe('Muse declared-MCP notice (WS31-19)', () => {
   it('stays silent when no bridge was declared (MCP off)', async () => {
     const h = (current = harness(basicEntries()))
     await h.session.start({ conversationId: 'ws31', cwd: CWD })
+    expect(h.session.sendUser('ws31', 'ping')).toBe(true)
+    await until(() => h.turnEnds('ws31') === 1)
     expect(
       warningMessages(h.events).filter((m) => m.includes('Kleron tools are unavailable'))
     ).toEqual([])
@@ -309,7 +318,7 @@ describe('Muse declared-MCP notice (WS31-19)', () => {
     await until(() => h.turnEnds('ws31') === 1)
     expect(h.spawned.length).toBeGreaterThanOrEqual(2)
     const warnings = warningMessages(h.events).filter((m) =>
-      m.includes('Kleron tools are unavailable in Muse sessions')
+      m.includes('Kleron tools are unavailable in this Muse session')
     )
     expect(warnings).toHaveLength(1)
   })

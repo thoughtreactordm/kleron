@@ -126,15 +126,19 @@ async function fetchPiper() {
   // archive's own `piper/` directory name.
   console.log('Extracting…')
   if (platform === 'win32' && archive.endsWith('.zip')) {
-    execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-Command',
-        `Expand-Archive -Path '${archive}' -DestinationPath '${stage}' -Force`
-      ],
-      { stdio: 'inherit' }
-    )
+    try {
+      execFileSync('tar.exe', ['-xf', archive, '-C', stage], { stdio: 'inherit' })
+    } catch {
+      execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          `Import-Module Microsoft.PowerShell.Archive; Expand-Archive -Path '${archive}' -DestinationPath '${stage}' -Force`
+        ],
+        { stdio: 'inherit' }
+      )
+    }
   } else {
     execFileSync('tar', ['-xf', archive, '-C', stage], { stdio: 'inherit' })
   }

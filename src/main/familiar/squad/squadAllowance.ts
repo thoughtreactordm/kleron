@@ -80,12 +80,14 @@ export class SquadAllowance {
     const squad = this.deps.squad()
     const familiar = squad.familiars.find((f) => f.id === job.familiar)
     if (!familiar) {
-      return { reason: `${job.familiar} isn't in the squad: its file is missing or broken` }
+      return {
+        reason: `${job.familiar} isn't in your Familiars list: its file is missing or broken`
+      }
     }
     if (!familiar.on) return { reason: `${familiar.name} is switched off` }
 
     const paused = this.deps.store.pauses()
-    if (paused.squad) return { reason: 'The squad is paused', park: 'pause' }
+    if (paused.squad) return { reason: 'Familiars are paused', park: 'pause' }
     if (paused.familiars.has(familiar.id)) {
       return { reason: `${familiar.name} is paused`, park: 'pause' }
     }

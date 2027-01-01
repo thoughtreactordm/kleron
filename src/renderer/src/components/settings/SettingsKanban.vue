@@ -8,9 +8,6 @@
           :label="label('kanban.enabled')"
           :description="desc('kanban.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="kanban.enabled" />
-          </template>
           <USwitch v-model="kanbanEnabled" />
         </UFormField>
         <UFormField
@@ -240,9 +237,6 @@
           :label="label('workstreams.enabled')"
           :description="desc('workstreams.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="workstreams.enabled" />
-          </template>
           <USwitch v-model="workstreamsEnabled" />
         </UFormField>
         <UFormField
@@ -350,9 +344,6 @@
           :label="label('trackers.enabled')"
           :description="desc('trackers.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="trackers.enabled" />
-          </template>
           <USwitch v-model="trackersEnabled" />
         </UFormField>
 
@@ -571,7 +562,6 @@ import { notifyError } from '@renderer/utils/notifyError'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
 import { numberingModelItems } from '@renderer/utils/workstreamLabel'
 

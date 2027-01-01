@@ -481,6 +481,16 @@ export class KleronMcpService {
     return false
   }
 
+  sessionRequestCount(conversationId: string): number {
+    let total = 0
+    for (const binding of this.bindings.values()) {
+      if (binding.conversationId === conversationId && !binding.widgetOnly) {
+        total += this.mcpRequestCounts.get(binding.sessionToken) ?? 0
+      }
+    }
+    return total
+  }
+
   revokeByConversation(conversationId: string): void {
     for (const [token, binding] of this.bindings) {
       // A widget-only binding belongs to a delegate, which outlives the session and revokes its own.

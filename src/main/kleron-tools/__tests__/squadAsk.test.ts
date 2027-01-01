@@ -15,7 +15,7 @@ vi.mock('../../services/windowBroadcast', () => ({
   onBroadcast: () => () => {}
 }))
 vi.mock('../../services/SettingsService', () => ({
-  settingsService: { get: () => undefined, getMode: () => 'advanced' }
+  settingsService: { get: () => undefined }
 }))
 vi.mock('../../services/ChatDatabase', () => ({
   getChatDatabase: () => {
@@ -189,7 +189,7 @@ describe('kleron_squad_ask', () => {
     const stray = await squadAsk.handler({ kind: 'stuck', note: 'help' }, ctx('not-a-job'))
     expect(stray).toMatchObject({
       isError: true,
-      content: expect.stringMatching(/not a squad job/)
+      content: expect.stringMatching(/not a Familiar job/)
     })
 
     await host.startJob({ familiar: 'pip', spaceId: SPACE.id, message: 'Tidy' })
@@ -284,7 +284,7 @@ describe('kleron_squad_file_card', () => {
     const stray = await squadFileCard.handler({ title: 'x', body: 'y' }, ctx('not-a-job'))
     expect(stray).toMatchObject({
       isError: true,
-      content: expect.stringMatching(/not a squad job/)
+      content: expect.stringMatching(/not a Familiar job/)
     })
   })
 })

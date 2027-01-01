@@ -52,6 +52,10 @@ export type ConversationOrigin =
       kind: 'hub'
       /** The Hub chat that dispatched it. */
       conversationId: string
+      /** The Mission that dispatched this child chat, when started for a Mission milestone. */
+      missionId?: string
+      /** The Mission milestone this child chat executes. */
+      milestoneId?: string
     }
   | { kind: 'squad-job'; familiar: string; jobId: string }
   | { kind: 'squad'; familiar: string }
@@ -322,6 +326,8 @@ export interface ChatMessagesPageOptions {
    * returned. Omit to fetch the newest page.
    */
   beforeSortOrder?: number
+  /** With `beforeSortOrder`: also return rows saved at that same position with a lower row id. */
+  beforeRowId?: number
   /** Also return a reply that is still being written. Reads leave it out otherwise. */
   unfinished?: boolean
 }
@@ -337,6 +343,8 @@ export interface ChatMessagesPage {
    * it as `beforeSortOrder`. Null when the page is empty.
    */
   nextBeforeSortOrder: number | null
+  /** The row id that goes with `nextBeforeSortOrder`; pass it as `beforeRowId`. */
+  nextBeforeRowId?: number | null
 }
 
 // One persisted run aggregate per conversation; its identity is the conversation. The `agentRuns`

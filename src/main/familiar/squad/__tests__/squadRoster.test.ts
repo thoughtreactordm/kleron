@@ -61,7 +61,7 @@ describe('SquadRoster', () => {
     squad = await roster.restoreBuiltIn('pip')
     expect(ids(squad.familiars)).toEqual(ALL)
     expect(squad.removedBuiltIns).toEqual([])
-    await expect(roster.restoreBuiltIn('pip')).rejects.toThrow(/already in the squad/)
+    await expect(roster.restoreBuiltIn('pip')).rejects.toThrow(/already in your Familiars/)
     await expect(roster.restoreBuiltIn('koda')).rejects.toThrow(/isn't a built-in/)
   })
 
@@ -144,7 +144,7 @@ describe('SquadRoster', () => {
       '---\nid: koda\nname: Koda\navatar: { species: bear, color: teal }\noutcome: Docs.\non: true\n---\n# Playbook\n'
     const squad = await roster.add('koda', koda)
     expect(squad.familiars.find((f) => f.id === 'koda')).toMatchObject({ name: 'Koda', on: true })
-    await expect(roster.add('koda', koda)).rejects.toThrow(/already in the squad/)
+    await expect(roster.add('koda', koda)).rejects.toThrow(/already in your Familiars/)
     await expect(roster.add('bad', '---\nname: Bad\n---\n')).rejects.toThrow(/wouldn't load/)
   })
 

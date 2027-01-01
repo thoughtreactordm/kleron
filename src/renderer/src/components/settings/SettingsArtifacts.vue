@@ -6,9 +6,6 @@
         :label="label('artifacts.enabled')"
         :description="desc('artifacts.enabled')"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="artifacts.enabled" />
-        </template>
         <USwitch v-model="artifactsEnabled" />
       </UFormField>
 
@@ -83,7 +80,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { EXECUTOR_IDS, EXECUTOR_OPTIONS, executorOption } from '@shared/executors'
 import SettingsSection from './SettingsSection.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = defineProps<{

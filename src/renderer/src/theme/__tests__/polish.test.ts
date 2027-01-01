@@ -324,7 +324,10 @@ describe('polish.css invariants', () => {
   it('blurs modal, slideover, and drawer scrims under Glass with reduced-transparency and forced-colors guards', () => {
     expect(POLISH_CSS).toContain('--fx-scrim-surface: var(--ui-bg-elevated);')
     expect(POLISH_CSS).toContain('--fx-scrim-bg: 52%;')
-    expect(POLISH_CSS).toContain('--fx-scrim-bg: 56%;')
+    expect(POLISH_CSS).toContain(
+      '--fx-scrim-surface: oklch(from var(--ui-bg) calc(l * 0.35) calc(c * 0.7) h);'
+    )
+    expect(POLISH_CSS).toContain('--fx-scrim-bg: 64%;')
     expect(POLISH_CSS).toContain('--fx-scrim-filter: blur(8px);')
     expect(POLISH_CSS).toMatch(
       /html\[data-fx-glass='on'\]\s*\.fx-scrim\s*\{\s*backdrop-filter:\s*var\(--fx-scrim-filter\);\s*\}/
@@ -462,5 +465,26 @@ describe('polish.css invariants', () => {
     // only explicitly interactive cards (e.g. variant="card" via fx-interactive) should take card hover styling.
     expect(POLISH_CSS).not.toContain(".fx-card:has([role='radio'], [role='checkbox'])")
     expect(POLISH_CSS).toContain('.fx-card.fx-interactive')
+  })
+
+  it('defines feathered .hub-reading-scrim without a flush-left .hub-strip-scrim slab', () => {
+    expect(POLISH_CSS).not.toContain('.hub-strip-scrim')
+    expect(POLISH_CSS).toMatch(
+      /\.hub-reading-scrim\s*\{[\s\S]*?linear-gradient\([\s\S]*?color-mix\(in oklab,\s*var\(--ui-bg\) 68%,\s*transparent\)/
+    )
+    expect(POLISH_CSS).toMatch(
+      /html\[data-fx-glass='on'\]\[data-fx-glass-window='on'\]\s*\.hub-reading-scrim\s*\{[\s\S]*?linear-gradient\([\s\S]*?color-mix\(in oklab,\s*var\(--ui-bg\) 82%,\s*transparent\)/
+    )
+
+    const reducedTransparencyBlock = POLISH_CSS.match(
+      /@media \(prefers-reduced-transparency: reduce\)\s*\{[\s\S]*?\n\}/
+    )?.[0]
+    expect(reducedTransparencyBlock).toContain('.hub-reading-scrim')
+    expect(reducedTransparencyBlock).toContain('background: var(--ui-bg);')
+
+    const forcedColorsBlock = POLISH_CSS.match(
+      /@media \(forced-colors: active\)\s*\{[\s\S]*?\n\}/
+    )?.[0]
+    expect(forcedColorsBlock).toContain('.hub-reading-scrim')
   })
 })

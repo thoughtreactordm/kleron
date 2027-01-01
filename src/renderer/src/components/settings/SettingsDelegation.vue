@@ -27,9 +27,6 @@
         :label="label('agents.delegator.enabled')"
         :description="desc('agents.delegator.enabled')"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="agents.delegator.enabled" />
-        </template>
         <USwitch v-model="delegatorEnabled" />
       </UFormField>
       <UFormField
@@ -297,7 +294,6 @@ import { agentBrandLabel } from '@shared/agentBrands'
 import type { AgentBrand } from '@shared/adapters/types'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

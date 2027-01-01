@@ -9,7 +9,6 @@ import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import AgentMessage from '@renderer/components/chat/AgentMessage.vue'
 import SquadJobLine from '@renderer/components/chat/squad/SquadJobLine.vue'
 import FamiliarPeek from '../FamiliarPeek.vue'
-import FamiliarThreadPopover from '../FamiliarThreadPopover.vue'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
 
 const FAMILIAR: SquadRosterEntry = {
@@ -110,43 +109,6 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     const pill = wrapper.find('[data-familiar-library-pill]')
     expect(pill.exists()).toBe(true)
     expect(pill.text()).toContain('Library · 3 docs')
-  })
-
-  it('toggles Chat | Library in FamiliarThreadPopover', async () => {
-    stubSquadApi({
-      squadLibraryList: vi.fn(async () => [makeItem('1')])
-    })
-
-    const mounted = mountInApp(FamiliarThreadPopover, {
-      props: {
-        familiar: FAMILIAR,
-        status: undefined,
-        expression: 'idle',
-        done: false,
-        threadId: 'thread-vivi'
-      },
-      global: {
-        stubs: {
-          FamiliarAvatar: true,
-          Chat: { template: '<div data-stub-chat />' },
-          FamiliarLibraryView: { template: '<div data-stub-library />' }
-        }
-      }
-    })
-    wrapper = mounted.wrapper
-    await settle()
-
-    expect(wrapper.find('[data-stub-chat]').exists()).toBe(true)
-    expect(wrapper.find('[data-stub-library]').exists()).toBe(false)
-
-    const libraryTab = wrapper.findAll('[role="tab"]').find((el) => el.text().trim() === 'Library')
-    expect(libraryTab).toBeDefined()
-    libraryTab!.element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
-    await libraryTab!.trigger('click')
-    await settle()
-
-    expect(wrapper.find('[data-stub-library]').exists()).toBe(true)
-    expect(wrapper.find('[data-stub-chat]').exists()).toBe(false)
   })
 
   it('renders Chat | Library toggle, leading slot, popover actions, and Library-only avatar in SquadThreadHeader', async () => {

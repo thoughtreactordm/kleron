@@ -91,7 +91,7 @@ export function familiarLoginItem(): FamiliarLoginItem {
 function trayAction(what: string, run: (host: SquadHost) => unknown): void {
   try {
     const host = getSquadHost()
-    if (!host) throw new Error('The squad is off.')
+    if (!host) throw new Error('Familiars are off.')
     run(host)
     refreshTray()
   } catch (err) {
@@ -230,13 +230,13 @@ function trayItems(): MenuItemConstructorOptions[] | null {
     if (pauseParked.length > 0) {
       items.push(
         {
-          label: `Resume squad (run ${pauseParked.length} parked)`,
-          click: () => trayAction('resume the squad', (h) => h.resume())
+          label: `Resume Familiars (run ${pauseParked.length} parked)`,
+          click: () => trayAction('resume Familiars', (h) => h.resume())
         },
         {
           label: `Clear ${pauseParked.length} parked & resume`,
           click: () =>
-            trayAction('clear parked jobs and resume the squad', (h) => {
+            trayAction('clear parked jobs and resume Familiars', (h) => {
               h.clearParkedJobs({ reasons: ['pause'] })
               h.resume()
             })
@@ -244,15 +244,15 @@ function trayItems(): MenuItemConstructorOptions[] | null {
       )
     } else {
       items.push({
-        label: 'Resume the squad',
-        click: () => trayAction('resume the squad', (h) => h.resume())
+        label: 'Resume Familiars',
+        click: () => trayAction('resume Familiars', (h) => h.resume())
       })
     }
   } else {
     items.push({
-      label: 'Pause the squad',
+      label: 'Pause Familiars',
       enabled: familiars.length > 0,
-      click: () => trayAction('pause the squad', (h) => h.pause())
+      click: () => trayAction('pause Familiars', (h) => h.pause())
     })
   }
   return items

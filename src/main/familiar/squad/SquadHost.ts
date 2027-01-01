@@ -329,7 +329,7 @@ export class SquadHost {
 
   async startJob(input: StartJobInput): Promise<Job> {
     const familiar = this.deps.squad().familiars.find((f) => f.id === input.familiar)
-    if (!familiar) throw new Error(`No Familiar "${input.familiar}" in the squad.`)
+    if (!familiar) throw new Error(`No Familiar "${input.familiar}" found.`)
     if (input.spaceId === HUB_JOB_SPACE) return this.startHubJob(familiar, input)
     const space = this.deps.space(input.spaceId)
     if (!space) throw new Error(`No space "${input.spaceId}".`)
@@ -550,7 +550,7 @@ export class SquadHost {
 
   pause(familiar?: FamiliarId): void {
     this.deps.store.setPaused(true, familiar, this.now())
-    const why = familiar ? `${this.nameOf(familiar)} is paused` : 'The squad is paused'
+    const why = familiar ? `${this.nameOf(familiar)} is paused` : 'Familiars are paused'
     for (const job of this.deps.store.listJobs(['running'])) {
       if (!familiar || job.familiar === familiar) this.pumper.park(job, 'pause', why)
     }
