@@ -12,6 +12,7 @@ beforeEach(() => {
         measured.push(callback)
       }
       observe = vi.fn()
+      unobserve = vi.fn()
       disconnect = vi.fn()
     }
   )
@@ -32,9 +33,10 @@ afterEach(() => {
 })
 
 /** Show a reply as it stands after `rows` rows have arrived, as each streamed update does. */
-function stream(rows: number): HTMLButtonElement {
+function stream(rows: number, className = ''): HTMLButtonElement {
   const lines = Array.from({ length: rows }, (_, i) => `| row ${i} | ${i} |`)
   const message = document.createElement('div')
+  message.className = className
   message.innerHTML = renderMarkdown(['| Name | Value |', '|---|---|', ...lines].join('\n'))
   document.body.replaceChildren(message)
   measured.at(-1)?.()
@@ -42,11 +44,16 @@ function stream(rows: number): HTMLButtonElement {
 }
 
 it('keeps a table open that the user opened while the reply still adds rows', () => {
-  const button = stream(8)
+  const button = stream(13)
   expect(button.textContent).toBe('Show 3 more rows')
   button.click()
   expect(button.textContent).toBe('Show less')
-  expect(stream(9).textContent).toBe('Show less')
-  stream(10).click()
-  expect(stream(11).textContent).toBe('Show 6 more rows')
+  expect(stream(14).textContent).toBe('Show less')
+  stream(15).click()
+  expect(stream(16).textContent).toBe('Show 6 more rows')
+})
+
+it('never folds a table on a surface that opts out', () => {
+  expect(stream(30, 'chat-table-no-fold')).toBeNull()
+  expect(document.querySelector('[inert]')).toBeNull()
 })

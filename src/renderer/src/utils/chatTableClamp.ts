@@ -1,7 +1,7 @@
-export const MAX_TABLE_ROWS = 5
+export const MAX_TABLE_ROWS = 10
 export const MAX_TABLE_HEIGHT = 500
-/** Hiding less than the "Show more" button's own height would save no space. */
-const MIN_HIDDEN_HEIGHT = 36
+/** Hiding less than this isn't worth a click. */
+const MIN_HIDDEN_HEIGHT = 100
 
 export interface TableFold {
   /** Clip height, from the table's top. */
@@ -74,27 +74,23 @@ export function defineChatTableClamp(): void {
         // Zero height means the panel is hidden; measuring now would fold everything.
         if (!wrapper || !table?.offsetHeight) return
 
-        // Break long words only when the table can't fit without it, so other tables keep theirs whole.
-        this.classList.remove('chat-table-clamp--tight')
-        if (wrapper.scrollWidth > wrapper.clientWidth) {
-          this.classList.add('chat-table-clamp--tight')
-        }
-
         const rows = [...table.querySelectorAll<HTMLElement>('tbody > tr')]
         const bottoms = rows.map((row) => row.offsetTop + row.offsetHeight)
-        const fold = foldTable(bottoms)
+        const fold = this.closest('.chat-table-no-fold') ? null : foldTable(bottoms)
         const expanded = expandedTables.has(tableKey(table))
         const clamped = fold !== null && !expanded
 
         // Borders and the horizontal scrollbar take their space out of the clipped height.
         const chrome = wrapper.offsetHeight - wrapper.clientHeight
         wrapper.style.maxHeight = clamped ? `${fold.height + chrome}px` : ''
+        this.style.setProperty('--chat-table-chrome', `${chrome}px`)
         // Keeps Tab from landing on a link in a row that can't be seen.
         rows.forEach((row, i) => row.toggleAttribute('inert', clamped && i >= fold.visibleRows))
 
         this.classList.toggle('chat-table-clamp--has-toggle', fold !== null)
         this.classList.toggle('chat-table-clamp--cut', clamped && fold.cutsRow)
         if (!fold) {
+          if (this.button) this.observer?.unobserve(this.button)
           this.button?.remove()
           this.button = undefined
           return
@@ -119,6 +115,8 @@ export function defineChatTableClamp(): void {
           if (collapsing) this.scrollIntoView({ block: 'nearest' })
         })
         this.append(button)
+        // Tells when a narrower panel adds a horizontal scrollbar: the table itself stops shrinking.
+        this.observer?.observe(button)
         return button
       }
     }

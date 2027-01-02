@@ -336,15 +336,56 @@
 
 /*
  * The rounded frame and horizontal scroll sit on the wrapper, not the table: `border-collapse:
- * collapse` ignores `border-radius` in Chromium. Text wraps to fit the panel, and the cells'
- * `min-width` makes the table scroll only once its columns would be too narrow to read.
+ * collapse` ignores `border-radius` in Chromium. Text wraps between words to fit the panel, and the
+ * table scrolls once its columns can't get narrower.
  */
 .chat-markdown chat-table-clamp {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: calc(1.25em * var(--chat-space, 1)) 0;
+  timeline-scope: --chat-table-x;
+}
+
+/*
+ * Edge fades that show there is more to scroll to. Without overflow the timeline is inactive, so
+ * they stay invisible. The bottom margin keeps them off the scrollbar.
+ */
+.chat-markdown chat-table-clamp::before,
+.chat-markdown chat-table-clamp::after {
+  content: '';
+  grid-area: 1 / 1;
+  z-index: 1;
+  width: 2.5rem;
+  margin: 1px 1px 12px;
+  opacity: 0;
+  pointer-events: none;
+  animation: chat-table-edge linear both;
+  animation-timeline: --chat-table-x;
+}
+
+.chat-markdown chat-table-clamp::before {
+  background: linear-gradient(to left, transparent, var(--ui-bg));
+}
+
+.chat-markdown chat-table-clamp::after {
+  justify-self: end;
+  background: linear-gradient(to right, transparent, var(--ui-bg));
+  animation-direction: reverse;
+}
+
+@keyframes chat-table-edge {
+  from {
+    opacity: 0;
+  }
+  10%,
+  to {
+    opacity: 1;
+  }
 }
 
 .chat-markdown .chat-table-wrapper {
+  grid-area: 1 / 1;
+  scroll-timeline: --chat-table-x x;
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
@@ -381,7 +422,14 @@
 }
 
 .chat-markdown .chat-table-clamp--cut > .chat-table-wrapper {
-  mask-image: linear-gradient(to bottom, black calc(100% - 3rem), transparent);
+  /* Fades the cut row, but not the scrollbar under it. */
+  --bar: calc(100% - var(--chat-table-chrome, 0px));
+  mask-image: linear-gradient(
+    to bottom,
+    black calc(var(--bar) - 3rem),
+    transparent var(--bar),
+    black var(--bar)
+  );
 }
 
 .chat-markdown .chat-table-toggle {
@@ -422,9 +470,15 @@
   vertical-align: bottom;
 }
 
-.chat-markdown th,
-.chat-markdown td {
-  min-width: 4.5rem;
+/* `break-word` and `anywhere` from around the table would shrink columns to one letter. */
+.chat-markdown :is(th, td),
+.chat-markdown :is(th, td) :is(a, code, .chat-file-ref) {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.chat-markdown :is(th, td)[data-long] {
+  min-width: 7rem;
 }
 
 .chat-markdown td {
@@ -432,17 +486,6 @@
   color: var(--ui-text-muted);
   border-bottom: 1px solid var(--ui-border-muted);
   vertical-align: top;
-  word-break: normal;
-  overflow-wrap: break-word;
-}
-
-.chat-markdown td code {
-  word-break: break-word;
-}
-
-.chat-markdown .chat-table-clamp--tight :is(th, td) {
-  padding-inline: 0.6em;
-  overflow-wrap: anywhere;
 }
 
 .chat-markdown tbody tr:last-child td {
@@ -580,6 +623,12 @@
     background 0.12s,
     border-color 0.12s;
   vertical-align: middle;
+}
+
+/* A flex box would turn the `<wbr>`s in a path into gaps. */
+.chat-markdown :is(th, td) .chat-file-ref:not(.familiar-ref) {
+  display: inline;
+  box-decoration-break: clone;
 }
 
 .chat-markdown .chat-file-ref:not(.familiar-ref):hover {

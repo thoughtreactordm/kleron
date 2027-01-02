@@ -104,7 +104,7 @@
           <template v-if="brief">
             <!-- eslint-disable vue/no-v-html -- renderMarkdown, as the thread renders the brief -->
             <div
-              class="chat-markdown max-h-48 max-w-none overflow-y-auto text-sm text-default"
+              class="chat-markdown chat-table-no-fold max-h-48 max-w-none overflow-y-auto text-sm text-default"
               data-familiars-brief-body
               v-html="briefHtml"
             />

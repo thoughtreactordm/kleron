@@ -36,7 +36,7 @@
       @click="expanded = !expanded"
     >
       <div
-        class="chat-markdown text-sm leading-relaxed"
+        class="chat-markdown chat-table-no-fold text-sm leading-relaxed"
         :class="{ 'plan-card-collapsed': !expanded }"
         v-html="renderedHtml"
       />
