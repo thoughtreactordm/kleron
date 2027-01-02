@@ -60,13 +60,21 @@
     </div>
 
     <div class="flex items-center gap-2 border-b border-default px-3 py-1.5">
-      <FamiliarAvatar
-        v-if="activeTab === 'library'"
-        :look="squadLook(familiar)"
-        :expression="expression"
-        :size="24"
-        :seed="familiar.id"
-      />
+      <div class="relative shrink-0">
+        <FamiliarAvatar
+          :look="squadLook(familiar)"
+          :expression="expression"
+          :size="24"
+          :badge="false"
+          :seed="familiar.id"
+        />
+        <span
+          v-if="isLiveWorking"
+          data-testid="thread-header-live-pulse"
+          class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-primary ring-2 ring-default animate-pulse"
+          aria-hidden="true"
+        />
+      </div>
       <h2 class="type-item-title shrink-0 text-highlighted">{{ familiar.name }}</h2>
       <UBadge
         :label="controls.badge.value.label"
@@ -121,6 +129,7 @@ squadStatus.ensureLoaded()
 
 const status = computed(() => squadStatus.statusFor(props.familiar.id))
 const job = computed(() => status.value?.job ?? null)
+const isLiveWorking = computed(() => Boolean(job.value) || status.value?.state === 'working')
 const expression = computed(
   () =>
     presentFamiliarStatus({

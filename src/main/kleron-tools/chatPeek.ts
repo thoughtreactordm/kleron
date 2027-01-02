@@ -141,6 +141,8 @@ function summarizePartText(part: ChatMessagePart): string | null {
       return `[reaction: ${part.reaction}]`
     case 'squad-ask-answer':
       return `[squad answer (${part.action}): ${clipInline(sanitizeText(part.context), MAX_PART_PREVIEW_CHARS)}]`
+    case 'squad-job-link':
+      return `[job chat: ${part.title}]`
     case 'compaction-divider': {
       const tokens =
         part.preTokens != null && part.postTokens != null

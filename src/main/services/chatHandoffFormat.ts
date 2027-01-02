@@ -352,6 +352,7 @@ export function formatHandoffMessage(
       case 'auto-continue':
       case 'verify-stuck':
       case 'squad-reaction':
+      case 'squad-job-link':
         // Excluded from handoff turns (thinking locked for v1; dividers/UI metadata omitted).
         break
 

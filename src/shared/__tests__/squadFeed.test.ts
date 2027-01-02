@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  SQUAD_FEED_TIME_GAP_MS,
+  classifyActiveJobMessage,
   foldSquadFeedRows,
+  formatSteerAck,
   matchingOpenAsksForLine,
+  summarizeSteerReply,
   type SquadFeedMessageLike
 } from '../familiar/squadFeed'
 import type { SquadAskView, SquadJobLine } from '../familiar/squadThread'
+
+const BASE_AT = Date.parse('2026-12-09T15:00:00.000Z')
 
 function lineMsg(id: string, line: Partial<SquadJobLine>): SquadFeedMessageLike {
   const full: SquadJobLine = {
@@ -13,7 +19,7 @@ function lineMsg(id: string, line: Partial<SquadJobLine>): SquadFeedMessageLike 
     event: 'started',
     title: 'Fix JSON bug',
     spaceId: 'kleron',
-    at: 1_700_000_000_000,
+    at: BASE_AT,
     ...line
   }
   return {
@@ -28,20 +34,25 @@ function lineMsg(id: string, line: Partial<SquadJobLine>): SquadFeedMessageLike 
 function agentMsg(
   id: string,
   agentLabel?: string,
-  parts?: SquadFeedMessageLike['parts']
+  parts?: SquadFeedMessageLike['parts'],
+  timestamp = '2026-12-09T15:00:00.000Z'
 ): SquadFeedMessageLike {
   return {
     id,
     role: 'agent',
     content: 'hi',
-    timestamp: '2026-12-09T15:00:00.000Z',
+    timestamp,
     ...(agentLabel ? { agentLabel } : {}),
     ...(parts ? { parts } : {})
   }
 }
 
-function userMsg(id: string, content = 'hello'): SquadFeedMessageLike {
-  return { id, role: 'user', content, timestamp: '2026-12-09T15:01:00.000Z' }
+function userMsg(
+  id: string,
+  content = 'hello',
+  timestamp = '2026-12-09T15:01:00.000Z'
+): SquadFeedMessageLike {
+  return { id, role: 'user', content, timestamp }
 }
 
 describe('foldSquadFeedRows', () => {
@@ -72,7 +83,7 @@ describe('foldSquadFeedRows', () => {
 
     expect(rows).toHaveLength(1)
     expect(rows[0].msg.id).toBe('u1')
-    expect(rows[0].userContext).toBe('Steered WS43-12')
+    expect(rows[0].userContext).toBe('Sent to WS43-12')
   })
 
   it('groups consecutive Familiar posts unless a user intervenes or the model changes', () => {
@@ -114,9 +125,11 @@ describe('foldSquadFeedRows', () => {
   it('falls back to earlier folded step models when the latest step omits model', () => {
     const rows = foldSquadFeedRows([
       { msg: agentMsg('a1', 'Sonnet 5.5') },
-      { msg: lineMsg('l1', { jobId: 'j1', event: 'started', model: 'GPT 5.4', at: 1000 }) },
-      { msg: lineMsg('l2', { jobId: 'j1', event: 'done', at: 2000 }) },
-      { msg: agentMsg('a2', 'GPT 5.4') }
+      {
+        msg: lineMsg('l1', { jobId: 'j1', event: 'started', model: 'GPT 5.4', at: BASE_AT + 1000 })
+      },
+      { msg: lineMsg('l2', { jobId: 'j1', event: 'done', at: BASE_AT + 2000 }) },
+      { msg: agentMsg('a2', 'GPT 5.4', undefined, new Date(BASE_AT + 3000).toISOString()) }
     ])
 
     expect(rows.map((r) => ({ id: r.msg.id, grouped: r.grouped }))).toEqual([
@@ -207,16 +220,18 @@ describe('foldSquadFeedRows', () => {
           event: 'started',
           branch: 'ws60/soft-feed',
           model: 'Claude Sonnet 5.5',
-          at: 1000
+          at: BASE_AT
         })
       },
-      { msg: agentMsg('a1', 'Claude Sonnet 5.5') },
+      {
+        msg: agentMsg('a1', 'Claude Sonnet 5.5', undefined, new Date(BASE_AT + 1000).toISOString())
+      },
       {
         msg: lineMsg('l2', {
           jobId: 'j1',
           event: 'in-review',
           note: 'Softened SquadJobLine and updated the prompts.',
-          at: 2000
+          at: BASE_AT + 2000
         })
       }
     ])
@@ -247,9 +262,32 @@ describe('foldSquadFeedRows', () => {
 
     expect(rows).toHaveLength(2)
     expect(rows[0].msg.id).toBe('u1')
-    expect(rows[0].userContext).toBe('Steered WS60-1')
+    expect(rows[0].userContext).toBe('Sent to WS60-1')
     expect(rows[1].msg.id).toBe('l3')
     expect(rows[1].jobSteps?.map((s) => s.event)).toEqual(['started', 'done'])
+  })
+
+  it('breaks Familiar grouping across time gaps (>= 20m) and day boundaries', () => {
+    const t1 = new Date(2026, 11, 9, 15, 0).getTime()
+    const t2 = new Date(2026, 11, 9, 15, 10).getTime()
+    const t3 = t2 + SQUAD_FEED_TIME_GAP_MS
+    const beforeMidnight = new Date(2026, 11, 9, 23, 55).getTime()
+    const afterMidnight = new Date(2026, 11, 10, 0, 5).getTime()
+    const rows = foldSquadFeedRows([
+      { msg: agentMsg('a1', 'Sonnet 5.5', undefined, new Date(t1).toISOString()) },
+      { msg: agentMsg('a2', 'Sonnet 5.5', undefined, new Date(t2).toISOString()) },
+      { msg: agentMsg('a3', 'Sonnet 5.5', undefined, new Date(t3).toISOString()) },
+      { msg: agentMsg('a4', 'Sonnet 5.5', undefined, new Date(beforeMidnight).toISOString()) },
+      { msg: agentMsg('a5', 'Sonnet 5.5', undefined, new Date(afterMidnight).toISOString()) }
+    ])
+
+    expect(rows.map((r) => ({ id: r.msg.id, grouped: r.grouped }))).toEqual([
+      { id: 'a1', grouped: false },
+      { id: 'a2', grouped: true },
+      { id: 'a3', grouped: false },
+      { id: 'a4', grouped: false },
+      { id: 'a5', grouped: false }
+    ])
   })
 
   it('does not discard an earlier non-started milestone row (such as asked) when done arrives', () => {
@@ -365,5 +403,37 @@ describe('matchingOpenAsksForLine', () => {
   it('falls back to open job asks when note is omitted', () => {
     const spendAsk = askView('s1', { kind: 'spend', jobId: 'job-1', why: 'Run extra check' })
     expect(matchingOpenAsksForLine(baseLine, [spendAsk])).toEqual([spendAsk])
+  })
+})
+
+describe('steering bridge helpers', () => {
+  it('distinguishes quick questions and greetings from active job steers', () => {
+    expect(classifyActiveJobMessage({ text: 'Hey!' })).toBe('question')
+    expect(classifyActiveJobMessage({ text: 'Thanks!' })).toBe('question')
+    expect(classifyActiveJobMessage({ text: 'What are you working on?' })).toBe('question')
+    expect(classifyActiveJobMessage({ text: 'How does compaction work?' })).toBe('question')
+
+    expect(classifyActiveJobMessage({ text: 'Also cover null timestamps' })).toBe('steer')
+    expect(classifyActiveJobMessage({ text: 'Can you add a unit test?' })).toBe('steer')
+    expect(classifyActiveJobMessage({ text: 'Why did you change squadFeed.ts?' })).toBe('steer')
+    expect(
+      classifyActiveJobMessage({ text: 'What do you think?', parts: [{ type: 'kanban-card' }] })
+    ).toBe('steer')
+  })
+
+  it('formats grounded steer acknowledgments and trims long job replies cleanly', () => {
+    expect(formatSteerAck('Polish feed', true)).toContain('Polish feed')
+    expect(formatSteerAck('Polish feed', false)).toContain('Polish feed')
+
+    const short = summarizeSteerReply('Added the null guard and test.')
+    expect(short).toEqual({ text: 'Added the null guard and test.', truncated: false })
+
+    const long = summarizeSteerReply(
+      'First sentence is clear. Second sentence explains the fix in detail. ' + 'x'.repeat(600),
+      120
+    )
+    expect(long.truncated).toBe(true)
+    expect(long.text.length).toBeLessThanOrEqual(121)
+    expect(long.text.endsWith('…')).toBe(true)
   })
 })

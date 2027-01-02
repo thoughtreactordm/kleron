@@ -3,6 +3,7 @@ import { computed, defineComponent, h, ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import SquadJobLine from '../SquadJobLine.vue'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
+import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import type {
   SquadFamiliarStatus,
@@ -112,13 +113,15 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     await settle(4)
 
     expect(document.body.textContent).toContain('In review')
-    expect(document.body.textContent).toContain('ws54/polish-feed')
     expect(document.body.textContent).toContain('Claude Sonnet 5.5')
     expect(document.body.textContent).toContain('Open job chat')
     const prLink = document.querySelector<HTMLAnchorElement>(
       'a[href="https://github.com/org/repo/pull/42"]'
     )
     expect(prLink).not.toBeNull()
+
+    // Branch metadata is tucked behind the disclosure until expanded.
+    expect(document.body.textContent).not.toContain('ws54/polish-feed')
 
     const stepsBtn = Array.from(document.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('2 steps')
@@ -130,6 +133,7 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     stepsBtn.click()
     await settle(2)
     expect(stepsBtn.getAttribute('aria-expanded')).toBe('true')
+    expect(document.body.textContent).toContain('ws54/polish-feed')
     expect(document.body.textContent).toContain('Started in worktree ws54/polish-feed')
     expect(document.body.textContent).toContain('Opened PR · moved to In Review')
   })
@@ -279,9 +283,19 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(receipt!.className).toContain('text-xs')
     expect(receipt!.className).toContain('text-dimmed')
     expect(receipt!.textContent).toContain('In review')
-    expect(receipt!.textContent).toContain('ws60/soft-feed')
+    expect(receipt!.textContent).not.toContain('ws60/soft-feed')
     expect(receipt!.textContent).toContain('2 steps')
     expect(receipt!.textContent).toContain('Open job chat')
+
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[data-testid="squad-job-details-toggle"]'
+    )
+    expect(toggle).not.toBeNull()
+    toggle!.click()
+    await settle(2)
+    expect(document.querySelector('[data-testid="squad-job-details"]')?.textContent).toContain(
+      'ws60/soft-feed'
+    )
 
     expect(receipt!.querySelector('.border')).toBeNull()
 
@@ -494,5 +508,118 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(document.querySelector('[data-testid="squad-job-receipt"]')?.textContent).toContain(
       'Paused'
     )
+  })
+
+  it('keeps live pulse and live tool activity visible through asked and checks-failed while the job is active', async () => {
+    stubWindowApi({
+      spacesList: async () => [],
+      squadStatus: async () => [
+        makeStatus({
+          state: 'working',
+          job: {
+            id: 'job-11',
+            title: 'Fix flaky tests',
+            spaceId: 'kleron',
+            chatId: 'job-chat-11',
+            startedAt: 1_700_000_000_000
+          }
+        })
+      ],
+      squadAsks: async () => [],
+      squadSummary: async () => null,
+      squadListParked: async () => [],
+      squadList: async () => ({ familiars: [], broken: [], removedBuiltIns: [] }),
+      onParserEvent: (cb: (event: Record<string, unknown>) => void) => {
+        parserListeners.push(cb)
+        return () => {
+          parserListeners = parserListeners.filter((l) => l !== cb)
+        }
+      }
+    })
+
+    const activeLine = ref<SquadJobLineData>({
+      jobId: 'job-11',
+      familiar: 'pip',
+      event: 'checks-failed',
+      title: 'Fix flaky tests',
+      spaceId: 'kleron',
+      chatId: 'job-chat-11',
+      note: 'attempt 2/3',
+      at: 1_700_000_000_000
+    })
+
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        return () => h(SquadJobLine, { line: activeLine.value, familiar: FAMILIAR })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: true,
+          SquadSpaceChip: true,
+          SquadFeedbackBar: true,
+          SquadAskQuickActions: true
+        }
+      }
+    }))
+    await settle(4)
+
+    expect(document.querySelector('[data-testid="squad-live-pulse"]')).not.toBeNull()
+    for (const listener of parserListeners) {
+      listener({
+        type: 'agent:tool-use',
+        agentId: 'job-chat-11',
+        toolName: 'Bash',
+        toolInput: { command: 'npx vitest run' }
+      })
+    }
+    await settle(3)
+    expect(document.body.textContent).toContain('Running tests')
+
+    activeLine.value = { ...activeLine.value, event: 'asked', note: 'Wants to post on PR #12' }
+    await settle(3)
+    expect(document.querySelector('[data-testid="squad-live-pulse"]')).not.toBeNull()
+
+    activeLine.value = { ...activeLine.value, event: 'done', note: 'All checks passed.' }
+    await settle(3)
+    expect(document.querySelector('[data-testid="squad-live-pulse"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('Running tests')
+  })
+
+  it('renders a compact inline Familiar avatar in popover/SideChat mode', async () => {
+    const line: SquadJobLineData = {
+      jobId: 'job-pop',
+      familiar: 'pip',
+      event: 'done',
+      title: 'Tidy thread',
+      spaceId: 'kleron',
+      at: 1_700_000_000_000
+    }
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => CONV_ID))
+        provideChatEmbed({ embedded: true, popover: true, hideFamiliarAvatars: false })
+        return () => h(SquadJobLine, { line, familiar: FAMILIAR })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: {
+            props: ['size'],
+            template: '<span data-testid="compact-avatar" :data-size="size" />'
+          },
+          SquadSpaceChip: true,
+          SquadFeedbackBar: true
+        }
+      }
+    }))
+    await settle(4)
+
+    const avatar = document.querySelector('[data-testid="compact-avatar"]')
+    expect(avatar).not.toBeNull()
+    expect(avatar?.getAttribute('data-size')).toBe('20')
   })
 })

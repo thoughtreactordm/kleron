@@ -9,6 +9,11 @@ import {
   type FamiliarId,
   type Job
 } from '@shared/familiar/squad'
+import {
+  classifyActiveJobMessage,
+  formatSteerAck,
+  summarizeSteerReply
+} from '@shared/familiar/squadFeed'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import {
   HUB_ADDRESS_SIGILS,
@@ -92,7 +97,35 @@ const staleAfterCompaction = new Set<string>()
  * turn: a later one sent from the Hub isn't here.
  */
 const fromChatApp = new Map<string, { threadId: string; familiar: FamiliarId }>()
+interface PendingSteer {
+  threadId: string
+  familiar: FamiliarId
+  jobId: string
+  spaceId: string
+  chatId: string
+  title: string
+  modelLabel?: string
+}
+/** Forwarded steer message ids awaiting a concise reply relay from the child job chat. */
+const pendingSteers = new Map<string, PendingSteer>()
+const pendingSteerCount = ref(0)
 let installed = false
+
+function clearPendingSteersForJob(jobId: string): void {
+  let changed = false
+  for (const [id, entry] of pendingSteers) {
+    if (entry.jobId === jobId) {
+      pendingSteers.delete(id)
+      changed = true
+    }
+  }
+  if (changed) pendingSteerCount.value = pendingSteers.size
+}
+
+function activeJobContext(job: Job): string {
+  const branch = job.branch ? ` on branch ${job.branch}` : ''
+  return `[Active job right now]\nYou are currently running "${job.title}" in space "${job.spaceId}"${branch}. Answer the owner concisely here in the thread without interrupting that job.\n\n`
+}
 
 /** One line of plain text for a job line: the DB preview and full-text search read it. */
 export function jobLineText(line: SquadJobLine, name: string): string {
@@ -259,6 +292,14 @@ export function useSquadThreads(): SquadThreadsApi {
   }
 
   async function postLine(line: SquadJobLine): Promise<void> {
+    if (
+      line.event === 'done' ||
+      line.event === 'in-review' ||
+      line.event === 'stuck' ||
+      line.event === 'taken-over'
+    ) {
+      clearPendingSteersForJob(line.jobId)
+    }
     const resolvedModel = resolveJobModelLabel(line.model)
     const persistedLine: SquadJobLine =
       resolvedModel && resolvedModel !== line.model ? { ...line, model: resolvedModel } : line
@@ -301,9 +342,9 @@ export function useSquadThreads(): SquadThreadsApi {
   }
 
   /**
-   * Your message to a Familiar's thread. While its job runs, it steers that
-   * job: the thread keeps your message and a line, and the job chat gets it.
-   * Otherwise the thread's turn runs, told of any job lines since its last reply.
+   * Your message to a Familiar's thread. While a job runs, quick conversational questions answer
+   * directly in the thread with active-job context; directives/steers forward to the job chat,
+   * post a grounded in-thread acknowledgment linked to the job, and relay the job's reply back.
    */
   async function sendToThread(
     familiar: FamiliarId,
@@ -312,6 +353,12 @@ export function useSquadThreads(): SquadThreadsApi {
   ): Promise<{ steered?: { jobId: string; spaceId: string; chatId: string; title: string } }> {
     const job = await runningJob(familiar)
     if (job?.chatId) {
+      if (classifyActiveJobMessage(queued) === 'question') {
+        await chat.hydrateConversation(threadId)
+        const context = linesSinceReply(threadId) + activeJobContext(job)
+        await sendAsTyped(threadId, { ...queued, agentPrompt: context + queued.agentPrompt })
+        return {}
+      }
       await append(threadId, {
         id: queued.id,
         role: 'user',
@@ -325,8 +372,39 @@ export function useSquadThreads(): SquadThreadsApi {
           assigneeLabel: nameOf(familiar)
         })
       }
-      await sendAsTyped(job.chatId, { ...queued, id: crypto.randomUUID(), pinClaimHandled: true })
+      const forwardedId = crypto.randomUUID()
+      const jobStreaming = chat.isStreamingFor(job.chatId)
+      await sendAsTyped(job.chatId, { ...queued, id: forwardedId, pinClaimHandled: true })
       await postLine(jobLine(job, 'steered', { note: queued.text }))
+      const ackModel = resolveJobModelLabel(job.agentId ?? job.agent)
+      const ackText = formatSteerAck(job.title, jobStreaming)
+      await append(threadId, {
+        id: crypto.randomUUID(),
+        role: 'agent',
+        content: ackText,
+        timestamp: new Date().toISOString(),
+        ...(ackModel ? { agentLabel: ackModel } : {}),
+        parts: [
+          { type: 'text', text: ackText },
+          {
+            type: 'squad-job-link',
+            jobId: job.id,
+            spaceId: job.spaceId,
+            chatId: job.chatId,
+            title: job.title
+          }
+        ]
+      })
+      pendingSteers.set(forwardedId, {
+        threadId,
+        familiar,
+        jobId: job.id,
+        spaceId: job.spaceId,
+        chatId: job.chatId,
+        title: job.title,
+        ...(ackModel ? { modelLabel: ackModel } : {})
+      })
+      pendingSteerCount.value = pendingSteers.size
       return {
         steered: { jobId: job.id, spaceId: job.spaceId, chatId: job.chatId, title: job.title }
       }
@@ -406,9 +484,15 @@ export function useSquadThreads(): SquadThreadsApi {
     const threadOf = familiarOfThread(convKey)
     // In a Familiar's own thread, `!` itself is just a message to it; `!another` goes there.
     if (threadOf && convKey && (!addressed || addressed.familiar === threadOf)) {
-      if (!(await runningJob(threadOf))) {
+      const job = await runningJob(threadOf)
+      if (!job) {
         const context = linesSinceReply(convKey)
         if (context) queued.agentPrompt = context + queued.agentPrompt
+        return false
+      }
+      if (classifyActiveJobMessage(queued) === 'question') {
+        const context = linesSinceReply(convKey) + activeJobContext(job)
+        queued.agentPrompt = context + queued.agentPrompt
         return false
       }
       await sendToThread(threadOf, convKey, queued)
@@ -531,6 +615,46 @@ export function useSquadThreads(): SquadThreadsApi {
     }
   }
 
+  async function relaySteerReplies(jobChatId: string): Promise<void> {
+    const messages = chat.getMessagesFor(jobChatId)
+    for (const [forwardedId, pending] of [...pendingSteers.entries()]) {
+      if (pending.chatId !== jobChatId) continue
+      const at = messages.findIndex((m) => m.id === forwardedId)
+      if (at === -1) continue
+      const after = messages.slice(at + 1)
+      const nextUser = after.findIndex((m) => m.role === 'user')
+      const turn = nextUser === -1 ? after : after.slice(0, nextUser)
+      if (turn.some((m) => m.streaming)) continue
+      const raw = turn
+        .filter((m) => m.role === 'agent' && m.content.trim())
+        .map((m) => m.content.trim())
+        .join('\n\n')
+      if (!raw && nextUser === -1) continue
+      pendingSteers.delete(forwardedId)
+      pendingSteerCount.value = pendingSteers.size
+      const { text } = summarizeSteerReply(raw)
+      if (!text) continue
+      await append(pending.threadId, {
+        id: crypto.randomUUID(),
+        role: 'agent',
+        content: text,
+        timestamp: new Date().toISOString(),
+        ...(pending.modelLabel ? { agentLabel: pending.modelLabel } : {}),
+        parts: [
+          { type: 'text', text },
+          {
+            type: 'squad-job-link',
+            jobId: pending.jobId,
+            spaceId: pending.spaceId,
+            chatId: pending.chatId,
+            title: pending.title
+          }
+        ]
+      })
+      void maybeCompact(pending.threadId)
+    }
+  }
+
   async function reloadIfStale(threadId: string): Promise<void> {
     if (!staleAfterCompaction.has(threadId) || chat.isStreamingFor(threadId)) return
     staleAfterCompaction.delete(threadId)
@@ -594,6 +718,29 @@ export function useSquadThreads(): SquadThreadsApi {
           void reloadIfStale(id).then(() => maybeCompact(id))
         }
       }
+    )
+    // Relay concise textual replies from steered job chats back into the Familiar's thread
+    // once the job chat's turn settles.
+    watch(
+      () => {
+        void pendingSteerCount.value
+        const watchedChatIds = [...new Set([...pendingSteers.values()].map((s) => s.chatId))]
+        return watchedChatIds.map((id) => ({
+          id,
+          idle: !chat.isStreamingFor(id),
+          count: chat.getMessagesFor(id).length
+        }))
+      },
+      (states) => {
+        for (const s of states) {
+          if (s.idle) {
+            relaySteerReplies(s.id).catch((err) =>
+              console.warn('[squad] relaying steered reply failed:', err)
+            )
+          }
+        }
+      },
+      { deep: true }
     )
   }
 

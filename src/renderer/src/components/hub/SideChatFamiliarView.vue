@@ -22,14 +22,24 @@
       @reset="popoverResize.resetSize()"
     />
     <header class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-2">
-      <FamiliarAvatar
+      <div
         v-if="familiar"
-        :look="squadLook(familiar)"
-        :expression="expression"
-        :size="28"
-        :badge="false"
-        :seed="familiar.id"
-      />
+        class="relative shrink-0"
+      >
+        <FamiliarAvatar
+          :look="squadLook(familiar)"
+          :expression="expression"
+          :size="28"
+          :badge="false"
+          :seed="familiar.id"
+        />
+        <span
+          v-if="isLiveWorking"
+          data-testid="sidechat-live-pulse"
+          class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-primary ring-2 ring-default animate-pulse"
+          aria-hidden="true"
+        />
+      </div>
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5">
           <h2 class="type-item-title truncate text-highlighted">
@@ -182,6 +192,9 @@ const presented = computed(() =>
   })
 )
 const expression = computed<FamiliarExpression>(() => presented.value.expression)
+const isLiveWorking = computed(
+  () => Boolean(status.value?.job) || status.value?.state === 'working'
+)
 const statusToneClass = computed(() => familiarToneTextClass(presented.value.tone))
 
 const controls = useFamiliarControls(
@@ -193,7 +206,7 @@ const controls = useFamiliarControls(
 provideChatEmbed({
   embedded: true,
   popover: true,
-  hideFamiliarAvatars: true,
+  hideFamiliarAvatars: false,
   familiarExpression: expression
 })
 

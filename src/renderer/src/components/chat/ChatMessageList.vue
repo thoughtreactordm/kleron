@@ -6,8 +6,17 @@
     <USeparator
       v-if="row.time.day"
       :label="row.time.day"
+      data-testid="chat-day-divider"
       class="py-2"
       :ui="{ label: 'text-xs font-medium text-muted' }"
+    />
+    <USeparator
+      v-else-if="row.time.time && familiar"
+      :label="row.time.time"
+      :title="row.time.full"
+      data-testid="chat-time-divider"
+      class="py-1.5"
+      :ui="{ label: 'type-micro tabular-nums text-dimmed', border: 'border-default/50' }"
     />
     <p
       v-if="row.time.time && !familiar"
@@ -54,7 +63,11 @@ import type {
 } from '@renderer/composables/useMessageSegments'
 import { foldStopMarkers, type StopMarkKind } from '@renderer/utils/conversationHistory'
 import { timeMarks, type TimeMark } from '@renderer/utils/chatTimeMarks'
-import { foldSquadFeedRows, type SquadFeedRow } from '@shared/familiar/squadFeed'
+import {
+  SQUAD_FEED_TIME_GAP_MS,
+  foldSquadFeedRows,
+  type SquadFeedRow
+} from '@shared/familiar/squadFeed'
 import type { AnswerVersions } from '@shared/chatDb'
 import { isJobLineMessage, type SquadRosterEntry } from '@shared/familiar/squadThread'
 import type { ChatMessage } from '../../types'
@@ -79,7 +92,9 @@ const rows = computed(() => {
   const marks: TimeMark[] = props.timestamps
     ? timeMarks(
         feedRows.map((r) => r.msg),
-        isJobLineMessage
+        props.familiar ? () => false : isJobLineMessage,
+        undefined,
+        props.familiar ? SQUAD_FEED_TIME_GAP_MS : undefined
       )
     : []
   return feedRows.map((r, i) => ({ ...r, time: marks[i] ?? {} }))

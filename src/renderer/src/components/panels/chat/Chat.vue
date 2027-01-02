@@ -736,7 +736,7 @@
               showHubWelcome
                 ? ''
                 : scrollEdgeFadeMask(scrolledFromTop, scrolledFromBottom, {
-                    bottom: showPerchedCompanion ? 'deep' : 'default'
+                    bottom: 'default'
                   }),
               showRolodex ? 'ms-4' : ''
             ]"
@@ -745,10 +745,7 @@
              height (see the auto-scroll block in <script>). -->
             <div
               ref="scrollContentRef"
-              :class="[
-                showHubWelcome ? 'flex min-h-full flex-col' : '',
-                showPerchedCompanion ? 'pb-24' : ''
-              ]"
+              :class="showHubWelcome ? 'flex min-h-full flex-col' : ''"
             >
               <!-- Centered Calm Pulse empty state with the real opaque Hub composer inline. -->
               <Transition
@@ -965,48 +962,24 @@
           data-tour-id="chat-bar"
           @paste="onPaste"
         >
-          <!-- Perched Familiar companion + generous soft fade anchored to the dock's top edge -->
-          <div
-            v-if="showPerchedCompanion && threadFamiliar"
-            class="pointer-events-none absolute inset-x-0 bottom-full z-10 flex justify-center"
-            data-familiar-perched-companion
-          >
-            <div
-              class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-default via-default/85 to-transparent"
-              aria-hidden="true"
-            />
-            <FamiliarAvatar
-              class="relative z-10 -mb-6"
-              :look="squadLook(threadFamiliar)"
-              :expression="perchedExpression"
-              :size="88"
-              :badge="false"
-              :gaze="320"
-              :seed="threadFamiliar.id"
-            />
-          </div>
-
           <UButton
             v-if="showJumpToLatest"
             icon="i-tabler-arrow-down"
             color="neutral"
             variant="outline"
             aria-label="Jump to latest"
-            class="absolute bottom-full z-20 mb-2 rounded-full bg-default shadow-sm"
-            :class="showPerchedCompanion ? 'right-4' : 'left-1/2 -translate-x-1/2'"
+            class="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 rounded-full bg-default shadow-sm"
             @click="followThread({ smooth: true })"
           />
 
           <div
             class="relative z-10 w-full"
             :class="
-              showPerchedCompanion
-                ? 'border-t border-default/60 bg-default px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
-                : embedded && !popover
-                  ? 'mx-auto max-w-5xl px-6 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]'
-                  : embedded
-                    ? 'px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
-                    : 'border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              embedded && !popover
+                ? 'mx-auto max-w-5xl px-6 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+                : embedded
+                  ? 'border-t border-default/60 bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+                  : 'border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
             "
           >
             <ReuseComposer :inline="false" />
@@ -1047,7 +1020,7 @@ import {
   type RolodexMark
 } from '@renderer/composables/useChatRolodex'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
-import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
+import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import SquadThreadHeader from '@renderer/components/chat/squad/SquadThreadHeader.vue'
 import FamiliarLibraryView from '@renderer/components/chat/squad/FamiliarLibraryView.vue'
@@ -1059,7 +1032,6 @@ import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import BugDiagnosisSessionHeader from '@renderer/components/chat/bugReport/BugDiagnosisSessionHeader.vue'
 import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
-import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { atHub } from '@renderer/composables/hubState'
 import { useHubNewProject } from '@renderer/composables/useHubNewProject'
 import { useHubVault } from '@renderer/composables/useHubVault'
@@ -1145,12 +1117,7 @@ const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const projectGit = useProjectGitStore()
 // When embedded (the Hub's chat), render a streamlined chrome.
-const {
-  embedded,
-  popover = false,
-  hideFamiliarAvatars = false,
-  familiarExpression
-} = useChatEmbed()
+const { embedded, popover = false, hideFamiliarAvatars = false } = useChatEmbed()
 
 /** Global chat spacing density (tight = 1×, cozy = 1.5×, spacious = 2×). */
 const chatDensity = computed(() => (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy')
@@ -1687,15 +1654,6 @@ const threadTab = ref<'chat' | 'library'>('chat')
 const showThreadLibrary = computed(() =>
   Boolean(threadFamiliar.value && !popover && threadTab.value === 'library')
 )
-const showPerchedCompanion = computed(() => Boolean(embedded && threadFamiliar.value))
-const perchedExpression = computed<FamiliarExpression>(() => {
-  if (convIsStreaming.value) return 'working'
-  if (familiarExpression?.value) return familiarExpression.value
-  const f = threadFamiliar.value
-  if (!f) return 'idle'
-  const status = squadStatus.statusFor(f.id)
-  return squadExpression(status?.state ?? (f.on ? 'idle' : 'off'))
-})
 watch(
   () => threadFamiliar.value?.id,
   (id) => {

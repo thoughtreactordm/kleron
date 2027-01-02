@@ -201,7 +201,7 @@ const props = defineProps<{
   cancelled?: boolean
   /** In a squad job's chat, the Familiar this message steered. */
   steeredBy?: string
-  /** In a Familiar's thread, a quiet context line (e.g. `Steered WS43-12`). */
+  /** In a Familiar's thread, a quiet context line (e.g. `Sent to WS43-12`). */
   userContext?: string
   answers?: AnswerVersions
   answersSettled?: boolean

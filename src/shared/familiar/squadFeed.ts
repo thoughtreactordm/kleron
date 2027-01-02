@@ -40,7 +40,7 @@ export interface SquadFeedRow<T extends SquadFeedMessageLike, M = unknown> {
   jobSteps?: SquadJobLine[]
   /**
    * For a user message that steered a running job: a quiet context label
-   * (e.g. `Steered WS43-12 · Resizable familiar popover`).
+   * (e.g. `Sent to WS43-12 · Resizable familiar popover`).
    */
   userContext?: string
   /**
@@ -126,14 +126,98 @@ function modelKeyOf<T extends SquadFeedMessageLike, M>(row: SquadFeedRow<T, M>):
   return label ? label.toLowerCase() : null
 }
 
+export const SQUAD_FEED_TIME_GAP_MS = 20 * 60 * 1000
+
+const CODE_OR_PATH_RE =
+  /`|(?:^|\s)[\w.-]+\/[\w./-]+|\.(?:ts|tsx|js|jsx|vue|md|json|css|scss|html|py|rs|go|sh|ya?ml)\b/i
+
+const GREETING_OR_ACK_RE =
+  /^(?:hi|hey|hello|yo|morning|afternoon|evening|thanks|thank you|thx|ty|cheers|nice|cool|awesome|great|got it|sounds good|ok|okay|noted|perfect|lgtm)[\s!.,?]*$/i
+
+const STEER_LEAD_RE =
+  /^(?:also|actually|wait|hold on|stop|skip|don't|do not|dont|never|please|can you|could you|would you|will you|make sure|remember|try|use|add|fix|change|update|remove|delete|drop|keep|check|run|test|push|open|work|take|pick|focus|ignore|switch|revert|leave|instead|include|cover|handle|avoid|prefer|rename|move|refactor|split|merge|commit|ship|deploy|build|install)\b/i
+
+const QUESTION_LEAD_RE =
+  /^(?:what|what's|whats|why|how|how's|hows|who|when|where|which|is|are|do|does|did|have|has|any)\b/i
+
+/**
+ * Classifies a message sent to a Familiar while it has an active job:
+ * - `'question'`: brief greeting or informational question answered directly in the Familiar thread
+ *   without interrupting the running job.
+ * - `'steer'`: directive, work request, code/path reference, or pinned context forwarded to the job.
+ */
+export function classifyActiveJobMessage(input: {
+  text?: string
+  parts?: readonly { type: string }[]
+}): 'question' | 'steer' {
+  if (input.parts && input.parts.length > 0) return 'steer'
+  const text = (input.text ?? '').trim()
+  if (!text) return 'steer'
+  if (CODE_OR_PATH_RE.test(text)) return 'steer'
+  if (GREETING_OR_ACK_RE.test(text)) return 'question'
+  if (STEER_LEAD_RE.test(text)) return 'steer'
+  if (text.endsWith('?') && QUESTION_LEAD_RE.test(text)) return 'question'
+  return 'steer'
+}
+
+/** First-person in-thread acknowledgment posted when a user message steers a running job. */
+export function formatSteerAck(jobTitle: string, streaming: boolean): string {
+  return streaming
+    ? `Passed that along to **${jobTitle}** — I'll pick it up at my next step and share the update here.`
+    : `Passed that along to **${jobTitle}** — I'll share the update here once it lands.`
+}
+
+/** Trims a job chat's textual reply into a concise in-thread relay without tool transcripts. */
+export function summarizeSteerReply(
+  raw: string,
+  maxChars = 500
+): { text: string; truncated: boolean } {
+  const normalized = raw.trim().replace(/\n{3,}/g, '\n\n')
+  if (!normalized) return { text: '', truncated: false }
+  if (normalized.length <= maxChars) return { text: normalized, truncated: false }
+
+  const slice = normalized.slice(0, maxChars)
+  const paraBreak = slice.lastIndexOf('\n\n')
+  if (paraBreak >= Math.floor(maxChars * 0.45)) {
+    return { text: `${slice.slice(0, paraBreak).trimEnd()}…`, truncated: true }
+  }
+  const sentenceBreak = Math.max(
+    slice.lastIndexOf('. '),
+    slice.lastIndexOf('! '),
+    slice.lastIndexOf('? ')
+  )
+  if (sentenceBreak >= Math.floor(maxChars * 0.45)) {
+    return { text: `${slice.slice(0, sentenceBreak + 1).trimEnd()}…`, truncated: true }
+  }
+  const wordBreak = slice.lastIndexOf(' ')
+  const cut = wordBreak >= Math.floor(maxChars * 0.5) ? slice.slice(0, wordBreak) : slice
+  return { text: `${cut.trimEnd()}…`, truncated: true }
+}
+
+function exceededTimeGap(prevTs: string, curTs: string, gapMs: number): boolean {
+  const prevMs = Date.parse(prevTs)
+  const curMs = Date.parse(curTs)
+  if (Number.isNaN(prevMs) || Number.isNaN(curMs)) return false
+  if (new Date(prevMs).toDateString() !== new Date(curMs).toDateString()) return true
+  return curMs - prevMs >= gapMs
+}
+
+export interface FoldSquadFeedOptions {
+  /** Minimum elapsed ms between two consecutive Familiar posts that breaks grouping. */
+  timeGapMs?: number
+}
+
 /**
  * Folds thread rows into groups. Steered job lines attach to the user message before them; job
  * lines sharing a `jobId` collapse into one row showing the latest event, with the full sequence
- * in `jobSteps`; `grouped` marks a Familiar item that follows one on the same model.
+ * in `jobSteps`; `grouped` marks a Familiar item that follows one on the same model within the
+ * time-gap threshold on the same day.
  */
 export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
-  rows: readonly { msg: T; mark?: M }[]
+  rows: readonly { msg: T; mark?: M }[],
+  opts: FoldSquadFeedOptions = {}
 ): SquadFeedRow<T, M>[] {
+  const timeGapMs = opts.timeGapMs ?? SQUAD_FEED_TIME_GAP_MS
   const out: SquadFeedRow<T, M>[] = []
 
   for (const row of rows) {
@@ -141,7 +225,7 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
     const prev = out[out.length - 1]
 
     if (line?.event === 'steered' && prev && prev.msg.role === 'user') {
-      prev.userContext = `Steered ${line.title}`
+      prev.userContext = `Sent to ${line.title}`
       continue
     }
 
@@ -199,8 +283,9 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
     const curModel = modelKeyOf(cur)
     if (prev && isFamiliarSpeaker(prev.msg)) {
       const modelChanged = activeModel !== null && curModel !== null && curModel !== activeModel
-      cur.grouped = !modelChanged
-      if (curModel !== null) activeModel = curModel
+      const timeBroken = exceededTimeGap(prev.msg.timestamp, cur.msg.timestamp, timeGapMs)
+      cur.grouped = !modelChanged && !timeBroken
+      activeModel = timeBroken ? curModel : (curModel ?? activeModel)
     } else {
       cur.grouped = false
       activeModel = curModel
