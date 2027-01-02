@@ -75,7 +75,7 @@
       <!-- eslint-disable vue/no-v-html -- renderMarkdown, as the thread renders the same reply -->
       <div
         v-else-if="replyHtml"
-        class="chat-markdown max-h-40 overflow-hidden text-sm leading-relaxed mask-b-from-70%"
+        class="chat-markdown chat-table-no-fold max-h-40 overflow-hidden text-sm leading-relaxed mask-b-from-70%"
         v-html="replyHtml"
       />
       <!-- eslint-enable vue/no-v-html -->

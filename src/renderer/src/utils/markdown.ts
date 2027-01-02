@@ -1,3 +1,4 @@
+import { defineChatTableClamp } from './chatTableClamp'
 import { createReportBudget, serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
 import MarkdownIt from 'markdown-it'
@@ -66,6 +67,8 @@ const wikiMd = new MarkdownIt({
   .use(wikilinkPlugin)
 
 const renderers = [md, mdDocs, mdFamiliar, wikiMd]
+
+defineChatTableClamp()
 
 function installFenceLangAttr(renderer: MarkdownIt): void {
   const defaultFence =
@@ -145,15 +148,59 @@ function injectCodeCopyButtons(html: string): string {
     .replace(/<\/pre>/g, '</pre></div>')
 }
 
+/** Characters of one word that stay together in a table cell. */
+const MAX_UNBROKEN = 24
+/** A cell with more text than this keeps a readable width instead of one word per line. */
+const LONG_CELL = 20
+
+/** Cut a word where it reads best: after a path separator, else after a dot or dash, else anywhere. */
+function breakWord(word: string): string {
+  const chars = word.match(/&[#\w]+;|[^]/gu) ?? []
+  const long = chars.length > MAX_UNBROKEN
+  const pieces = ['']
+  let run = 0
+  chars.forEach((char, i) => {
+    pieces[pieces.length - 1] += char
+    run++
+    const left = chars.length - 1 - i
+    const atSeparator = /[/\\_]/.test(char) && !/[/\\_]/.test(chars[i + 1] ?? '')
+    // Not before the last few characters, so a file's extension stays with its name.
+    const tooLong = long && left > 5 && run > MAX_UNBROKEN / 2
+    const atLimit = tooLong && (/[.-]/.test(char) || run >= MAX_UNBROKEN)
+    if (left === 0 || !(atSeparator || atLimit)) return
+    pieces.push('')
+    run = 0
+  })
+  // Browsers break after any hyphen, which splits dates and names like `option-1`.
+  return pieces
+    .map((p) => (/\d-|-\d/.test(p) ? `<span class="whitespace-nowrap">${p}</span>` : p))
+    .join('<wbr>')
+}
+
+/**
+ * A column is never narrower than its longest word, so a path, URL or ID would push the table into
+ * scrolling. `<wbr>` lets those wrap and adds nothing to copied text.
+ */
+function fitCells(table: string): string {
+  return table
+    .replace(/<(t[hd])\b([^>]*)>([^]*?)<\/\1>/g, (cell, tag, attrs, content: string) =>
+      content.replace(/<[^>]*>/g, '').length > LONG_CELL
+        ? `<${tag}${attrs} data-long>${content}</${tag}>`
+        : cell
+    )
+    .replace(/(<[^>]*>)|([^\s<]{8,})/g, (word, htmlTag?: string) => htmlTag ?? breakWord(word))
+}
+
 /**
  * Wrap rendered GFM tables in an overflow-x scroll container so wide tables scroll horizontally
  * instead of crushing columns, and rounded borders clip cleanly (CSS `border-collapse: collapse`
- * ignores `border-radius`).
+ * ignores `border-radius`). `chat-table-clamp` folds long tables (see `chatTableClamp.ts`).
  */
 function wrapTables(html: string): string {
   return html
-    .replace(/<table\b([^>]*)>/g, '<div class="chat-table-wrapper"><table$1>')
-    .replace(/<\/table>/g, '</table></div>')
+    .replace(/<table\b[^]*?<\/table>/g, fitCells)
+    .replace(/<table\b([^>]*)>/g, '<chat-table-clamp><div class="chat-table-wrapper"><table$1>')
+    .replace(/<\/table>/g, '</table></div></chat-table-clamp>')
 }
 
 export function renderMarkdownPlain(text: string): string {
