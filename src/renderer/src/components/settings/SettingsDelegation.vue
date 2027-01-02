@@ -20,17 +20,15 @@
       "
       class="space-y-6"
     >
-      <UFormField
+      <SettingsField
         v-show="vis('agents.delegator.enabled')"
-        :label="label('agents.delegator.enabled')"
-        :description="desc('agents.delegator.enabled')"
+        setting-key="agents.delegator.enabled"
       >
         <USwitch v-model="delegatorEnabled" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.defaultDelegate')"
-        :label="label('agents.delegator.defaultDelegate')"
-        :description="desc('agents.delegator.defaultDelegate')"
+        setting-key="agents.delegator.defaultDelegate"
       >
         <USelectMenu
           v-model="delegatorDefaultDelegate"
@@ -42,11 +40,10 @@
           :disabled="!delegatorEnabled"
           class="w-64"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.assertiveness')"
-        :label="label('agents.delegator.assertiveness')"
-        :description="desc('agents.delegator.assertiveness')"
+        setting-key="agents.delegator.assertiveness"
       >
         <SettingControl
           setting-key="agents.delegator.assertiveness"
@@ -54,11 +51,10 @@
           :disabled="!delegatorEnabled"
           width-class="w-64"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.playbookWikiDoc')"
-        :label="label('agents.delegator.playbookWikiDoc')"
-        :description="desc('agents.delegator.playbookWikiDoc')"
+        setting-key="agents.delegator.playbookWikiDoc"
       >
         <USelectMenu
           v-model="delegatorPlaybookWikiDoc"
@@ -72,21 +68,19 @@
           class="w-64"
           @create="onCreatePlaybookWikiDoc"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.allowBash')"
-        :label="label('agents.delegator.allowBash')"
-        :description="desc('agents.delegator.allowBash')"
+        setting-key="agents.delegator.allowBash"
       >
         <USwitch
           v-model="delegatorAllowBash"
           :disabled="!delegatorEnabled"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.commandAllowlist')"
-        :label="label('agents.delegator.commandAllowlist')"
-        :description="desc('agents.delegator.commandAllowlist')"
+        setting-key="agents.delegator.commandAllowlist"
       >
         <div class="flex flex-col gap-2">
           <UInputTags
@@ -109,42 +103,38 @@
             </UButton>
           </div>
         </div>
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.timeoutMinutes')"
-        :label="label('agents.delegator.timeoutMinutes')"
-        :description="desc('agents.delegator.timeoutMinutes')"
+        setting-key="agents.delegator.timeoutMinutes"
       >
         <SettingControl
           setting-key="agents.delegator.timeoutMinutes"
           :disabled="!delegatorEnabled"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.idleTimeoutSeconds')"
-        :label="label('agents.delegator.idleTimeoutSeconds')"
-        :description="desc('agents.delegator.idleTimeoutSeconds')"
+        setting-key="agents.delegator.idleTimeoutSeconds"
       >
         <SettingControl
           setting-key="agents.delegator.idleTimeoutSeconds"
           :disabled="!delegatorEnabled"
           :format-value="(v) => (v === 0 ? 'Off' : `${v}s`)"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.maxIterations')"
-        :label="label('agents.delegator.maxIterations')"
-        :description="desc('agents.delegator.maxIterations')"
+        setting-key="agents.delegator.maxIterations"
       >
         <SettingControl
           setting-key="agents.delegator.maxIterations"
           :disabled="!delegatorEnabled"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.onStop')"
-        :label="label('agents.delegator.onStop')"
-        :description="desc('agents.delegator.onStop')"
+        setting-key="agents.delegator.onStop"
       >
         <SettingControl
           setting-key="agents.delegator.onStop"
@@ -152,40 +142,37 @@
           :disabled="!delegatorEnabled"
           width-class="w-64"
         />
-      </UFormField>
+      </SettingsField>
       <!-- Budgets and the route preview belong to the Delegator, not one profile. -->
-      <UFormField
+      <SettingsField
         v-show="vis('agents.delegator.router.sessionBudgetUsd')"
-        :label="label('agents.delegator.router.sessionBudgetUsd')"
-        :description="desc('agents.delegator.router.sessionBudgetUsd')"
+        setting-key="agents.delegator.router.sessionBudgetUsd"
       >
         <SettingControl
           setting-key="agents.delegator.router.sessionBudgetUsd"
           :disabled="!delegatorEnabled"
           width-class="w-32"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.router.dailyBudgetUsd')"
-        :label="label('agents.delegator.router.dailyBudgetUsd')"
-        :description="desc('agents.delegator.router.dailyBudgetUsd')"
+        setting-key="agents.delegator.router.dailyBudgetUsd"
       >
         <SettingControl
           setting-key="agents.delegator.router.dailyBudgetUsd"
           :disabled="!delegatorEnabled"
           width-class="w-32"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.delegator.router.exposePreviewTool')"
-        :label="label('agents.delegator.router.exposePreviewTool')"
-        :description="desc('agents.delegator.router.exposePreviewTool')"
+        setting-key="agents.delegator.router.exposePreviewTool"
       >
         <USwitch
           v-model="exposePreviewTool"
           :disabled="!delegatorEnabled"
         />
-      </UFormField>
+      </SettingsField>
     </div>
   </SettingsSection>
 </template>
@@ -205,13 +192,14 @@ import { DELEGATE_BRAND_OF_AGENT } from '@shared/delegate/route'
 import { agentBrandLabel } from '@shared/agentBrands'
 import type { AgentBrand } from '@shared/adapters/types'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

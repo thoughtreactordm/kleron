@@ -40,9 +40,10 @@ describe('settings descriptions', () => {
     const offenders: string[] = []
     for (const file of readdirSync(SETTINGS_DIR).filter((f) => f.endsWith('.vue'))) {
       const source = readFileSync(join(SETTINGS_DIR, file), 'utf8')
-      for (const [tag] of source.matchAll(/<UFormField\b[^>]*?>/gs)) {
-        const key = tag.match(/:label="label\('([^']+)'\)"/)?.[1]
-        if (key && !ALLOWED_KEYS.has(key) && /\sdescription="/.test(tag)) {
+      for (const [tag] of source.matchAll(/<(?:UFormField|SettingsField)\b[^>]*?>/gs)) {
+        const key =
+          tag.match(/:label="label\('([^']+)'\)"/)?.[1] ?? tag.match(/\bsetting-key="([^"]+)"/)?.[1]
+        if (key && !ALLOWED_KEYS.has(key) && /\s(?:description|help)="[^"]+"/.test(tag)) {
           offenders.push(`${file}: ${key}`)
         }
       }

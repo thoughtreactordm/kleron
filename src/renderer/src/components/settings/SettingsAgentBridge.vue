@@ -10,27 +10,24 @@
       "
       class="space-y-6"
     >
-      <UFormField
+      <SettingsField
         v-show="vis('agents.mcp.enabled')"
-        :label="label('agents.mcp.enabled')"
-        :description="desc('agents.mcp.enabled')"
+        setting-key="agents.mcp.enabled"
       >
         <USwitch v-model="agentsMcpEnabled" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.mcp.interactionTimeoutMinutes')"
-        :label="label('agents.mcp.interactionTimeoutMinutes')"
-        :description="desc('agents.mcp.interactionTimeoutMinutes')"
+        setting-key="agents.mcp.interactionTimeoutMinutes"
       >
         <SettingControl setting-key="agents.mcp.interactionTimeoutMinutes" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-show="vis('agents.mcp.interactionAckSeconds')"
-        :label="label('agents.mcp.interactionAckSeconds')"
-        :description="desc('agents.mcp.interactionAckSeconds')"
+        setting-key="agents.mcp.interactionAckSeconds"
       >
         <SettingControl setting-key="agents.mcp.interactionAckSeconds" />
-      </UFormField>
+      </SettingsField>
     </div>
 
     <div
@@ -39,10 +36,7 @@
     >
       <p class="type-section-label text-muted mb-4">Tool Permissions</p>
       <div class="space-y-6">
-        <UFormField
-          :label="label('agents.mcp.alwaysAllow')"
-          :description="desc('agents.mcp.alwaysAllow')"
-        >
+        <SettingsField setting-key="agents.mcp.alwaysAllow">
           <div class="flex flex-col gap-2">
             <UInputTags
               v-model="alwaysAllow"
@@ -63,7 +57,7 @@
               </UButton>
             </div>
           </div>
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -79,36 +73,33 @@
     >
       <p class="type-section-label text-muted mb-4">Browser Permissions</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('agents.preview.control')"
-          :label="label('agents.preview.control')"
-          :description="desc('agents.preview.control')"
+          setting-key="agents.preview.control"
         >
           <USwitch
             v-model="agentsPreviewControl"
             :disabled="!agentsMcpEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('agents.preview.allowEvaluate')"
-          :label="label('agents.preview.allowEvaluate')"
-          :description="desc('agents.preview.allowEvaluate')"
+          setting-key="agents.preview.allowEvaluate"
         >
           <USwitch
             v-model="agentsPreviewAllowEvaluate"
             :disabled="!agentsMcpEnabled || !agentsPreviewControl"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('agents.preview.allowInput')"
-          :label="label('agents.preview.allowInput')"
-          :description="desc('agents.preview.allowInput')"
+          setting-key="agents.preview.allowInput"
         >
           <USwitch
             v-model="agentsPreviewAllowInput"
             :disabled="!agentsMcpEnabled || !agentsPreviewControl"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -127,6 +118,7 @@ import { computed } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { itemsMatching } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
 
@@ -134,7 +126,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 // A search hit on one server's name shows the list with just that server.
 const mcpServerMatched = computed(() => !!itemsMatching(props.filter, 'bridge')?.size)
 

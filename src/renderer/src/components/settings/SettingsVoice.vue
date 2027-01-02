@@ -1,13 +1,12 @@
 <template>
   <SettingsSection section="voice">
     <div class="space-y-6">
-      <UFormField
+      <SettingsField
         v-show="vis('chat.speech.enabled')"
-        :label="label('chat.speech.enabled')"
-        :description="desc('chat.speech.enabled')"
+        setting-key="chat.speech.enabled"
       >
         <USwitch v-model="chatSpeechEnabled" />
-      </UFormField>
+      </SettingsField>
     </div>
 
     <div
@@ -24,27 +23,24 @@
     >
       <p class="type-section-label text-muted mb-4">Read Aloud</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.speech.tts.enabled')"
-          :label="label('chat.speech.tts.enabled')"
-          :description="desc('chat.speech.tts.enabled')"
+          setting-key="chat.speech.tts.enabled"
         >
           <USwitch v-model="chatSpeechTtsEnabled" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.speech.tts.provider')"
-          :label="label('chat.speech.tts.provider')"
-          :description="desc('chat.speech.tts.provider')"
+          setting-key="chat.speech.tts.provider"
         >
           <SettingControl
             setting-key="chat.speech.tts.provider"
             :items="ttsProviderItems"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.speech.tts.voice')"
-          :label="label('chat.speech.tts.voice')"
-          :description="desc('chat.speech.tts.voice')"
+          setting-key="chat.speech.tts.voice"
           :error="voicesError"
         >
           <USelectMenu
@@ -56,17 +52,16 @@
             :ui="{ content: 'min-w-72', viewport: 'max-h-60' }"
             class="w-64"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.speech.tts.rate')"
-          :label="label('chat.speech.tts.rate')"
-          :description="desc('chat.speech.tts.rate')"
+          setting-key="chat.speech.tts.rate"
         >
           <SettingControl
             setting-key="chat.speech.tts.rate"
             :format-value="(v) => `${v.toFixed(2)}×`"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -86,28 +81,26 @@
     >
       <p class="type-section-label text-muted mb-4">Dictation</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.speech.stt.enabled')"
-          :label="label('chat.speech.stt.enabled')"
-          :description="desc('chat.speech.stt.enabled')"
+          setting-key="chat.speech.stt.enabled"
         >
           <USwitch v-model="chatSpeechSttEnabled" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.speech.stt.provider')"
-          :label="label('chat.speech.stt.provider')"
-          :description="desc('chat.speech.stt.provider')"
+          setting-key="chat.speech.stt.provider"
         >
           <SettingControl
             setting-key="chat.speech.stt.provider"
             :items="sttProviderItems"
           />
-        </UFormField>
+        </SettingsField>
         <template v-if="chatSpeechSttProvider === 'whisper'">
-          <UFormField
+          <SettingsField
             v-show="vis('chat.speech.stt.model')"
-            :label="label('chat.speech.stt.model')"
-            :description="desc('chat.speech.stt.model')"
+            setting-key="chat.speech.stt.model"
+            :error="stt.state.status === 'error' ? (stt.state.error ?? undefined) : undefined"
           >
             <div class="flex items-center gap-3">
               <SettingControl
@@ -126,48 +119,45 @@
                 @click="downloadModel"
               />
             </div>
-          </UFormField>
+          </SettingsField>
           <p
-            v-if="modelStatusText && vis('chat.speech.stt.model')"
+            v-if="modelProgressText && vis('chat.speech.stt.model')"
             class="text-xs text-muted -mt-4"
           >
-            {{ modelStatusText }}
+            {{ modelProgressText }}
           </p>
         </template>
-        <UFormField
+        <SettingsField
           v-show="vis('chat.speech.stt.language')"
-          :label="label('chat.speech.stt.language')"
-          :description="desc('chat.speech.stt.language')"
+          setting-key="chat.speech.stt.language"
         >
           <UInput
             v-model="chatSpeechSttLanguage"
             placeholder="auto"
             class="w-32"
           />
-        </UFormField>
+        </SettingsField>
         <template v-if="chatSpeechSttProvider === 'whisper'">
-          <UFormField
+          <SettingsField
             v-show="vis('chat.speech.stt.binaryPath')"
-            :label="label('chat.speech.stt.binaryPath')"
-            :description="desc('chat.speech.stt.binaryPath')"
+            setting-key="chat.speech.stt.binaryPath"
           >
             <UInput
               v-model="chatSpeechSttBinaryPath"
               placeholder="(bundled)"
               class="w-full"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('chat.speech.stt.modelPath')"
-            :label="label('chat.speech.stt.modelPath')"
-            :description="desc('chat.speech.stt.modelPath')"
+            setting-key="chat.speech.stt.modelPath"
           >
             <UInput
               v-model="chatSpeechSttModelPath"
               placeholder="(managed download)"
               class="w-full"
             />
-          </UFormField>
+          </SettingsField>
         </template>
       </div>
     </div>
@@ -183,13 +173,14 @@ import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()
@@ -315,7 +306,7 @@ const sttModelItems = [
 
 const stt = useSpeechToText()
 
-const modelStatusText = computed(() => {
+const modelProgressText = computed(() => {
   if (stt.state.status === 'installing' && stt.state.install) {
     const { received, total, fraction } = stt.state.install
     if (fraction >= 0) {
@@ -324,7 +315,6 @@ const modelStatusText = computed(() => {
     }
     return 'Downloading model…'
   }
-  if (stt.state.status === 'error' && stt.state.error) return stt.state.error
   return ''
 })
 

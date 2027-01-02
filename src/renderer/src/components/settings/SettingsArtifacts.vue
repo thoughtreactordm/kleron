@@ -1,18 +1,16 @@
 <template>
   <SettingsSection section="artifacts">
     <div class="space-y-6">
-      <UFormField
+      <SettingsField
         v-show="vis('artifacts.enabled')"
-        :label="label('artifacts.enabled')"
-        :description="desc('artifacts.enabled')"
+        setting-key="artifacts.enabled"
       >
         <USwitch v-model="artifactsEnabled" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('artifacts.networkAllowlist')"
-        :label="label('artifacts.networkAllowlist')"
-        :description="desc('artifacts.networkAllowlist')"
+        setting-key="artifacts.networkAllowlist"
       >
         <UInputTags
           v-model="artifactNetworkAllowlist"
@@ -21,12 +19,11 @@
           add-on-blur
           class="w-full"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('artifacts.refineExecutor')"
-        :label="label('artifacts.refineExecutor')"
-        :description="desc('artifacts.refineExecutor')"
+        setting-key="artifacts.refineExecutor"
       >
         <USelect
           v-model="artifactRefineExecutor"
@@ -34,12 +31,11 @@
           value-key="value"
           class="w-64"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('artifacts.refineAgent')"
-        :label="label('artifacts.refineAgent')"
-        :description="desc('artifacts.refineAgent')"
+        setting-key="artifacts.refineAgent"
       >
         <div class="flex items-center gap-1">
           <AgentSelector
@@ -57,19 +53,18 @@
             @click="artifactRefineAgent = ''"
           />
         </div>
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('artifacts.codexCloudEnvId')"
-        :label="label('artifacts.codexCloudEnvId')"
-        :description="desc('artifacts.codexCloudEnvId')"
+        setting-key="artifacts.codexCloudEnvId"
       >
         <UInput
           v-model="artifactCodexCloudEnvId"
           placeholder="env_…"
           class="w-72"
         />
-      </UFormField>
+      </SettingsField>
     </div>
   </SettingsSection>
 </template>
@@ -80,13 +75,14 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { EXECUTOR_IDS, EXECUTOR_OPTIONS, executorOption } from '@shared/executors'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

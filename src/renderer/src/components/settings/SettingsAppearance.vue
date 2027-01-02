@@ -37,14 +37,14 @@
           />
 
           <div class="space-y-1">
-            <UFormField
+            <SettingsField
               v-if="syncingDesktop || Boolean(props.filter)"
               v-show="vis('theme.overrides')"
-              :label="label('theme.overrides')"
-              :description="
+              setting-key="theme.overrides"
+              :help="
                 syncingDesktop
                   ? 'Your desktop supplies colors; other overrides still apply.'
-                  : desc('theme.overrides')
+                  : undefined
               "
             >
               <UButton
@@ -59,49 +59,51 @@
                 data-open-theme-editor
                 @click="open(THEME_EDITOR_ITEM)"
               />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-show="vis('appearance.colorMode')"
-              :label="label('appearance.colorMode')"
-              :description="desc('appearance.colorMode')"
+              setting-key="appearance.colorMode"
             >
               <SettingControl
                 setting-key="appearance.colorMode"
                 :items="COLOR_MODE_ITEMS"
               />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-if="isLinux()"
               v-show="vis('theme.colorSource')"
-              :label="label('theme.colorSource')"
-              :description="desc('theme.colorSource')"
+              setting-key="theme.colorSource"
             >
               <NoctaliaControl />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-if="!syncingDesktop"
               v-show="vis('theme.systemAccent')"
-              :label="label('theme.systemAccent')"
-              :description="systemAccentDescription"
+              setting-key="theme.systemAccent"
+              :inline-hint="
+                useSystemAccent && !systemAccent
+                  ? `Your system doesn't report an accent color, so the theme's primary color stays.`
+                  : undefined
+              "
             >
               <USwitch v-model="useSystemAccent" />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-if="!syncingDesktop"
               v-show="vis('theme.darkSurface')"
-              :label="label('theme.darkSurface')"
-              :description="darkSurfaceDescription"
+              setting-key="theme.darkSurface"
+              :help="darkSurfaceDescription"
             >
               <SettingControl
                 setting-key="theme.darkSurface"
                 :items="DARK_SURFACE_ITEMS"
                 :disabled="isLightAppearance || syncingDesktop"
               />
-            </UFormField>
+            </SettingsField>
           </div>
 
           <div
@@ -115,48 +117,46 @@
               Polish
             </h3>
             <div class="space-y-1">
-              <UFormField
+              <SettingsField
                 v-show="vis('appearance.polish.depth')"
-                :label="label('appearance.polish.depth')"
-                :description="desc('appearance.polish.depth')"
+                setting-key="appearance.polish.depth"
               >
                 <USwitch v-model="polishDepth" />
-              </UFormField>
+              </SettingsField>
 
-              <UFormField
+              <SettingsField
                 v-show="vis('appearance.polish.sheen')"
-                :label="label('appearance.polish.sheen')"
-                :description="desc('appearance.polish.sheen')"
+                setting-key="appearance.polish.sheen"
               >
                 <USwitch v-model="polishSheen" />
-              </UFormField>
+              </SettingsField>
 
-              <UFormField
+              <SettingsField
                 v-show="vis('appearance.polish.glass')"
-                :label="label('appearance.polish.glass')"
+                setting-key="appearance.polish.glass"
               >
-                <template #description>
-                  <span class="block">{{ desc('appearance.polish.glass') }}</span>
-                  <span
-                    v-if="glassHelp"
-                    class="mt-1 block text-warning"
-                  >
+                <template
+                  v-if="glassHelp"
+                  #description
+                >
+                  <span class="block text-warning">
                     {{ glassHelp }}
                   </span>
                 </template>
                 <USwitch v-model="polishGlass" />
-              </UFormField>
+              </SettingsField>
 
               <template v-if="polishGlass || Boolean(props.filter)">
-                <UFormField
+                <SettingsField
                   v-show="vis('appearance.polish.glassCanvas')"
-                  :label="label('appearance.polish.glassCanvas')"
+                  setting-key="appearance.polish.glassCanvas"
                 >
-                  <template #description>
-                    <span class="block">{{ desc('appearance.polish.glassCanvas') }}</span>
+                  <template
+                    v-if="glassCanvasHelp"
+                    #description
+                  >
                     <span
-                      v-if="glassCanvasHelp"
-                      class="mt-1 block"
+                      class="block"
                       :class="glassWindowBackingChanged ? 'text-warning' : 'text-dimmed'"
                     >
                       {{ glassCanvasHelp }}
@@ -166,18 +166,17 @@
                     v-model="polishGlassCanvas"
                     :disabled="glassWindow.support === 'unsupported'"
                   />
-                </UFormField>
+                </SettingsField>
 
-                <UFormField
+                <SettingsField
                   v-show="vis('appearance.polish.glassCanvasOpacity')"
-                  :label="label('appearance.polish.glassCanvasOpacity')"
-                  :description="desc('appearance.polish.glassCanvasOpacity')"
+                  setting-key="appearance.polish.glassCanvasOpacity"
                 >
                   <SettingControl
                     setting-key="appearance.polish.glassCanvasOpacity"
                     :disabled="!polishGlassCanvas || glassWindow.support === 'unsupported'"
                   />
-                </UFormField>
+                </SettingsField>
               </template>
             </div>
           </div>
@@ -195,10 +194,10 @@
               Display
             </h3>
             <div class="space-y-1">
-              <UFormField
+              <SettingsField
                 v-show="vis('appearance.panelSpacing')"
                 label="Panel Spacing"
-                description="Gaps between panels, so each is a rounded card. Flush keeps them touching."
+                help="Gaps between panels as rounded cards. Flush keeps panels touching."
               >
                 <USelect
                   v-model="panelSpacing"
@@ -206,37 +205,34 @@
                   value-key="value"
                   class="w-48"
                 />
-              </UFormField>
+              </SettingsField>
 
-              <UFormField
+              <SettingsField
                 v-show="vis('appearance.hubBackdrop')"
-                :label="label('appearance.hubBackdrop')"
-                :description="desc('appearance.hubBackdrop')"
+                setting-key="appearance.hubBackdrop"
               >
                 <SettingControl
                   setting-key="appearance.hubBackdrop"
                   :items="HUB_BACKDROP_ITEMS"
                 />
-              </UFormField>
+              </SettingsField>
 
-              <UFormField
+              <SettingsField
                 v-show="vis('appearance.uiScale')"
-                :label="label('appearance.uiScale')"
-                :description="desc('appearance.uiScale')"
+                setting-key="appearance.uiScale"
               >
                 <SettingControl
                   setting-key="appearance.uiScale"
                   :items="UI_SCALE_ITEMS"
                 />
-              </UFormField>
+              </SettingsField>
 
-              <UFormField
+              <SettingsField
                 v-show="vis('appearance.reduceMotion')"
-                :label="label('appearance.reduceMotion')"
-                :description="desc('appearance.reduceMotion')"
+                setting-key="appearance.reduceMotion"
               >
                 <USwitch v-model="reduceMotion" />
-              </UFormField>
+              </SettingsField>
             </div>
           </div>
         </div>
@@ -279,6 +275,7 @@ import { setPanelSpacing } from '@renderer/theme/panelSpacing'
 import { POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsDrill from './SettingsDrill.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import NoctaliaControl from './theme/NoctaliaControl.vue'
 import ThemeCustomCssSection from './theme/ThemeCustomCssSection.vue'
@@ -292,7 +289,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const customThemesStore = useCustomThemesStore()
@@ -350,11 +347,6 @@ const darkSurfaceDescription = computed(() =>
 )
 
 const useSystemAccent = settingModel('theme.systemAccent')
-const systemAccentDescription = computed(() =>
-  useSystemAccent.value && !systemAccent.value
-    ? "Your system doesn't report an accent color, so the theme's primary color stays."
-    : desc('theme.systemAccent')
-)
 
 // The token editor commits on every keystroke and picker drag frame. The
 // repaint follows the local value at once, and the write waits for a pause.

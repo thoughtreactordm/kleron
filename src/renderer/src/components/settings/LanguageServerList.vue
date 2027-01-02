@@ -43,13 +43,12 @@
       v-if="snapshot?.errors.length"
       #notices
     >
-      <UAlert
+      <SettingsBanner
         v-for="err in snapshot.errors"
         :key="`${err.scope}:${err.message}`"
-        color="error"
-        variant="subtle"
-        icon="i-tabler-file-alert"
-        :title="`${err.scope === 'project' ? 'Project' : 'Your'} lsp.json has an error`"
+        tone="error"
+        placement="none"
+        :title="`${err.scope === 'project' ? 'Project' : 'User'} lsp.json has an error`"
         :description="err.message"
         :actions="[
           {
@@ -198,6 +197,7 @@ import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import { swallowTransient } from '@shared/errorStrategy'
 import InventoryList from './InventoryList.vue'
+import SettingsBanner from './SettingsBanner.vue'
 import StatusDot from './StatusDot.vue'
 import LspEditor from './LspEditor.vue'
 

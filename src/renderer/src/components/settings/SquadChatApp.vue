@@ -2,30 +2,28 @@
   <!-- The Discord page: the switch, then, only while it's on, the bot, the pairing, and whether its
        buttons answer asks. Every row shows under a search: the Squad list already narrowed it. -->
   <div class="space-y-2">
-    <UFormField
+    <SettingsField
       :id="settingRowId('familiar.connector.enabled')"
-      :label="label('familiar.connector.enabled')"
-      :description="desc('familiar.connector.enabled')"
+      setting-key="familiar.connector.enabled"
     >
       <USwitch v-model="enabled" />
-    </UFormField>
+    </SettingsField>
 
     <template v-if="enabled">
-      <UFormField
+      <SettingsField
         :id="settingRowId('familiar.connector.discord.token')"
-        :label="label('familiar.connector.discord.token')"
-        :description="desc('familiar.connector.discord.token')"
+        setting-key="familiar.connector.discord.token"
       >
         <SecretInput
           secret-key="familiar.connector.discord.token"
           placeholder="Paste bot token"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         :id="settingRowId('squad.discord.connection')"
         :label="searchEntry('squad.discord.connection')?.label"
-        :description="searchEntry('squad.discord.connection')?.description"
+        :help="searchEntry('squad.discord.connection')?.description"
       >
         <div class="flex flex-wrap items-center justify-end gap-2">
           <StatusDot
@@ -51,30 +49,22 @@
             @click="openInvite"
           />
         </div>
-      </UFormField>
-      <UAlert
-        v-if="problem"
-        color="error"
-        variant="subtle"
-        icon="i-tabler-alert-circle"
-        title="The chat app can't connect"
-        :description="problem"
-        :actions="[
-          {
-            label: 'Retry',
-            icon: 'i-tabler-refresh',
-            color: 'neutral',
-            variant: 'subtle',
-            loading: busy === 'retry',
-            onClick: retry
-          }
-        ]"
+      </SettingsField>
+      <SettingsBanner
+        :show="Boolean(problem)"
+        tone="error"
+        placement="inline"
+        title="Chat app can't connect"
+        :description="problem ?? undefined"
+        retry
+        :retry-loading="busy === 'retry'"
+        @retry="retry"
       />
 
-      <UFormField
+      <SettingsField
         :id="settingRowId('squad.discord.pairing')"
         :label="searchEntry('squad.discord.pairing')?.label"
-        :description="searchEntry('squad.discord.pairing')?.description"
+        :help="searchEntry('squad.discord.pairing')?.description"
       >
         <div
           v-if="chat?.paired"
@@ -148,15 +138,14 @@
           :disabled="chat?.state !== 'connected'"
           @click="pair"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         :id="settingRowId('familiar.connector.answerAsks')"
-        :label="label('familiar.connector.answerAsks')"
-        :description="desc('familiar.connector.answerAsks')"
+        setting-key="familiar.connector.answerAsks"
       >
         <USwitch v-model="answerAsks" />
-      </UFormField>
+      </SettingsField>
     </template>
 
     <UModal
@@ -185,7 +174,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { searchEntry } from '@renderer/composables/useSettingsSearch'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useBusyAction } from '@renderer/composables/useBusyAction'
@@ -195,6 +183,8 @@ import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import { openExternal } from '@renderer/utils/openExternal'
 import SecretInput from './SecretInput.vue'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import StatusDot from './StatusDot.vue'
 
 const props = defineProps<{
@@ -202,7 +192,6 @@ const props = defineProps<{
   connector: FamiliarConnector
 }>()
 
-const { label, desc } = useSettingsFields({})
 const settingsStore = useSettingsStore()
 const toast = useToast()
 const { chat, clock, refresh } = props.connector

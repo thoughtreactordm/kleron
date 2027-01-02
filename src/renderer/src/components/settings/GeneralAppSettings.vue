@@ -5,57 +5,51 @@
   >
     <p class="type-section-label text-muted mb-4">App</p>
     <div class="space-y-6">
-      <UFormField
+      <SettingsField
         v-show="vis('familiar.closeToTray')"
         :id="settingRowId('familiar.closeToTray')"
-        :label="label('familiar.closeToTray')"
-        :description="desc('familiar.closeToTray')"
+        setting-key="familiar.closeToTray"
       >
         <USwitch v-model="closeToTray" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('familiar.startAtLogin')"
         :id="settingRowId('familiar.startAtLogin')"
-        :label="label('familiar.startAtLogin')"
-        :description="desc('familiar.startAtLogin')"
+        setting-key="familiar.startAtLogin"
       >
-        <div class="space-y-3">
+        <div class="space-y-2">
           <USwitch v-model="startAtLogin" />
-          <UAlert
-            v-if="startAtLogin && loginItem?.error"
-            color="warning"
-            variant="subtle"
-            icon="i-tabler-alert-triangle"
-            title="Kleron isn't set to start at login"
-            :description="loginItem.error"
+          <SettingsBanner
+            :show="Boolean(startAtLogin && loginItem?.error)"
+            tone="warning"
+            placement="inline"
+            title="Start at login isn't set"
+            :description="loginItem?.error ?? undefined"
           />
-          <UAlert
-            v-else-if="startAtLogin && loginItem?.hint"
-            color="neutral"
-            variant="subtle"
-            icon="i-tabler-info-circle"
-            title="Your session may skip XDG autostart"
+          <SettingsBanner
+            :show="Boolean(startAtLogin && !loginItem?.error && loginItem?.hint)"
+            tone="info"
+            placement="inline"
+            title="Session may skip XDG autostart"
             :actions="[{ label: 'Copy line', icon: 'i-tabler-copy', onClick: copyHint }]"
           >
             <template #description>
-              Kleron added an autostart entry, but this session doesn't look like it runs them.
-              Hyprland or Sway started without uwsm don't. Start them through uwsm, or add this line
-              to your compositor config:
-              <code class="mt-1 block font-mono break-all">{{ loginItem.hint }}</code>
+              Autostart was registered, but this compositor session may ignore XDG entries (for
+              example Hyprland or Sway without uwsm). Start through uwsm or add:
+              <code class="mt-1 block font-mono break-all">{{ loginItem?.hint }}</code>
             </template>
-          </UAlert>
+          </SettingsBanner>
         </div>
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('familiar.keepAwake')"
         :id="settingRowId('familiar.keepAwake')"
-        :label="label('familiar.keepAwake')"
-        :description="desc('familiar.keepAwake')"
+        setting-key="familiar.keepAwake"
       >
         <USwitch v-model="keepAwake" />
-      </UFormField>
+      </SettingsField>
     </div>
   </section>
 </template>
@@ -68,12 +62,14 @@ import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
 const closeToTray = settingModel('familiar.closeToTray')

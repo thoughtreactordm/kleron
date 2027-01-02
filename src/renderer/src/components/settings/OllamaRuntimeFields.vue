@@ -1,8 +1,8 @@
 <template>
   <div class="space-y-4">
-    <UFormField
+    <SettingsField
       label="Context window"
-      description="Tokens the model reads at once: prompt, files and reply together."
+      help="Tokens the model reads at once (prompt, files, and reply combined)."
     >
       <USelect
         :model-value="ctxValue"
@@ -11,12 +11,12 @@
         class="w-64"
         @update:model-value="setCtx"
       />
-    </UFormField>
+    </SettingsField>
 
-    <UFormField
+    <SettingsField
       v-if="facts.thinking !== false"
       label="Reasoning"
-      description="Low, Medium and High are levels on models that have them (gpt-oss); elsewhere they mean On."
+      help="Low, Medium, and High set effort levels where supported; elsewhere they turn reasoning on."
     >
       <USelect
         :model-value="model.think ?? INHERIT"
@@ -25,11 +25,11 @@
         class="w-64"
         @update:model-value="setThink"
       />
-    </UFormField>
+    </SettingsField>
 
-    <UFormField
+    <SettingsField
       label="Output cap"
-      description="Most tokens one reply may generate, reasoning included. Empty leaves it unset."
+      help="Max tokens generated per reply, including reasoning. Leave blank for unset."
     >
       <UInputNumber
         v-model.optional="numPredict"
@@ -38,11 +38,11 @@
         :placeholder="inheritLabel"
         class="w-52"
       />
-    </UFormField>
+    </SettingsField>
 
-    <UFormField
+    <SettingsField
       label="Temperature"
-      description="Sampling randomness. Model default sends nothing, so the model's own value applies."
+      help="Sampling randomness. Model default leaves it to the model."
     >
       <div class="flex items-center gap-3">
         <USelect
@@ -67,12 +67,12 @@
           {{ tempValue.toFixed(2) }}
         </span>
       </div>
-    </UFormField>
+    </SettingsField>
 
     <template v-if="loading">
-      <UFormField
+      <SettingsField
         label="GPU layers"
-        :description="gpuHelp"
+        :help="gpuHelp"
       >
         <UInputNumber
           v-model.optional="numGpu"
@@ -81,11 +81,11 @@
           placeholder="Automatic"
           class="w-40"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         label="Keep loaded"
-        description="How long Ollama keeps this model in memory after a request."
+        help="How long Ollama keeps this model in memory after a request."
       >
         <USelect
           :model-value="model.keepAlive ?? INHERIT"
@@ -94,7 +94,7 @@
           class="w-64"
           @update:model-value="setKeepAlive"
         />
-      </UFormField>
+      </SettingsField>
     </template>
   </div>
 </template>
@@ -110,6 +110,7 @@ import {
   type OllamaThinkMode
 } from '@shared/ollamaRuntime'
 import { OLLAMA_KEEP_ALIVE_PRESETS } from '@shared/ollama'
+import SettingsField from './SettingsField.vue'
 
 const props = defineProps<{
   /** Label for an unset field, e.g. "Kleron's setting" or "Same as Model tab". */

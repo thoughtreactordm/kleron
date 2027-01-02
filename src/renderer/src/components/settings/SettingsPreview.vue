@@ -2,36 +2,33 @@
   <SettingsSection section="preview">
     <div class="space-y-8">
       <!-- Global settings first; the per-project build configs come last. -->
-      <UFormField
+      <SettingsField
         v-show="vis('preview.defaultCwd')"
-        :label="label('preview.defaultCwd')"
-        :description="desc('preview.defaultCwd')"
+        setting-key="preview.defaultCwd"
       >
         <SettingControl
           setting-key="preview.defaultCwd"
           :items="WORKING_DIR_ITEMS"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('preview.autoStartOnProjectOpen')"
-        :label="label('preview.autoStartOnProjectOpen')"
-        :description="desc('preview.autoStartOnProjectOpen')"
+        setting-key="preview.autoStartOnProjectOpen"
       >
         <USwitch v-model="previewAutoStart" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('preview.defaultZoom')"
-        :label="label('preview.defaultZoom')"
-        :description="desc('preview.defaultZoom')"
+        setting-key="preview.defaultZoom"
       >
         <SettingControl
           v-model="previewDefaultZoom"
           setting-key="preview.defaultZoom"
           :items="ZOOM_ITEMS"
         />
-      </UFormField>
+      </SettingsField>
 
       <div
         v-show="
@@ -48,64 +45,57 @@
       >
         <p class="type-section-label text-muted mb-4">Inspection</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('preview.captureScreenshots')"
-            :label="label('preview.captureScreenshots')"
-            :description="desc('preview.captureScreenshots')"
+            setting-key="preview.captureScreenshots"
           >
             <USwitch v-model="previewCaptureScreenshots" />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('browser.disableCache')"
-            :label="label('browser.disableCache')"
-            :description="desc('browser.disableCache')"
+            setting-key="browser.disableCache"
           >
             <USwitch v-model="browserDisableCache" />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('insights.defaultTab')"
-            :label="label('insights.defaultTab')"
-            :description="desc('insights.defaultTab')"
+            setting-key="insights.defaultTab"
           >
             <SettingControl
               setting-key="insights.defaultTab"
               :items="INSIGHTS_TAB_ITEMS"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('browser.insightsDefaultDock')"
-            :label="label('browser.insightsDefaultDock')"
-            :description="desc('browser.insightsDefaultDock')"
+            setting-key="browser.insightsDefaultDock"
           >
             <SettingControl
               setting-key="browser.insightsDefaultDock"
               :items="INSIGHTS_DOCK_ITEMS"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('browser.maxWarmTabs')"
-            :label="label('browser.maxWarmTabs')"
-            :description="desc('browser.maxWarmTabs')"
+            setting-key="browser.maxWarmTabs"
           >
             <SettingControl setting-key="browser.maxWarmTabs" />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('browser.microRecordingFps')"
-            :label="label('browser.microRecordingFps')"
-            :description="desc('browser.microRecordingFps')"
+            setting-key="browser.microRecordingFps"
           >
             <SettingControl
               setting-key="browser.microRecordingFps"
               :items="MICRO_RECORDING_FPS_ITEMS"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('browser.microRecordingMaxSeconds')"
-            :label="label('browser.microRecordingMaxSeconds')"
-            :description="desc('browser.microRecordingMaxSeconds')"
+            setting-key="browser.microRecordingMaxSeconds"
           >
             <SettingControl setting-key="browser.microRecordingMaxSeconds" />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
@@ -209,7 +199,7 @@
 
         <template #panel="{ item }">
           <div class="space-y-1">
-            <UFormField
+            <SettingsField
               label="Name"
               :error="nameError(item) ?? false"
             >
@@ -218,10 +208,10 @@
                 class="w-56"
                 @update:model-value="store.updateConfig(item.id, { name: String($event) })"
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               label="Command"
-              description="The shell command that starts the dev server, e.g. npm run dev."
+              help="Shell command that starts the dev server, e.g. npm run dev."
               class="settings-row-stacked"
             >
               <UInput
@@ -230,10 +220,10 @@
                 :ui="{ base: 'font-mono' }"
                 @update:model-value="store.updateConfig(item.id, { command: String($event) })"
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               label="Working directory"
-              description="Where the command runs, relative to the project. Useful in monorepos."
+              help="Folder relative to the project root where the command runs."
               class="settings-row-stacked"
             >
               <UInput
@@ -245,17 +235,17 @@
                   store.updateConfig(item.id, { cwd: String($event) || undefined })
                 "
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               label="Environment"
-              description="Variables added to the dev server's environment."
+              help="Environment variables passed to the dev server."
               class="settings-row-stacked"
             >
               <PreviewEnvEditor
                 :model-value="item.env"
                 @update:model-value="store.updateConfig(item.id, { env: $event })"
               />
-            </UFormField>
+            </SettingsField>
             <div class="flex justify-end gap-2 px-4 pt-2">
               <UButton
                 label="Duplicate"
@@ -298,6 +288,7 @@ import type { InsightsTab } from '@renderer/stores/insightsFeed'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { useSettingsItemTarget } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 import PreviewEnvEditor from './PreviewEnvEditor.vue'
@@ -306,7 +297,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const store = usePreviewConfigStore()

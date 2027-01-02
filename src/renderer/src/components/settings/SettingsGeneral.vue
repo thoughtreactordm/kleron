@@ -1,34 +1,30 @@
 <template>
   <SettingsSection section="general">
     <div class="space-y-6">
-      <UFormField
+      <SettingsField
         v-show="vis('startup.reopenLastProject')"
-        :label="label('startup.reopenLastProject')"
-        :description="desc('startup.reopenLastProject')"
+        setting-key="startup.reopenLastProject"
       >
         <USwitch v-model="reopenLastProject" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('workspaces.enabled')"
-        :label="label('workspaces.enabled')"
-        :description="desc('workspaces.enabled')"
+        setting-key="workspaces.enabled"
       >
         <USwitch v-model="workspacesEnabled" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('general.minimalTopMenu')"
-        :label="label('general.minimalTopMenu')"
-        :description="desc('general.minimalTopMenu')"
+        setting-key="general.minimalTopMenu"
       >
         <USwitch v-model="minimalTopMenu" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('onboarding.completed')"
-        :label="label('onboarding.completed')"
-        :description="desc('onboarding.completed')"
+        setting-key="onboarding.completed"
       >
         <UButton
           size="sm"
@@ -38,12 +34,11 @@
           label="Re-run setup"
           @click="rerunOnboarding"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('onboarding.tourShown')"
-        :label="label('onboarding.tourShown')"
-        :description="desc('onboarding.tourShown')"
+        setting-key="onboarding.tourShown"
       >
         <UButton
           size="sm"
@@ -54,12 +49,11 @@
           :disabled="!appStore.currentProject"
           @click="replayTour"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('dependencies.gatingEnabled')"
-        :label="label('dependencies.gatingEnabled')"
-        :description="desc('dependencies.gatingEnabled')"
+        setting-key="dependencies.gatingEnabled"
       >
         <div class="flex items-center gap-3">
           <USwitch v-model="gatingEnabled" />
@@ -73,7 +67,7 @@
             @click="capStore.refresh()"
           />
         </div>
-      </UFormField>
+      </SettingsField>
     </div>
 
     <GeneralAppSettings :filter="filter" />
@@ -84,50 +78,45 @@
     >
       <p class="type-section-label text-muted mb-4">Diagnostics</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('diagnostics.mode')"
-          :label="label('diagnostics.mode')"
-          :description="desc('diagnostics.mode')"
+          setting-key="diagnostics.mode"
         >
           <SettingControl
             setting-key="diagnostics.mode"
             :items="DIAGNOSTICS_MODE_ITEMS"
             width-class="w-64"
           />
-        </UFormField>
+        </SettingsField>
 
-        <UFormField
+        <SettingsField
           v-show="vis('diagnostics.consoleTee')"
-          :label="label('diagnostics.consoleTee')"
-          :description="desc('diagnostics.consoleTee')"
+          setting-key="diagnostics.consoleTee"
         >
           <USwitch v-model="diagnosticsConsoleTee" />
-        </UFormField>
+        </SettingsField>
 
-        <UFormField
+        <SettingsField
           v-show="vis('bugReport.showToastAction')"
-          :label="label('bugReport.showToastAction')"
-          :description="desc('bugReport.showToastAction')"
+          setting-key="bugReport.showToastAction"
         >
           <USwitch v-model="bugReportShowToastAction" />
-        </UFormField>
+        </SettingsField>
 
-        <UFormField
+        <SettingsField
           v-show="vis('bugReport.repo')"
-          :label="label('bugReport.repo')"
-          :description="desc('bugReport.repo')"
+          setting-key="bugReport.repo"
         >
           <UInput
             v-model="bugReportRepo"
             placeholder="owner/repo"
             class="w-64"
           />
-        </UFormField>
+        </SettingsField>
 
-        <UFormField
+        <SettingsField
           v-show="vis('bugReport.localRepoPath')"
-          :label="label('bugReport.localRepoPath')"
-          :description="desc('bugReport.localRepoPath')"
+          setting-key="bugReport.localRepoPath"
         >
           <div class="flex flex-wrap items-center gap-2">
             <UInput
@@ -153,7 +142,7 @@
               @click="bugReportLocalRepoPath = ''"
             />
           </div>
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
   </SettingsSection>
@@ -168,6 +157,7 @@ import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import GeneralAppSettings from './GeneralAppSettings.vue'
 
@@ -175,7 +165,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const diagnosticsGroupVisible = computed(() =>
   [

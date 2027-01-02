@@ -10,21 +10,19 @@
     :filter="filter"
   >
     <template #list="{ glowId, open }">
-      <UAlert
-        v-if="secretsStatus && !secretsStatus.encryptionAvailable"
-        class="mb-6"
-        color="warning"
-        variant="subtle"
-        icon="i-tabler-shield-exclamation"
+      <SettingsBanner
+        :show="Boolean(secretsStatus && !secretsStatus.encryptionAvailable)"
+        tone="warning"
+        placement="section"
         :title="
-          secretsStatus.plaintextFallbackAllowed
-            ? 'OS keyring unavailable — keys will be stored in plaintext'
+          secretsStatus?.plaintextFallbackAllowed
+            ? 'OS keyring unavailable — keys stored in plaintext'
             : 'OS keyring unavailable — keys cannot be saved'
         "
         :description="
-          secretsStatus.plaintextFallbackAllowed
-            ? 'No Secret Service keyring is reachable (GNOME Keyring, KWallet, KeePassXC). Keys are prefixed and written to settings.json, and are encrypted automatically on the next launch once a keyring is running. Turn off plaintext fallback below to refuse saving.'
-            : 'Turn on plaintext fallback below, or run a Secret Service keyring (GNOME Keyring, KWallet, KeePassXC) so keys can be encrypted at rest.'
+          secretsStatus?.plaintextFallbackAllowed
+            ? 'No Secret Service keyring is running (GNOME Keyring, KWallet, KeePassXC). Keys are saved in settings.json and encrypted once a keyring is available.'
+            : 'Start a Secret Service keyring (GNOME Keyring, KWallet, KeePassXC) or enable plaintext fallback below.'
         "
       />
 
@@ -34,33 +32,30 @@
         "
         class="space-y-6"
       >
-        <UFormField
+        <SettingsField
           v-show="vis('agents.planFlow.enabled')"
           :id="settingRowId('agents.planFlow.enabled')"
-          :label="label('agents.planFlow.enabled')"
-          :description="desc('agents.planFlow.enabled')"
+          setting-key="agents.planFlow.enabled"
         >
           <USwitch v-model="planFlowEnabled" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('agents.showBackgroundTasks')"
           :id="settingRowId('agents.showBackgroundTasks')"
-          :label="label('agents.showBackgroundTasks')"
-          :description="desc('agents.showBackgroundTasks')"
+          setting-key="agents.showBackgroundTasks"
         >
           <USwitch v-model="showBackgroundTasks" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('agents.memoryLimit')"
           :id="settingRowId('agents.memoryLimit')"
-          :label="label('agents.memoryLimit')"
-          :description="desc('agents.memoryLimit')"
+          setting-key="agents.memoryLimit"
         >
           <SettingControl
             setting-key="agents.memoryLimit"
             :items="AGENT_MEMORY_LIMIT_OPTIONS"
           />
-        </UFormField>
+        </SettingsField>
       </div>
 
       <div
@@ -293,9 +288,9 @@
         class="mt-8"
       >
         <p class="type-section-label mb-1">Model Picker</p>
-        <UFormField
+        <SettingsField
           label="Favorited models"
-          description="Star models in any model picker to pin them to the Quick page."
+          help="Star models in any model picker to pin them to the Quick page."
         >
           <UBadge
             :label="`${favoriteCount} ${favoriteCount === 1 ? 'model' : 'models'}`"
@@ -304,10 +299,10 @@
             size="sm"
             class="tabular-nums"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           label="Recent models"
-          description="Recently selected models shown on the Quick page (up to 5)."
+          help="Recently selected models shown on the Quick page (up to 5)."
         >
           <div class="flex items-center justify-end gap-2">
             <span class="text-xs text-muted tabular-nums">
@@ -323,7 +318,7 @@
               @click="clearRecentModels"
             />
           </div>
-        </UFormField>
+        </SettingsField>
       </div>
 
       <div
@@ -331,22 +326,21 @@
         class="mt-8"
       >
         <p class="type-section-label mb-1">Key storage</p>
-        <UFormField
+        <SettingsField
           label="OS keyring"
-          description="API keys are encrypted at rest with the system keyring when one is reachable."
+          help="API keys are encrypted at rest with the system keyring when available."
         >
           <div class="flex items-center justify-end gap-2">
             <StatusDot :status="keyring.dot" />
             <span class="text-sm whitespace-nowrap">{{ keyring.text }}</span>
           </div>
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           :id="settingRowId('secrets.allowPlaintextFallback')"
-          :label="label('secrets.allowPlaintextFallback')"
-          :description="desc('secrets.allowPlaintextFallback')"
+          setting-key="secrets.allowPlaintextFallback"
         >
           <USwitch v-model="allowPlaintextFallback" />
-        </UFormField>
+        </SettingsField>
       </div>
     </template>
 
@@ -374,6 +368,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import { agentBrandIcon, agentBrandLabel } from '@shared/agentBrands'
 import {
   MODEL_PICKER_SETTING_KEYS,
@@ -420,7 +416,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()

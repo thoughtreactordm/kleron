@@ -136,11 +136,10 @@
           v-if="item.kind === 'custom'"
           class="space-y-3"
         >
-          <UAlert
-            v-if="reviewAlert(item)"
-            :color="item.approval?.state === 'new' ? 'neutral' : 'warning'"
-            variant="subtle"
-            icon="i-tabler-shield-exclamation"
+          <SettingsBanner
+            :show="Boolean(reviewAlert(item))"
+            :tone="item.approval?.state === 'new' ? 'info' : 'warning'"
+            placement="none"
             :title="reviewAlert(item)?.title"
             :description="reviewAlert(item)?.description"
             :actions="[
@@ -197,12 +196,10 @@
             :allow-backends="allowBackends"
           />
         </div>
-        <UAlert
-          v-if="item.problem"
-          :class="item.kind === 'custom' && 'mt-3'"
-          :color="item.kind === 'skipped' ? 'warning' : 'error'"
-          variant="subtle"
-          :icon="item.kind === 'skipped' ? 'i-tabler-folder-x' : 'i-tabler-alert-circle'"
+        <SettingsBanner
+          :show="Boolean(item.problem)"
+          :tone="item.kind === 'skipped' ? 'warning' : 'error'"
+          :placement="item.kind === 'custom' ? 'inline' : 'none'"
           :title="item.kind === 'skipped' ? 'Skipped' : 'Failed to load'"
           :description="item.problem"
           :actions="[
@@ -230,32 +227,29 @@
     </InventoryList>
 
     <div class="mt-6 space-y-4">
-      <UFormField
+      <SettingsField
         v-show="vis('widgets.allowBackends')"
-        :label="label('widgets.allowBackends')"
-        :description="desc('widgets.allowBackends')"
+        setting-key="widgets.allowBackends"
       >
         <USwitch v-model="allowBackends" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('widgets.delegateMaxTier')"
-        :label="label('widgets.delegateMaxTier')"
-        :description="desc('widgets.delegateMaxTier')"
+        setting-key="widgets.delegateMaxTier"
       >
         <SettingControl
           setting-key="widgets.delegateMaxTier"
           :items="DELEGATE_TIER_ITEMS"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('widgets.devMode')"
-        :label="label('widgets.devMode')"
-        :description="desc('widgets.devMode')"
+        setting-key="widgets.devMode"
       >
         <USwitch v-model="devMode" />
-      </UFormField>
+      </SettingsField>
     </div>
 
     <WidgetConsentModal
@@ -299,6 +293,8 @@ import {
 } from '@shared/widgets'
 import { useLayoutStore } from '@renderer/stores/layout'
 import SettingsSection from './SettingsSection.vue'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
@@ -311,7 +307,7 @@ const props = defineProps<{
 }>()
 
 const widgetStore = useWidgetStore()
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 const devMode = settingModel('widgets.devMode')
 const allowBackends = settingModel('widgets.allowBackends')
 

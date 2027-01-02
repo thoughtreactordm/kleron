@@ -6,19 +6,18 @@
         v-show="vis('wellbeing.enabled')"
         class="space-y-3"
       >
-        <UFormField
+        <SettingsField
           :id="settingRowId('wellbeing.enabled')"
-          :label="label('wellbeing.enabled')"
-          :description="desc('wellbeing.enabled')"
+          setting-key="wellbeing.enabled"
         >
           <USwitch v-model="wbEnabled" />
-        </UFormField>
-        <UAlert
-          v-if="!wbEnabled"
-          color="neutral"
-          variant="subtle"
-          icon="i-tabler-bell-off"
-          title="Reminders are off — timers keep their settings but won't fire."
+        </SettingsField>
+        <SettingsBanner
+          :show="!wbEnabled"
+          tone="neutral"
+          placement="inline"
+          title="Reminders are off"
+          description="Timers keep their settings and won't fire until enabled."
         />
       </div>
 
@@ -103,40 +102,40 @@
             class="space-y-1"
           >
             <p class="text-sm text-muted px-4 pt-1 pb-2">{{ presetOf(item.id)!.about }}</p>
-            <UFormField
+            <SettingsField
               :id="settingRowId(presetOf(item.id)!.valueKey)"
               :label="presetOf(item.id)!.valueLabel"
-              :description="rangeText(presetOf(item.id)!)"
+              :help="rangeText(presetOf(item.id)!)"
             >
               <SettingControl :setting-key="presetOf(item.id)!.valueKey" />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               :id="settingRowId(presetOf(item.id)!.lockKey)"
               label="Lock the app"
-              description="Soft-lock the app until you dismiss the reminder, instead of a toast."
+              help="Soft-lock the app until you dismiss the reminder, instead of showing a toast."
             >
               <USwitch
                 :model-value="settingsStore.get(presetOf(item.id)!.lockKey)"
                 @update:model-value="settingsStore.set(presetOf(item.id)!.lockKey, $event)"
               />
-            </UFormField>
+            </SettingsField>
           </div>
 
           <div
             v-else-if="timers[item.id]"
             class="space-y-1"
           >
-            <UFormField label="Name">
+            <SettingsField label="Name">
               <UInput
                 :model-value="timers[item.id].name"
                 placeholder="Timer name"
                 class="w-56"
                 @update:model-value="updateTimer(item.id, { name: String($event) })"
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               label="Message"
-              description="What the reminder says."
+              help="Reminder text shown when the timer fires."
               class="settings-row-stacked"
             >
               <UInput
@@ -145,8 +144,8 @@
                 class="w-full"
                 @update:model-value="updateTimer(item.id, { message: String($event) })"
               />
-            </UFormField>
-            <UFormField label="Colour">
+            </SettingsField>
+            <SettingsField label="Color">
               <USelect
                 :model-value="timers[item.id].color"
                 :items="COLOUR_ITEMS"
@@ -168,10 +167,10 @@
                   />
                 </template>
               </USelect>
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               label="Every"
-              :description="`Minutes between reminders (${DYNAMIC_TIMER_INTERVAL.min}–${DYNAMIC_TIMER_INTERVAL.max}).`"
+              :help="`Minutes between reminders (${DYNAMIC_TIMER_INTERVAL.min}–${DYNAMIC_TIMER_INTERVAL.max}).`"
             >
               <UInputNumber
                 :model-value="timers[item.id].intervalMinutes"
@@ -179,16 +178,16 @@
                 class="w-36"
                 @update:model-value="setCustomInterval(item.id, $event)"
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               label="Lock the app"
-              description="Soft-lock the app until you dismiss the reminder, instead of a toast."
+              help="Soft-lock the app until you dismiss the reminder, instead of showing a toast."
             >
               <USwitch
                 :model-value="timers[item.id].brutalMode"
                 @update:model-value="updateTimer(item.id, { brutalMode: $event })"
               />
-            </UFormField>
+            </SettingsField>
             <div class="flex justify-end gap-2 px-4 pt-2">
               <UButton
                 label="Preview reminder"
@@ -243,6 +242,8 @@ import {
 } from '@renderer/composables/wellbeingTimers'
 import { notifyError } from '@renderer/utils/notifyError'
 import SettingsSection from './SettingsSection.vue'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 
@@ -250,7 +251,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 const wellbeing = useWellbeingStore()
 const toast = useToast()

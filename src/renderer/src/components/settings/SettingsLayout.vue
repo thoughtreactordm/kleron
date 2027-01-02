@@ -1,10 +1,9 @@
 <template>
   <SettingsSection section="layout">
     <div class="space-y-6">
-      <UFormField
+      <SettingsField
         v-show="vis('layout.activePreset')"
-        :label="label('layout.activePreset')"
-        :description="desc('layout.activePreset')"
+        setting-key="layout.activePreset"
       >
         <USelect
           v-model="layoutActivePreset"
@@ -12,23 +11,20 @@
           value-key="value"
           class="w-40"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('layout.allowEditorMode')"
-        :label="label('layout.allowEditorMode')"
-        :description="desc('layout.allowEditorMode')"
+        setting-key="layout.allowEditorMode"
       >
         <USwitch v-model="layoutAllowEditorMode" />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('layout.defaultMode')"
-        :label="label('layout.defaultMode')"
-        :description="
-          layoutAllowEditorMode
-            ? 'Workspace mode used on first launch when none has been stored yet. Chat Mode keeps a protected conversation zone; Editor Mode does not.'
-            : 'Always Chat Mode while Allow Editor Mode is off.'
+        setting-key="layout.defaultMode"
+        :inline-hint="
+          !layoutAllowEditorMode ? 'Locked to Chat Mode while Editor Mode is off.' : undefined
         "
       >
         <SettingControl
@@ -37,55 +33,51 @@
           :items="LAYOUT_MODE_ITEMS"
           :disabled="!layoutAllowEditorMode"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('workspace.chatToEditKeepChat')"
-        :label="label('workspace.chatToEditKeepChat')"
-        :description="desc('workspace.chatToEditKeepChat')"
+        setting-key="workspace.chatToEditKeepChat"
       >
         <USwitch
           v-model="workspaceChatToEditKeepChat"
           :disabled="!layoutAllowEditorMode"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('workspace.editToChatFocusLatest')"
-        :label="label('workspace.editToChatFocusLatest')"
-        :description="desc('workspace.editToChatFocusLatest')"
+        setting-key="workspace.editToChatFocusLatest"
       >
         <USwitch
           v-model="workspaceEditToChatFocusLatest"
           :disabled="!layoutAllowEditorMode"
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('layout.edgeAutoHide')"
-        :label="label('layout.edgeAutoHide')"
-        :description="desc('layout.edgeAutoHide')"
+        setting-key="layout.edgeAutoHide"
       >
         <USwitch v-model="layoutEdgeAutoHide" />
-      </UFormField>
+      </SettingsField>
 
       <div
         v-show="anyVis(...PANEL_FLAG_KEYS)"
         class="space-y-4"
       >
         <p class="type-section-label text-muted">Panels</p>
-        <UFormField
-          v-for="flag in PANEL_FLAGS"
-          v-show="vis(flag.key)"
-          :key="flag.key"
-          :label="flag.label"
-          :description="flag.description"
+        <SettingsField
+          v-for="key in PANEL_FLAG_KEYS"
+          v-show="vis(key)"
+          :key="key"
+          :setting-key="key"
         >
           <USwitch
-            :model-value="settingsStore.get(flag.key) as boolean"
-            @update:model-value="(v: boolean) => settingsStore.set(flag.key, v)"
+            :model-value="settingsStore.get(key) as boolean"
+            @update:model-value="(v: boolean) => settingsStore.set(key, v)"
           />
-        </UFormField>
+        </SettingsField>
       </div>
 
       <div
@@ -93,32 +85,29 @@
         class="space-y-4"
       >
         <p class="type-section-label text-muted">Hub</p>
-        <UFormField
+        <SettingsField
           v-show="vis('hub.showUsageInStrip')"
-          :label="label('hub.showUsageInStrip')"
-          :description="desc('hub.showUsageInStrip')"
+          setting-key="hub.showUsageInStrip"
         >
           <USwitch v-model="hubShowUsageInStrip" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('hub.warmSpaces')"
-          :label="label('hub.warmSpaces')"
-          :description="desc('hub.warmSpaces')"
+          setting-key="hub.warmSpaces"
         >
           <SettingControl setting-key="hub.warmSpaces" />
-        </UFormField>
-        <UFormField
-          v-for="flag in HUB_FLAGS"
-          v-show="vis(flag.key)"
-          :key="flag.key"
-          :label="flag.label"
-          :description="flag.description"
+        </SettingsField>
+        <SettingsField
+          v-for="key in HUB_FLAG_KEYS"
+          v-show="vis(key)"
+          :key="key"
+          :setting-key="key"
         >
           <USwitch
-            :model-value="settingsStore.get(flag.key)"
-            @update:model-value="(v: boolean) => settingsStore.set(flag.key, v)"
+            :model-value="settingsStore.get(key)"
+            @update:model-value="(v: boolean) => settingsStore.set(key, v)"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
   </SettingsSection>
@@ -126,17 +115,18 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
+import type { SettingsSchema } from '@shared/settings'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 // `panels.enabled.<id>` availability flags, one switch each.
 const PANEL_FLAG_KEYS = [
@@ -156,19 +146,6 @@ const HUB_FLAG_KEYS = [
   'hub.rightColumnExpanded',
   'hub.stripOpen'
 ] as const satisfies readonly (keyof SettingsSchema)[]
-
-/** One switch per boolean key, labelled and described from its metadata. */
-function flagFields<K extends keyof SettingsSchema>(
-  keys: readonly K[]
-): { key: K; label: string; description?: string }[] {
-  return keys.map((key) => ({
-    key,
-    label: label(key),
-    description: SETTINGS_METADATA.find((m) => m.key === key)?.description
-  }))
-}
-const PANEL_FLAGS = flagFields(PANEL_FLAG_KEYS)
-const HUB_FLAGS = flagFields(HUB_FLAG_KEYS)
 
 const settingsStore = useSettingsStore()
 

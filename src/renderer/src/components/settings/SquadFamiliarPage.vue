@@ -52,9 +52,9 @@
           {{ searchEntry('squad.familiar.model')?.description }}
         </p>
       </div>
-      <UFormField
+      <SettingsField
         label="Agent override"
-        description="Leave unset to inherit the Familiars default agent."
+        help="Leave unset to inherit the Familiars default agent."
       >
         <div class="flex items-center gap-2">
           <AgentSelector
@@ -90,10 +90,10 @@
             @click="saveAgent(null)"
           />
         </div>
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         label="Effort override"
-        description="Clamped to the effective agent's supported reasoning levels."
+        help="Clamped to the effective agent's supported reasoning levels."
       >
         <USelect
           v-model="familiarEffort"
@@ -102,15 +102,15 @@
           value-key="value"
           class="w-56"
         />
-      </UFormField>
+      </SettingsField>
     </section>
 
     <section class="space-y-3">
       <p class="type-section-label">Domain</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('squad.familiar.domain')"
         :label="searchEntry('squad.familiar.domain')?.label"
-        :description="searchEntry('squad.familiar.domain')?.description"
+        :help="searchEntry('squad.familiar.domain')?.description"
       >
         <div class="flex items-center justify-end gap-2 min-w-0">
           <code
@@ -128,7 +128,7 @@
             @click="openFile(familiar.id, familiar.name)"
           />
         </div>
-      </UFormField>
+      </SettingsField>
     </section>
   </div>
 
@@ -136,10 +136,9 @@
     v-else-if="broken"
     class="space-y-6"
   >
-    <UAlert
-      color="error"
-      variant="subtle"
-      icon="i-tabler-alert-circle"
+    <SettingsBanner
+      tone="error"
+      placement="none"
       title="This file won't load"
       :description="broken.error"
       :actions="[
@@ -177,6 +176,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import type { AgentConfig } from '@renderer/types'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import StatusDot from './StatusDot.vue'
 
 const EFFORT_DEFAULT = '__default__'

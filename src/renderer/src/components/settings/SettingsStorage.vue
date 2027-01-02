@@ -1,17 +1,16 @@
 <template>
   <SettingsSection section="storage">
-    <UFormField
+    <SettingsField
       v-show="vis('storage.historyRetentionDays')"
       :id="settingRowId('storage.historyRetentionDays')"
-      :label="label('storage.historyRetentionDays')"
-      :description="desc('storage.historyRetentionDays')"
+      setting-key="storage.historyRetentionDays"
       class="mb-6"
     >
       <SettingControl
         setting-key="storage.historyRetentionDays"
         width-class="w-40"
       />
-    </UFormField>
+    </SettingsField>
 
     <div v-show="anyVis('storage.usage')">
       <!-- Total + a stacked bar; each row's swatch is its legend. -->
@@ -180,6 +179,7 @@ import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { CATEGORY_INFO, useStorage } from '@renderer/composables/useStorage'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 import StorageChatList from './StorageChatList.vue'
@@ -188,7 +188,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
 const { usage, loading, confirm, busy, refresh, requestAction, runConfirmed } = useStorage()

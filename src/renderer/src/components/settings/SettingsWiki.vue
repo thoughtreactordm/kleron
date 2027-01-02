@@ -2,85 +2,77 @@
   <SettingsSection section="wiki">
     <UCard>
       <div class="space-y-4">
-        <UFormField
+        <SettingsField
           v-show="vis('wiki.enabled')"
-          :label="label('wiki.enabled')"
-          :description="desc('wiki.enabled')"
+          setting-key="wiki.enabled"
         >
           <USwitch v-model="wikiEnabled" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('wiki.autoCreateVault')"
-          :label="label('wiki.autoCreateVault')"
-          :description="desc('wiki.autoCreateVault')"
+          setting-key="wiki.autoCreateVault"
         >
           <USwitch
             v-model="wikiAutoCreateVault"
             :disabled="!wikiEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('wiki.kickoffLinkExpansionLimit')"
-          :label="label('wiki.kickoffLinkExpansionLimit')"
-          :description="desc('wiki.kickoffLinkExpansionLimit')"
+          setting-key="wiki.kickoffLinkExpansionLimit"
         >
           <SettingControl
             setting-key="wiki.kickoffLinkExpansionLimit"
             :disabled="!wikiEnabled"
             width-class="w-32"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('wiki.defaultMode')"
-          :label="label('wiki.defaultMode')"
-          :description="desc('wiki.defaultMode')"
+          setting-key="wiki.defaultMode"
         >
           <SettingControl
             setting-key="wiki.defaultMode"
             :items="WIKI_MODE_ITEMS"
             :disabled="!wikiEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('wiki.showToc')"
-          :label="label('wiki.showToc')"
-          :description="desc('wiki.showToc')"
+          setting-key="wiki.showToc"
         >
           <USwitch
             v-model="wikiShowToc"
             :disabled="!wikiEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('wiki.showMeta')"
-          :label="label('wiki.showMeta')"
-          :description="desc('wiki.showMeta')"
+          setting-key="wiki.showMeta"
         >
           <USwitch
             v-model="wikiShowMeta"
             :disabled="!wikiEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('wiki.showBacklinks')"
-          :label="label('wiki.showBacklinks')"
-          :description="desc('wiki.showBacklinks')"
+          setting-key="wiki.showBacklinks"
         >
           <USwitch
             v-model="wikiShowBacklinks"
             :disabled="!wikiEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('archive.wiki')"
-          :label="label('archive.wiki')"
-          :description="desc('archive.wiki')"
+          setting-key="archive.wiki"
         >
           <USwitch
             v-model="archiveWiki"
             :disabled="!wikiEnabled"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </UCard>
   </SettingsSection>
@@ -89,6 +81,7 @@
 <script setup lang="ts">
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const WIKI_MODE_ITEMS = [
@@ -100,7 +93,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const wikiEnabled = settingModel('wiki.enabled')
 const wikiAutoCreateVault = settingModel('wiki.autoCreateVault')

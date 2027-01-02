@@ -4,82 +4,75 @@
       <div v-show="fontGroupVisible">
         <p class="type-section-label text-muted mb-4">Font &amp; Colors</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.fontFamily')"
-            :label="label('terminal.fontFamily')"
-            :description="desc('terminal.fontFamily')"
+            setting-key="terminal.fontFamily"
           >
             <UInput
               v-model="termFontFamily"
               class="w-full font-mono"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.fontSize')"
-            :label="label('terminal.fontSize')"
-            :description="desc('terminal.fontSize')"
+            setting-key="terminal.fontSize"
           >
             <SettingControl setting-key="terminal.fontSize" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('appearance.terminalAnsiPalette')"
-            :label="label('appearance.terminalAnsiPalette')"
-            :description="desc('appearance.terminalAnsiPalette')"
+            setting-key="appearance.terminalAnsiPalette"
           >
             <SettingControl
               setting-key="appearance.terminalAnsiPalette"
               :items="ANSI_PALETTE_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="cursorGroupVisible">
         <p class="type-section-label text-muted mb-4">Cursor</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.cursorBlink')"
-            :label="label('terminal.cursorBlink')"
-            :description="desc('terminal.cursorBlink')"
+            setting-key="terminal.cursorBlink"
           >
             <USwitch v-model="termCursorBlink" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.cursorStyle')"
-            :label="label('terminal.cursorStyle')"
-            :description="desc('terminal.cursorStyle')"
+            setting-key="terminal.cursorStyle"
           >
             <SettingControl
               setting-key="terminal.cursorStyle"
               :items="TERMINAL_CURSOR_STYLE_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="renderingGroupVisible">
         <p class="type-section-label text-muted mb-4">Rendering</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.gpuAcceleration')"
-            :label="label('terminal.gpuAcceleration')"
-            :description="desc('terminal.gpuAcceleration')"
+            setting-key="terminal.gpuAcceleration"
           >
             <USwitch v-model="termGpuAcceleration" />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="behaviorGroupVisible">
         <p class="type-section-label text-muted mb-4">Behavior</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.defaultShell')"
-            :label="label('terminal.defaultShell')"
-            :description="desc('terminal.defaultShell')"
+            setting-key="terminal.defaultShell"
           >
             <USelect
               v-model="termDefaultShell"
@@ -87,61 +80,55 @@
               value-key="value"
               class="w-48"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.defaultCwd')"
-            :label="label('terminal.defaultCwd')"
-            :description="desc('terminal.defaultCwd')"
+            setting-key="terminal.defaultCwd"
           >
             <SettingControl
               setting-key="terminal.defaultCwd"
               :items="WORKING_DIR_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.scrollback')"
-            :label="label('terminal.scrollback')"
-            :description="desc('terminal.scrollback')"
+            setting-key="terminal.scrollback"
           >
             <SettingControl
               setting-key="terminal.scrollback"
               width-class="w-32"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.copyOnSelect')"
-            :label="label('terminal.copyOnSelect')"
-            :description="desc('terminal.copyOnSelect')"
+            setting-key="terminal.copyOnSelect"
           >
             <USwitch v-model="termCopyOnSelect" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.rightClickPaste')"
-            :label="label('terminal.rightClickPaste')"
-            :description="desc('terminal.rightClickPaste')"
+            setting-key="terminal.rightClickPaste"
           >
             <USwitch v-model="termRightClickPaste" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.shiftEnterNewline')"
-            :label="label('terminal.shiftEnterNewline')"
-            :description="desc('terminal.shiftEnterNewline')"
+            setting-key="terminal.shiftEnterNewline"
           >
             <USwitch v-model="termShiftEnterNewline" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('terminal.padding')"
-            :label="label('terminal.padding')"
-            :description="desc('terminal.padding')"
+            setting-key="terminal.padding"
           >
             <SettingControl setting-key="terminal.padding" />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
     </div>
@@ -155,13 +142,14 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import type { TerminalShellId } from '@shared/terminalShell'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const fontGroupVisible = computed(() =>
   ['terminal.fontFamily', 'terminal.fontSize', 'appearance.terminalAnsiPalette'].some(vis)

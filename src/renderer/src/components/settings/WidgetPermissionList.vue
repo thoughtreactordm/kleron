@@ -18,12 +18,11 @@
         </p>
 
         <template v-if="group.tier === 'local-process'">
-          <UAlert
+          <SettingsBanner
             v-for="item in group.items"
             :key="item.grant"
-            color="warning"
-            variant="subtle"
-            icon="i-tabler-alert-triangle"
+            tone="warning"
+            placement="none"
             title="Runs a local process on your machine"
           >
             <template #description>
@@ -55,15 +54,14 @@
                 </div>
               </div>
             </template>
-          </UAlert>
+          </SettingsBanner>
 
-          <UAlert
-            v-if="allowBackends === false"
-            color="neutral"
-            variant="subtle"
-            icon="i-tabler-shield-off"
-            title="Companion backends are disabled globally"
-            description="Allow Companion Backends is turned off in Settings → Widgets, so this widget's local process will not start until you re-enable it."
+          <SettingsBanner
+            :show="allowBackends === false"
+            tone="neutral"
+            placement="none"
+            title="Companion backends are off"
+            description="Turn on Allow Companion Backends in Settings → Widgets to run this widget's local process."
           />
         </template>
 
@@ -132,6 +130,7 @@ import {
   type WidgetRiskTier
 } from '@shared/widgetPolicy'
 import type { WidgetBackendConfig } from '@shared/widgets'
+import SettingsBanner from './SettingsBanner.vue'
 
 const props = defineProps<{
   grants: readonly string[]

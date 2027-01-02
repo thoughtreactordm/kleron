@@ -4,116 +4,103 @@
       <div v-show="intelliSenseGroupVisible">
         <p class="type-section-label text-muted mb-4">Autocomplete &amp; Hover</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.quickSuggestions')"
-            :label="label('editor.quickSuggestions')"
-            :description="desc('editor.quickSuggestions')"
+            setting-key="editor.quickSuggestions"
           >
             <USwitch v-model="quickSuggestions" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.suggestOnTriggerCharacters')"
-            :label="label('editor.suggestOnTriggerCharacters')"
-            description='Show suggestions when typing trigger characters such as ".".'
+            setting-key="editor.suggestOnTriggerCharacters"
           >
             <USwitch v-model="suggestOnTriggerCharacters" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.acceptSuggestionOnEnter')"
-            :label="label('editor.acceptSuggestionOnEnter')"
-            :description="desc('editor.acceptSuggestionOnEnter')"
+            setting-key="editor.acceptSuggestionOnEnter"
           >
             <USwitch v-model="acceptSuggestionOnEnter" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.tabCompletion')"
-            :label="label('editor.tabCompletion')"
-            :description="desc('editor.tabCompletion')"
+            setting-key="editor.tabCompletion"
           >
             <USwitch v-model="tabCompletion" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.wordBasedSuggestions')"
-            :label="label('editor.wordBasedSuggestions')"
-            :description="desc('editor.wordBasedSuggestions')"
+            setting-key="editor.wordBasedSuggestions"
           >
             <USwitch v-model="wordBasedSuggestions" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.hover.enabled')"
-            :label="label('editor.hover.enabled')"
-            :description="desc('editor.hover.enabled')"
+            setting-key="editor.hover.enabled"
           >
             <USwitch v-model="hoverEnabled" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-if="hoverEnabled"
             v-show="vis('editor.hover.delay')"
-            :label="label('editor.hover.delay')"
-            :description="desc('editor.hover.delay')"
+            setting-key="editor.hover.delay"
           >
             <SettingControl setting-key="editor.hover.delay" />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="languageServerGroupVisible">
         <p class="type-section-label text-muted mb-4">Language Servers</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.lsp.enabled')"
-            :label="label('editor.lsp.enabled')"
-            :description="desc('editor.lsp.enabled')"
+            setting-key="editor.lsp.enabled"
           >
             <USwitch v-model="lspEnabled" />
-          </UFormField>
+          </SettingsField>
 
           <template v-if="lspEnabled">
-            <UFormField
+            <SettingsField
               v-show="vis('editor.lsp.completions')"
-              :label="label('editor.lsp.completions')"
-              :description="desc('editor.lsp.completions')"
+              setting-key="editor.lsp.completions"
             >
               <USwitch v-model="lspCompletions" />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-show="vis('editor.lsp.diagnostics')"
-              :label="label('editor.lsp.diagnostics')"
-              :description="desc('editor.lsp.diagnostics')"
+              setting-key="editor.lsp.diagnostics"
             >
               <USwitch v-model="lspDiagnostics" />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-show="vis('editor.lsp.hover')"
-              :label="label('editor.lsp.hover')"
-              :description="desc('editor.lsp.hover')"
+              setting-key="editor.lsp.hover"
             >
               <USwitch v-model="lspHover" />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-show="vis('editor.lsp.clickToDefinition')"
-              :label="label('editor.lsp.clickToDefinition')"
-              :description="desc('editor.lsp.clickToDefinition')"
+              setting-key="editor.lsp.clickToDefinition"
             >
               <USwitch v-model="lspClickToDefinition" />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-show="vis('editor.lsp.syncDelay')"
-              :label="label('editor.lsp.syncDelay')"
-              :description="desc('editor.lsp.syncDelay')"
+              setting-key="editor.lsp.syncDelay"
             >
               <SettingControl setting-key="editor.lsp.syncDelay" />
-            </UFormField>
+            </SettingsField>
 
             <div
               v-show="vis('editor.lsp.disabled')"
@@ -133,6 +120,7 @@
 import { computed } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import LanguageServerList from './LanguageServerList.vue'
 
@@ -140,7 +128,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const intelliSenseGroupVisible = computed(() =>
   anyVis(

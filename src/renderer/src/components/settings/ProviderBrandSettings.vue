@@ -4,27 +4,20 @@
   <div class="space-y-1">
     <!-- Antigravity is opt-in: its switch comes before everything else, and the rest of
          the page only shows while it is on. -->
-    <UFormField
+    <SettingsField
       v-if="brand === 'antigravity'"
       :id="settingRowId('antigravity.enabled')"
-      :label="label('antigravity.enabled')"
-      :description="desc('antigravity.enabled')"
+      setting-key="antigravity.enabled"
     >
       <USwitch v-model="antigravityEnabled" />
-    </UFormField>
+    </SettingsField>
 
-    <UFormField
+    <SettingsField
       v-if="brand !== 'antigravity' || antigravityEnabled"
       label="Account"
+      :help="ACCOUNT_NOTE[brand]"
+      :inline-hint="status.detail || undefined"
     >
-      <template #description>
-        <span
-          v-if="status.detail"
-          class="block"
-          >{{ status.detail }}</span
-        >
-        <span class="block text-dimmed">{{ ACCOUNT_NOTE[brand] }}</span>
-      </template>
       <div class="flex items-center justify-end gap-2">
         <UButton
           v-if="status.action"
@@ -49,96 +42,86 @@
           />
         </UTooltip>
       </div>
-    </UFormField>
+    </SettingsField>
 
     <template v-if="brand === 'claude'">
-      <UFormField
+      <SettingsField
         :id="settingRowId('usage.readLogin.claude')"
-        :label="label('usage.readLogin.claude')"
-        :description="`${desc('usage.readLogin.claude')} ${LOGIN_DISCLOSURE}`"
+        setting-key="usage.readLogin.claude"
       >
         <USwitch v-model="readLoginClaude" />
-      </UFormField>
+      </SettingsField>
 
       <p class="type-section-label text-muted pt-6">API credits</p>
       <p class="text-xs text-muted pb-1">
-        A Claude Console key, separate from your Claude subscription. Chats keep the subscription;
-        Familiar runs set to API credits spend from it, up to each project access's daily cap.
+        Separate from your Claude subscription. Used only by Familiar runs billed on API credits.
       </p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('anthropic.apiKey')"
-        :label="label('anthropic.apiKey')"
-        :description="desc('anthropic.apiKey')"
+        setting-key="anthropic.apiKey"
       >
         <SecretInput secret-key="anthropic.apiKey" />
-      </UFormField>
+      </SettingsField>
 
       <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('chat.claudeStreamInput')"
-        :label="label('chat.claudeStreamInput')"
-        :description="desc('chat.claudeStreamInput')"
+        setting-key="chat.claudeStreamInput"
       >
         <USwitch v-model="claudeStreamInput" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('chat.claudeStreamReplies')"
-        :label="label('chat.claudeStreamReplies')"
-        :description="desc('chat.claudeStreamReplies')"
+        setting-key="chat.claudeStreamReplies"
       >
         <!-- Only persistent stream sessions can stream replies. -->
         <USwitch
           v-model="claudeStreamReplies"
           :disabled="!claudeStreamInput"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('chat.claudeSessionIdleTimeoutMinutes')"
-        :label="label('chat.claudeSessionIdleTimeoutMinutes')"
-        :description="desc('chat.claudeSessionIdleTimeoutMinutes')"
+        setting-key="chat.claudeSessionIdleTimeoutMinutes"
       >
         <SettingControl setting-key="chat.claudeSessionIdleTimeoutMinutes" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('agents.mcp.strictClaudeConfig')"
-        :label="label('agents.mcp.strictClaudeConfig')"
-        :description="desc('agents.mcp.strictClaudeConfig')"
+        setting-key="agents.mcp.strictClaudeConfig"
       >
         <USwitch v-model="strictClaudeConfig" />
-      </UFormField>
+      </SettingsField>
     </template>
 
     <template v-else-if="brand === 'openai'">
-      <UFormField
+      <SettingsField
         :id="settingRowId('usage.readLogin.codex')"
-        :label="label('usage.readLogin.codex')"
-        :description="`${desc('usage.readLogin.codex')} ${CODEX_DISCLOSURE}`"
+        setting-key="usage.readLogin.codex"
       >
         <USwitch v-model="readLoginCodex" />
-      </UFormField>
+      </SettingsField>
 
       <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('chat.codexMultiTurn')"
-        :label="label('chat.codexMultiTurn')"
-        :description="desc('chat.codexMultiTurn')"
+        setting-key="chat.codexMultiTurn"
       >
         <USwitch v-model="codexMultiTurn" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('chat.codexSandbox')"
-        :label="label('chat.codexSandbox')"
-        :description="desc('chat.codexSandbox')"
+        setting-key="chat.codexSandbox"
       >
         <USwitch v-model="codexSandbox" />
-      </UFormField>
+      </SettingsField>
     </template>
 
     <template v-else-if="brand === 'cursor'">
-      <UFormField
+      <SettingsField
         v-if="cursorMissing"
         label="Install"
-        description="Installs the Cursor `agent` CLI. Run it in a terminal, then Re-check."
+        help="Installs the Cursor agent CLI. Run it in a terminal, then Re-check."
       >
         <div class="flex items-center justify-end gap-1">
           <code class="text-xs text-muted bg-elevated rounded px-2 py-1 truncate max-w-72">{{
@@ -155,157 +138,146 @@
             />
           </UTooltip>
         </div>
-      </UFormField>
+      </SettingsField>
     </template>
 
     <template v-else-if="brand === 'antigravity' && antigravityEnabled">
       <!-- Sign in with sits beside Account: it decides what agy can reach. -->
-      <UFormField
+      <SettingsField
         :id="settingRowId('antigravity.apiAuth')"
-        :label="label('antigravity.apiAuth')"
-        :description="API_AUTH_REACH[antigravityApiAuth]"
+        setting-key="antigravity.apiAuth"
+        :inline-hint="API_AUTH_REACH[antigravityApiAuth]"
       >
         <SettingControl
           setting-key="antigravity.apiAuth"
           :items="ANTIGRAVITY_API_AUTH_ITEMS"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-if="antigravityApiAuth === 'api-key'"
         :id="settingRowId('antigravity.geminiApiKey')"
-        :label="label('antigravity.geminiApiKey')"
-        :description="desc('antigravity.geminiApiKey')"
+        setting-key="antigravity.geminiApiKey"
       >
         <SecretInput secret-key="antigravity.geminiApiKey" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         v-if="antigravityApiAuth === 'google'"
         :id="settingRowId('usage.readLogin.antigravity')"
-        :label="label('usage.readLogin.antigravity')"
-        :description="`${desc('usage.readLogin.antigravity')} ${ANTIGRAVITY_DISCLOSURE}`"
+        setting-key="usage.readLogin.antigravity"
       >
         <USwitch v-model="readLoginAntigravity" />
-      </UFormField>
-      <UAlert
-        v-if="antigravityApiAuth === 'google'"
-        color="info"
-        variant="subtle"
-        icon="i-tabler-info-circle"
-        title="Chat and delegates — Familiars need a key or Vertex"
-        description="Google's Antigravity terms allow running the unmodified agy CLI via ACP for interactive chat and subagent delegates, while Kleron still restricts unattended Familiars to a Gemini API key or Vertex. On a Google subscription, Google may also have humans review your Interactions and use them to train its models."
-        class="my-2"
+      </SettingsField>
+      <SettingsBanner
+        :show="antigravityApiAuth === 'google'"
+        tone="info"
+        placement="inline"
+        title="Chat and delegates only"
+        description="Google sign-in works for interactive chat and delegates. Familiars require a Gemini API key or Vertex."
+        detail-label="Terms & privacy"
+        detail="Google's Antigravity terms allow running the unmodified agy CLI via ACP for interactive chat and delegates. On a Google subscription, Google may review your interactions and use them to train its models."
       />
 
       <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('antigravity.turnTimeoutMs')"
-        :label="label('antigravity.turnTimeoutMs')"
-        :description="desc('antigravity.turnTimeoutMs')"
+        setting-key="antigravity.turnTimeoutMs"
       >
         <SettingControl
           setting-key="antigravity.turnTimeoutMs"
           :display-scale="0.001"
           unit="s"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('antigravity.suspendTimeoutDuringTools')"
-        :label="label('antigravity.suspendTimeoutDuringTools')"
-        :description="desc('antigravity.suspendTimeoutDuringTools')"
+        setting-key="antigravity.suspendTimeoutDuringTools"
       >
         <USwitch v-model="antigravitySuspendTimeoutDuringTools" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('antigravity.taskLogMaxMb')"
-        :label="label('antigravity.taskLogMaxMb')"
-        :description="desc('antigravity.taskLogMaxMb')"
+        setting-key="antigravity.taskLogMaxMb"
       >
         <SettingControl
           setting-key="antigravity.taskLogMaxMb"
           :format-value="formatTaskLogLimit"
         />
-      </UFormField>
+      </SettingsField>
     </template>
 
     <template v-else-if="brand === 'kiro'">
       <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('kiro.turnTimeoutMs')"
-        :label="label('kiro.turnTimeoutMs')"
-        :description="desc('kiro.turnTimeoutMs')"
+        setting-key="kiro.turnTimeoutMs"
       >
         <SettingControl
           setting-key="kiro.turnTimeoutMs"
           :display-scale="0.001"
           unit="s"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('kiro.idleTimeoutMinutes')"
-        :label="label('kiro.idleTimeoutMinutes')"
-        :description="desc('kiro.idleTimeoutMinutes')"
+        setting-key="kiro.idleTimeoutMinutes"
       >
         <SettingControl setting-key="kiro.idleTimeoutMinutes" />
-      </UFormField>
+      </SettingsField>
     </template>
 
     <template v-else-if="brand === 'muse'">
       <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('muse.turnTimeoutMs')"
-        :label="label('muse.turnTimeoutMs')"
-        :description="desc('muse.turnTimeoutMs')"
+        setting-key="muse.turnTimeoutMs"
       >
         <SettingControl
           setting-key="muse.turnTimeoutMs"
           :display-scale="0.001"
           unit="s"
         />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('muse.suspendTimeoutDuringTools')"
-        :label="label('muse.suspendTimeoutDuringTools')"
-        :description="desc('muse.suspendTimeoutDuringTools')"
+        setting-key="muse.suspendTimeoutDuringTools"
       >
         <USwitch v-model="museSuspendDuringTools" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('muse.idleTimeoutMinutes')"
-        :label="label('muse.idleTimeoutMinutes')"
-        :description="desc('muse.idleTimeoutMinutes')"
+        setting-key="muse.idleTimeoutMinutes"
       >
         <SettingControl setting-key="muse.idleTimeoutMinutes" />
-      </UFormField>
-      <UFormField
+      </SettingsField>
+      <SettingsField
         :id="settingRowId('muse.trustedFolders')"
-        :label="label('muse.trustedFolders')"
-        :description="desc('muse.trustedFolders')"
+        setting-key="muse.trustedFolders"
       >
         <MuseTrustedFolders />
-      </UFormField>
+      </SettingsField>
     </template>
 
     <template v-else-if="brand === 'openrouter'">
-      <UFormField
+      <SettingsField
         :id="settingRowId('openrouter.apiKey')"
-        :label="label('openrouter.apiKey')"
+        setting-key="openrouter.apiKey"
       >
-        <template #description>
+        <template #help>
           From
           <ULink
             as="button"
             class="underline underline-offset-2"
             @click="openKeysPage(KEYS_URL.openrouter)"
             >openrouter.ai/keys</ULink
-          >. Never shown back after save.
+          >. Stored encrypted and never shown back after save.
         </template>
         <SecretInput secret-key="openrouter.apiKey" />
-      </UFormField>
+      </SettingsField>
       <p class="type-section-label text-muted pt-6 pb-1">Advanced</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('openrouter.baseUrl')"
-        :label="label('openrouter.baseUrl')"
-        :description="`Default: ${PLACEHOLDERS.openrouterBaseUrl}`"
+        setting-key="openrouter.baseUrl"
+        :help="`Default: ${PLACEHOLDERS.openrouterBaseUrl}`"
       >
         <UInput
           v-model="openrouterBaseUrl"
@@ -313,12 +285,12 @@
           :placeholder="PLACEHOLDERS.openrouterBaseUrl"
           class="w-64"
         />
-      </UFormField>
+      </SettingsField>
       <!-- Referer and title are one attribution, so one row with the two fields stacked. -->
-      <UFormField
+      <SettingsField
         :id="settingRowId('openrouter.referer')"
         label="App Attribution"
-        description="Optional. Sent with OpenRouter requests so your app shows in its rankings."
+        help="Optional headers sent with OpenRouter requests for app rankings."
       >
         <div class="flex flex-col gap-1 w-64">
           <span class="text-xs text-muted">{{ label('openrouter.referer') }}</span>
@@ -339,30 +311,30 @@
             :aria-label="label('openrouter.title')"
           />
         </div>
-      </UFormField>
+      </SettingsField>
     </template>
 
     <template v-else-if="brand === 'vercel-gateway'">
-      <UFormField
+      <SettingsField
         :id="settingRowId('vercelGateway.apiKey')"
-        :label="label('vercelGateway.apiKey')"
+        setting-key="vercelGateway.apiKey"
       >
-        <template #description>
+        <template #help>
           From your Vercel dashboard →
           <ULink
             as="button"
             class="underline underline-offset-2"
             @click="openKeysPage(KEYS_URL.vercel)"
             >AI Gateway → API Keys</ULink
-          >. Never shown back after save.
+          >. Stored encrypted and never shown back after save.
         </template>
         <SecretInput secret-key="vercelGateway.apiKey" />
-      </UFormField>
+      </SettingsField>
       <p class="type-section-label text-muted pt-6 pb-1">Advanced</p>
-      <UFormField
+      <SettingsField
         :id="settingRowId('vercelGateway.baseUrl')"
-        :label="label('vercelGateway.baseUrl')"
-        :description="`Default: ${PLACEHOLDERS.vercelGatewayBaseUrl}`"
+        setting-key="vercelGateway.baseUrl"
+        :help="`Default: ${PLACEHOLDERS.vercelGatewayBaseUrl}`"
       >
         <UInput
           v-model="vercelGatewayBaseUrl"
@@ -370,7 +342,7 @@
           :placeholder="PLACEHOLDERS.vercelGatewayBaseUrl"
           class="w-64"
         />
-      </UFormField>
+      </SettingsField>
     </template>
 
     <!-- Data-use notes: one muted line at the bottom of the page. -->
@@ -390,11 +362,7 @@ import type { SettingsSchema } from '@shared/settings/types'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import { PROVIDER_SIGN_IN } from '@shared/providerUsage'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import {
-  settingDescription,
-  settingLabel,
-  settingModel
-} from '@renderer/composables/useSettingsFields'
+import { settingLabel, settingModel } from '@renderer/composables/useSettingsFields'
 import { settingRowId } from '@renderer/composables/useSettingsItems'
 import { useProviderAccounts } from '@renderer/composables/useProviderAccounts'
 import { useProviderStatus } from '@renderer/composables/useProviderStatus'
@@ -407,12 +375,13 @@ import { isWindows } from '@shared/platform'
 import SecretInput from './SecretInput.vue'
 import MuseTrustedFolders from './MuseTrustedFolders.vue'
 import SettingControl from './SettingControl.vue'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import StatusDot from './StatusDot.vue'
 
 const props = defineProps<{ brand: AgentBrand }>()
 
 const label = settingLabel
-const desc = settingDescription
 const capStore = useCapabilitiesStore()
 const { signIn, recheck } = useProviderAccounts()
 const { statusFor } = useProviderStatus()
@@ -438,13 +407,6 @@ const ACCOUNT_NOTE: Partial<Record<AgentBrand, string>> = {
   openrouter: 'Uses the API key below.',
   'vercel-gateway': 'Uses the API key below.'
 }
-
-const LOGIN_DISCLOSURE =
-  'Plan usage runs `claude -p /usage`, which starts no agent turn. Kleron never reads the login.'
-const CODEX_DISCLOSURE =
-  'Plan usage runs `codex login status` and reads the limits in Codex session logs. Kleron never reads the login.'
-const ANTIGRAVITY_DISCLOSURE =
-  'Plan usage runs `agy usage --json` on its own Google sign-in, which starts no agent turn. Kleron never reads the login.'
 
 const NOTE: Partial<Record<AgentBrand, string>> = {
   cursor:

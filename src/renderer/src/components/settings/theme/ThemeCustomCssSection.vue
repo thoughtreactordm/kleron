@@ -12,27 +12,21 @@
     </h3>
 
     <div class="space-y-1">
-      <UFormField
+      <SettingsField
         v-show="vis('theme.customCssEnabled')"
-        :label="label('theme.customCssEnabled')"
+        setting-key="theme.customCssEnabled"
+        inline-hint="Run “Theme: Disable Custom CSS (Safe Mode)” from the Command Palette if styles obscure controls."
       >
-        <template #description>
-          <span class="block">{{ desc('theme.customCssEnabled') }}</span>
-          <span class="mt-1 block text-dimmed">
-            Run “Theme: Disable Custom CSS (Safe Mode)” from the Command Palette if custom styles
-            ever obscure controls.
-          </span>
-        </template>
         <USwitch
           v-model="customCssEnabled"
           data-custom-css-toggle
         />
-      </UFormField>
+      </SettingsField>
 
-      <UFormField
+      <SettingsField
         v-show="vis('theme.customCss')"
-        :label="label('theme.customCss')"
-        :description="cssDescription"
+        setting-key="theme.customCss"
+        :help="cssDescription"
         :error="cssError ?? undefined"
         class="settings-row-stacked"
       >
@@ -101,7 +95,7 @@
             @update:model-value="onDraftUpdate"
           />
         </div>
-      </UFormField>
+      </SettingsField>
     </div>
   </div>
 </template>
@@ -113,12 +107,13 @@ import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { settingModel, useSettingsFields } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
+import SettingsField from '../SettingsField.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 const customThemesStore = useCustomThemesStore()
 const toast = useToast()
