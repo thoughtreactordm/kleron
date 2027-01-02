@@ -25,4 +25,5 @@ When a release gathers work from more than one person or feature:
 ## Before a release
 
 - **Provider terms check:** before a release that touches an agent adapter, a usage reader or a provider integration, re-read `docs/provider-terms-audit.md` and check its quoted terms against each vendor's current ones. These terms change often. Record what changed in the audit.
+- **Startup check:** compare the packaged build with the last release, both on generated test data: `npm run perf:startup -- --exe <new kleron.exe> --baseline <last release's kleron.exe>`. It takes a few minutes, opens real windows and fails when a startup step is more than 15% slower. Find the cause, or write down in the release PR why the cost is worth it. Leave the machine alone while it runs, and never compare numbers from two separate runs.
 - `npm run lint && npm run typecheck && npm run test:run` pass on the integration branch, and CI is green on its PR into `main`.

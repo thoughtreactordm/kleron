@@ -45,7 +45,8 @@ export default defineConfig(async () => {
               'src/**/*.{test,spec}.ts',
               'packages/widget-testing/test/**/*.test.ts',
               'packages/vite-plugin-source-map/test/**/*.test.ts',
-              'docs/widgets/examples/*/test/**/*.test.ts'
+              'docs/widgets/examples/*/test/**/*.test.ts',
+              'scripts/__tests__/*.test.ts'
             ],
             exclude: ['src/**/*.dom.test.ts']
           }

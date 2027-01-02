@@ -1253,6 +1253,7 @@ export interface IpcSendMap {
   'terminal:input': (payload: { id: string; data: string }) => void
   'terminal:resize': (payload: { id: string; cols: number; rows: number }) => void
   'spaces:set-status': (reports: SpaceStatusReport[]) => void
+  'space:window-ready': () => void
   'project:open-confirmed': (payload: ProjectOpenConfirmedPayload) => void
   'hub:dispatch-reply': (reply: HubDispatchReply) => void
   'squad:deliver-reply': (reply: SquadDeliverReply) => void

@@ -676,7 +676,7 @@ function apply(): void {
   queueWhilePausedSetting = nextQueuePaused
 }
 
-export function installSquad(): void {
+export function installSquad(spacesLoaded: Promise<void> = Promise.resolve()): void {
   if (installed) return
   installed = true
 
@@ -686,9 +686,9 @@ export function installSquad(): void {
     if (key === 'familiar.connector.discord.token') void running?.chatHub.tokenChanged('discord')
   })
 
-  // The squad starts once secrets are decrypted (the chat app reads its token at start); boot
-  // doesn't wait for that. The IPC below answers "off" until then.
-  void secretsReady().then(() => {
+  // The squad starts once secrets are decrypted (the chat app reads its token at start) and every
+  // space is loaded; boot doesn't wait for that. The IPC below answers "off" until then.
+  void Promise.all([secretsReady(), spacesLoaded]).then(() => {
     if (disposed) return
     unsubscribe = settingsService.onChange(apply)
     apply()

@@ -68,6 +68,23 @@ async function readGitHeadSha(cwd: string): Promise<string | null> {
   }
 }
 
+type BoardGitProbe = () => Promise<{
+  status: Awaited<ReturnType<typeof probeKanbanGitStatus>>
+  headSha: string | null
+}>
+
+/**
+ * Reads the board's git state on first use and keeps it. Share one only between steps that run
+ * back to back: each read starts four git processes, and a kept one misses later branch switches.
+ */
+export function createBoardGitProbe(pmRoot: string): BoardGitProbe {
+  let read: ReturnType<BoardGitProbe> | null = null
+  return () =>
+    (read ??= Promise.all([probeKanbanGitStatus(pmRoot), readGitHeadSha(pmRoot)]).then(
+      ([status, headSha]) => ({ status, headSha })
+    ))
+}
+
 async function listMdFiles(dir: string): Promise<string[]> {
   try {
     return (await fs.readdir(dir)).filter((f) => f.endsWith('.md'))
@@ -117,7 +134,19 @@ function noteAppRemovedCard(pmRoot: string, filename: string): void {
   for (const log of appRemovalLogs) log.add(cardFileKey(pmRoot, filename))
 }
 
-export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }): Promise<boolean> {
+/** Most cards match their mirror copy, and comparing is much cheaper than an atomic write. */
+async function mirrorFile(from: string, to: string): Promise<void> {
+  const [content, mirrored] = await Promise.all([
+    fs.readFile(from, 'utf8'),
+    fs.readFile(to, 'utf8').catch(() => null) // not mirrored yet
+  ])
+  if (content !== mirrored) await atomicWriteFile(to, content)
+}
+
+export async function snapshotBoard(
+  pmRoot: string,
+  opts?: { force?: boolean; probe?: BoardGitProbe }
+): Promise<boolean> {
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir || !fsSync.existsSync(pmRoot)) return false
 
@@ -128,21 +157,19 @@ export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }):
     const diskWsPath = path.join(kleronDir, WORKSTREAMS_FILE)
     const diskCardsDir = path.join(kleronDir, KANBAN_CARDS_DIR)
 
-    const [hasBoard, hasWorkstreams, cardFiles, existingMeta, gitStatus, headSha] =
-      await Promise.all([
-        statOrNull(diskBoardPath).then((s) => s !== null),
-        statOrNull(diskWsPath).then((s) => s !== null),
-        listMdFiles(diskCardsDir),
-        readMeta(mirrorDir),
-        probeKanbanGitStatus(pmRoot),
-        readGitHeadSha(pmRoot)
-      ])
-
-    const localOnly = !gitStatus.inGitRepo || gitStatus.trackedFiles.length === 0
+    const [hasBoard, hasWorkstreams, cardFiles, existingMeta] = await Promise.all([
+      statOrNull(diskBoardPath).then((s) => s !== null),
+      statOrNull(diskWsPath).then((s) => s !== null),
+      listMdFiles(diskCardsDir),
+      readMeta(mirrorDir)
+    ])
 
     if (!hasBoard && !hasWorkstreams && cardFiles.length === 0) {
       return false
     }
+
+    const { status: gitStatus, headSha } = await (opts?.probe ?? createBoardGitProbe(pmRoot))()
+    const localOnly = !gitStatus.inGitRepo || gitStatus.trackedFiles.length === 0
 
     if (!opts?.force && existingMeta) {
       if (existingMeta.localOnly && !localOnly) {
@@ -166,21 +193,14 @@ export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }):
     const mirrorCardsDir = path.join(mirrorDir, KANBAN_CARDS_DIR)
     await fs.mkdir(mirrorCardsDir, { recursive: true })
 
-    if (hasBoard) {
-      const content = await fs.readFile(diskBoardPath, 'utf8')
-      await atomicWriteFile(path.join(mirrorDir, KANBAN_BOARD_FILE), content)
-    }
-    if (hasWorkstreams) {
-      const content = await fs.readFile(diskWsPath, 'utf8')
-      await atomicWriteFile(path.join(mirrorDir, WORKSTREAMS_FILE), content)
-    }
+    if (hasBoard) await mirrorFile(diskBoardPath, path.join(mirrorDir, KANBAN_BOARD_FILE))
+    if (hasWorkstreams) await mirrorFile(diskWsPath, path.join(mirrorDir, WORKSTREAMS_FILE))
 
     const diskSet = new Set(cardFiles)
     await Promise.all(
-      cardFiles.map(async (file) => {
-        const content = await fs.readFile(path.join(diskCardsDir, file), 'utf8')
-        await atomicWriteFile(path.join(mirrorCardsDir, file), content)
-      })
+      cardFiles.map((file) =>
+        mirrorFile(path.join(diskCardsDir, file), path.join(mirrorCardsDir, file))
+      )
     )
 
     const existingMirrorCards = await listMdFiles(mirrorCardsDir)
@@ -380,7 +400,10 @@ export function readMirroredWorkstreamsSync(pmRoot: string): string | null {
  * Never acts while `HEAD` tracks the board files: there, a branch switch is meant to change
  * them.
  */
-export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealResult> {
+export async function detectAndHealGitWipe(
+  pmRoot: string,
+  probe: BoardGitProbe = createBoardGitProbe(pmRoot)
+): Promise<BoardHealResult> {
   const noop: BoardHealResult = {
     restoredWorkstreams: false
   }
@@ -391,7 +414,7 @@ export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealRes
     const meta = await readMeta(mirrorDir)
     if (!meta) return noop
 
-    const gitStatus = await probeKanbanGitStatus(pmRoot)
+    const { status: gitStatus, headSha: currentHeadSha } = await probe()
 
     // On a branch where board files are tracked in git, don't fight git's checkout.
     if (gitStatus.inGitRepo && gitStatus.trackedFiles.length > 0) {
@@ -406,23 +429,15 @@ export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealRes
     const mirrorWsPath = path.join(mirrorDir, WORKSTREAMS_FILE)
     const mirrorCardsDir = path.join(mirrorDir, KANBAN_CARDS_DIR)
 
-    const [
-      diskHasBoard,
-      diskHasWs,
-      mirrorHasBoard,
-      mirrorHasWs,
-      diskCards,
-      mirrorCards,
-      currentHeadSha
-    ] = await Promise.all([
-      statOrNull(diskBoardPath).then((s) => s !== null),
-      statOrNull(diskWsPath).then((s) => s !== null),
-      statOrNull(mirrorBoardPath).then((s) => s !== null),
-      statOrNull(mirrorWsPath).then((s) => s !== null),
-      listMdFiles(diskCardsDir),
-      listMdFiles(mirrorCardsDir),
-      readGitHeadSha(pmRoot)
-    ])
+    const [diskHasBoard, diskHasWs, mirrorHasBoard, mirrorHasWs, diskCards, mirrorCards] =
+      await Promise.all([
+        statOrNull(diskBoardPath).then((s) => s !== null),
+        statOrNull(diskWsPath).then((s) => s !== null),
+        statOrNull(mirrorBoardPath).then((s) => s !== null),
+        statOrNull(mirrorWsPath).then((s) => s !== null),
+        listMdFiles(diskCardsDir),
+        listMdFiles(mirrorCardsDir)
+      ])
 
     const boardMissing = !diskHasBoard && mirrorHasBoard
     const workstreamsMissing = !diskHasWs && mirrorHasWs

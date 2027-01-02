@@ -55,7 +55,8 @@ import {
   hideSpaceInMain,
   openSpaceInMain,
   showSpaceInMain,
-  takeRestoreFailures
+  takeRestoreFailures,
+  loadWaitingSpaces
 } from './spaceLifecycle'
 
 type OpenFolderOptions = { title?: string; defaultPath?: string }
@@ -148,6 +149,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   handleIpc('space:open', (_event, input: SpaceOpenInput) => openSpaceInMain(input))
   handleIpc('space:show', (_event, id: SpaceId) => showSpaceInMain(id))
 
+  onIpcMessage('space:window-ready', () => void loadWaitingSpaces())
+
   handleIpc('space:takeRestoreFailures', () => takeRestoreFailures())
   handleIpc('space:hide', (_event, id?: SpaceId) => hideSpaceInMain(id))
 
@@ -182,7 +185,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     if (result.ok) {
       claimProject(folderPath)
 
-      syncWatchers()
+      void syncWatchers()
       persistCurrentWorkspace()
       broadcastWorkspaceChanged()
       return result
@@ -211,7 +214,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     if (result.ok && folder) {
       releaseUnlessLive(folder.path)
 
-      syncWatchers()
+      void syncWatchers()
       void getPreviewSessionManager().stopDevServersOutside(getLiveRoots())
       persistCurrentWorkspace()
       broadcastWorkspaceChanged()
@@ -269,7 +272,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     if (oldPm && newPm && !sameLocalPath(oldPm, newPm)) closeChatDatabase(oldPm)
     else if (oldPm && !newPm) closeChatDatabase(oldPm)
 
-    syncWatchers()
+    void syncWatchers()
     if (newPm) {
       repointPersistedWorkspace(oldPm, newPm)
     }

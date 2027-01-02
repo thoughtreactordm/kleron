@@ -11,6 +11,33 @@ export interface ResolveExecutableOptions {
   /** Custom PATHEXT environment string override (Windows only) */
   pathExt?: string
   noCache?: boolean
+  /** Lets one scan for many commands list each PATH directory once (see `createDirLister`). */
+  dirLister?: DirLister
+}
+
+/** Whether `dir` may hold `name`. Only a false is certain. */
+export type DirLister = (dir: string, name: string) => boolean
+
+/**
+ * Lists each directory once and answers from that. On Windows, looking up ten commands costs over
+ * ten thousand failed stat calls (200 to 300 ms of blocked main process), against one listing per
+ * PATH entry (about 10 ms). Keep it for one scan only: it misses later installs.
+ */
+export function createDirLister(): DirLister {
+  const listings = new Map<string, Set<string> | null>()
+  return (dir, name) => {
+    let names = listings.get(dir)
+    if (names === undefined) {
+      try {
+        names = new Set(fs.readdirSync(dir).map((entry) => entry.toLowerCase()))
+      } catch (err) {
+        // A directory that exists but can't be listed may still hold files that can be opened.
+        names = (err as NodeJS.ErrnoException).code === 'ENOENT' ? new Set() : null
+      }
+      listings.set(dir, names)
+    }
+    return names === null || names.has(name.toLowerCase())
+  }
 }
 
 /**
@@ -154,6 +181,7 @@ export function resolveWindowsExecutable(
 
   for (const dir of pathDirs) {
     for (const ext of extensionsToTry) {
+      if (options?.dirLister && !options.dirLister(dir, `${trimmed}${ext}`)) continue
       const candidate = path.join(dir, ext ? `${trimmed}${ext}` : trimmed)
       if (isRegularFile(candidate)) {
         return resolveAndCache(candidate)

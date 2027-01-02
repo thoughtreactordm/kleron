@@ -7,6 +7,7 @@ import path from 'path'
 import type { LspLanguageId } from '@shared/lsp'
 import {
   findExecutable,
+  withPathListings,
   findTypescriptLib,
   nodeRuntime,
   resolvePackageDir,
@@ -399,7 +400,9 @@ function composeAppRegistry(rescan: boolean): LanguageServerConfig[] {
     const options = appRegistryOptions()
     detected = {
       key,
-      servers: mergeRegistries(builtinLanguageServers(options), catalogLanguageServers(options))
+      servers: withPathListings(() =>
+        mergeRegistries(builtinLanguageServers(options), catalogLanguageServers(options))
+      )
     }
   }
   return mergeRegistries(detected.servers, userLanguageServers())

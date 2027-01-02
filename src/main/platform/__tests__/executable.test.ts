@@ -4,6 +4,7 @@ import os from 'os'
 import fs from 'fs'
 import { execFileSync } from 'child_process'
 import {
+  createDirLister,
   resolveExecutable,
   resolveWindowsExecutable,
   resolvePosixExecutable,
@@ -36,6 +37,31 @@ describe('platform/executable', () => {
     expect(resolveExecutable('   ')).toBeNull()
     expect(resolveWindowsExecutable('')).toBeNull()
     expect(resolvePosixExecutable('')).toBeNull()
+  })
+
+  it('finds the same Windows executable with a directory lister, and only stats likely files', () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-win-empty-'))
+    const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-win-tools-'))
+    fs.writeFileSync(path.join(tools, 'Gopls.EXE'), 'fake binary')
+    const stat = vi.spyOn(fs, 'statSync')
+    try {
+      const options = {
+        pathEnv: [path.join(empty, 'gone'), empty, tools].join(path.delimiter),
+        pathExt: '.COM;.EXE;.BAT;.CMD',
+        noCache: true
+      }
+      const dirLister = createDirLister()
+      expect(resolveWindowsExecutable('zls', { ...options, dirLister })).toBeNull()
+      expect(stat).not.toHaveBeenCalled()
+      // Whether the lowercase name opens depends on the file system, and the lister must not.
+      expect(resolveWindowsExecutable('gopls', { ...options, dirLister })).toBe(
+        resolveWindowsExecutable('gopls', options)
+      )
+    } finally {
+      stat.mockRestore()
+      fs.rmSync(empty, { recursive: true, force: true })
+      fs.rmSync(tools, { recursive: true, force: true })
+    }
   })
 
   it('resolves Windows executables across platforms using pathEnv and pathExt fixtures', () => {
