@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runLoop, type LoopOutcome } from '../loop'
+import { requestSegments } from '../requestSegments'
 import { OllamaProvider } from '../providers/ollama'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../request'
@@ -296,6 +297,35 @@ describe('runLoop', () => {
     const toolCalls = messages.filter((m) => m.role === 'tool')
     expect(toolCalls).toHaveLength(3) // exactly the guard count, then stop
     expect(messages[messages.length - 1].content).toContain('3-iteration tool limit')
+  })
+
+  it('puts the tool limit note after the last tool call, not in the text before it', async () => {
+    stubFetchSequence([
+      content('Let me look.') +
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","type":"function","function":{"name":"bash","arguments":"{}"}}]}}]}\n' +
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
+    ])
+    const segments = new Map<string | undefined, string>()
+    await runLoop({
+      provider,
+      model: 'm',
+      messages: [{ role: 'user', content: 'go' }],
+      tools: [],
+      signal: new AbortController().signal,
+      emit: {
+        ...requestSegments(
+          (e) => segments.set(e.segmentId, (segments.get(e.segmentId) ?? '') + e.content),
+          1
+        ),
+        usage: () => {}
+      },
+      runTool: async () => ({ content: 'ok', isError: false }),
+      maxIterations: 1
+    })
+    expect([...segments.values()]).toEqual([
+      'Let me look.',
+      expect.stringContaining('1-iteration tool limit')
+    ])
   })
 })
 

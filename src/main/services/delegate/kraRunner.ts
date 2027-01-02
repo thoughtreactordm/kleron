@@ -207,7 +207,19 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     onStep({ kind: 'text', timestamp: Date.now(), text })
   }
 
+  // Where the current request's output starts, so a failed one can be taken back.
+  let requestText = 0
+  let requestThinking = 0
+
   const emit: TurnEmitter = {
+    requestStarted: () => {
+      requestText = pendingText.length
+      requestThinking = pendingThinking.length
+    },
+    discardRequest: () => {
+      pendingText = pendingText.slice(0, requestText)
+      pendingThinking = pendingThinking.slice(0, requestThinking)
+    },
     text: (delta) => {
       if (onStep) pendingText += delta
     },

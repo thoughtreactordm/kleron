@@ -91,6 +91,27 @@ describe('TurnJournal', () => {
     expect(active[4]).toBe(whole)
   })
 
+  it('keeps a taken-back segment apart from the text around it', () => {
+    const text = (content: string, segmentId: string, replaceSegment?: true): StreamEvent =>
+      makeEvent('agent:thinking', undefined, { message: '', content, segmentId, replaceSegment })
+    journal.record([
+      makeEvent('turn:start'),
+      text('first ', '1:1'),
+      text('try', '1:1'),
+      text('', '1:1', true),
+      text('second ', '1:2'),
+      text('try', '1:2')
+    ])
+    expect(
+      journal.activeTurn('stream:conv-1')?.map((e) => [e.content, e.segmentId, e.replaceSegment])
+    ).toEqual([
+      [undefined, undefined, undefined],
+      ['first try', '1:1', undefined],
+      ['', '1:1', true],
+      ['second try', '1:2', undefined]
+    ])
+  })
+
   it('appends content events to the active turn', () => {
     const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
     const thinking = makeEvent('agent:thinking', 'stream:conv-1', { content: 'hmm' })

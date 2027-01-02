@@ -88,6 +88,92 @@ describe('core tools', () => {
     expect(await fs.readFile(join(dir, 'f.txt'), 'utf8')).toBe('y y y')
   })
 
+  describe('edit and write replies', () => {
+    const body = Array.from({ length: 20 }, (_, i) => `const value${i} = compute(${i})`)
+    const file = (): Promise<string> => fs.readFile(join(dir, 'f.ts'), 'utf8')
+    const edit = (input: Record<string, unknown>): Promise<string> =>
+      tool('edit_file').execute({ path: 'f.ts', ...input }, ctx(dir))
+    const write = (input: Record<string, unknown>): Promise<string> =>
+      tool('write_file').execute({ path: 'f.ts', ...input }, ctx(dir))
+    beforeEach(() => fs.writeFile(join(dir, 'f.ts'), body.join('\n')))
+
+    it('shows the changed lines with a few around them', async () => {
+      const reply = await edit({ old_string: body[9], new_string: 'const a = 1\nconst b = 2' })
+      expect(reply.split('\n').slice(1)).toEqual([
+        `7| ${body[6]}`,
+        `8| ${body[7]}`,
+        `9| ${body[8]}`,
+        '10| const a = 1',
+        '11| const b = 2',
+        `12| ${body[10]}`,
+        `13| ${body[11]}`,
+        `14| ${body[12]}`
+      ])
+    })
+
+    it('shows every place a replace_all changed, up to a limit', async () => {
+      const reply = await edit({ old_string: 'const', new_string: 'let', replace_all: true })
+      expect(reply).toContain('20 replacements')
+      expect(reply).toContain('20| let value19 = compute(19)')
+
+      await fs.writeFile(join(dir, 'f.ts'), Array(500).fill('const x').join('\n'))
+      const long = await edit({ old_string: 'const', new_string: 'let', replace_all: true })
+      expect(long.split('\n').length).toBeLessThan(45)
+      expect(long).toContain('more changed lines not shown')
+    })
+
+    it('says so and changes nothing when nothing matches', async () => {
+      await expect(edit({ old_string: 'compute(12);', new_string: 'x' })).rejects.toThrow(
+        /not found in f\.ts\. Nothing was changed\. Copy the text exactly/
+      )
+      expect(await file()).toBe(body.join('\n'))
+    })
+
+    it('gives the line numbers of several matches and does not suggest replace_all', async () => {
+      const error = await edit({ old_string: 'compute(1', new_string: 'x' }).catch((e: Error) => e)
+      expect(String(error)).toContain('11 places in f.ts, at lines 2, 11, 12')
+      expect(String(error)).not.toContain('replace_all')
+    })
+
+    it('says so when an edit changes nothing or leaves a part out', async () => {
+      const same = { old_string: body[0], new_string: body[0] }
+      await expect(edit(same)).rejects.toThrow(/Nothing was changed/)
+      await expect(edit({ old_string: body[0] })).rejects.toThrow(/'new_string' is required/)
+      await expect(edit({ old_string: '', new_string: 'x' })).rejects.toThrow(/existing line/)
+      expect(await file()).toBe(body.join('\n'))
+      expect(await edit({ old_string: body[0], new_string: '' })).toContain('1 replacement')
+    })
+
+    it('matches LF text in a CRLF file and keeps its line endings', async () => {
+      await fs.writeFile(join(dir, 'f.ts'), 'a\r\nb\r\nc\r\n')
+      await edit({ old_string: 'a\nb', new_string: 'a\nx\nb' })
+      expect(await file()).toBe('a\r\nx\r\nb\r\nc\r\n')
+    })
+
+    it('refuses a write without content, and one that would drop most of a file', async () => {
+      await expect(write({})).rejects.toThrow(/'content' is required/)
+      const partial = { content: body.slice(0, 3).join('\n') }
+      const refusal = await write(partial).catch((e: Error) => e)
+      expect(String(refusal)).toMatch(/would remove 17 of its 20 lines.*edit_file/)
+      expect(String(refusal)).not.toContain('replace_file')
+      expect(await file()).toBe(body.join('\n'))
+
+      await write({ ...partial, replace_file: true })
+      expect(await file()).toBe(partial.content)
+    })
+
+    it('still writes new, empty, short and mostly unchanged files', async () => {
+      await write({ content: [...body.slice(0, 15), 'more'].join('\n') })
+      await write({ content: '', replace_file: true })
+      expect(await file()).toBe('')
+      await write({ content: 'short' })
+      await write({ content: 'other' })
+      expect(await write({ content: 'other' })).toContain('nothing changed')
+      await write({ path: 'empty.ts', content: '' })
+      expect(await fs.readFile(join(dir, 'empty.ts'), 'utf8')).toBe('')
+    })
+  })
+
   it('edit_file writes $ sequences in the new text as typed', async () => {
     await tool('write_file').execute({ path: 'f.sh', content: 'a OLD b' }, ctx(dir))
     const typed = "echo $$ $& $` grep '^x$' f"
@@ -241,6 +327,15 @@ describe('dispatcher', () => {
     const dir = await mkdtemp(join(tmpdir(), 'kra-disp-'))
     const res = await dispatchToolCall('read_file', { path: 'nope.txt' }, ctx(dir))
     expect(res.isError).toBe(true)
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('refuses a write without content for callers that never run the check first', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kra-disp-'))
+    await fs.writeFile(join(dir, 'a.ts'), 'kept')
+    const res = await dispatchToolCall('write_file', { path: 'a.ts' }, ctx(dir))
+    expect(res.isError).toBe(true)
+    expect(await fs.readFile(join(dir, 'a.ts'), 'utf8')).toBe('kept')
     await rm(dir, { recursive: true, force: true })
   })
 

@@ -8,6 +8,7 @@ import type { ToolResult } from '../tools/coreTools'
 
 const h = vi.hoisted(() => ({
   command: 'npm run lint',
+  call: undefined as { name: string; input: object } | undefined,
   results: [] as { content: string; isError: boolean }[],
   permissionCalls: 0,
   bindings: new Map<string, string>(),
@@ -103,7 +104,10 @@ vi.mock('../loop', () => ({
     const { content, isError } = await args.runTool({
       id: `call-${h.results.length + 1}`,
       type: 'function',
-      function: { name: 'bash', arguments: JSON.stringify({ command: h.command }) }
+      function: {
+        name: h.call?.name ?? 'bash',
+        arguments: JSON.stringify(h.call?.input ?? { command: h.command })
+      }
     })
     h.results.push({ content, isError })
     return { stop: 'answered', finalThinkingChars: 0, iterations: 1 }
@@ -112,7 +116,7 @@ vi.mock('../loop', () => ({
 
 const { HttpAgenticSession } = await import('../session')
 
-describe('HttpAgenticSession — C7 shell check guard', () => {
+describe('HttpAgenticSession: calls refused before the permission card', () => {
   const session = new HttpAgenticSession()
   let pmRoot: string
 
@@ -141,6 +145,7 @@ describe('HttpAgenticSession — C7 shell check guard', () => {
     h.bindings.clear()
     h.blockShellChecks = true
     h.command = 'npm run lint'
+    h.call = undefined
     showOnlyFolder(pmRoot)
   })
 
@@ -185,5 +190,35 @@ describe('HttpAgenticSession — C7 shell check guard', () => {
     session.sendUser('http-conv-1', 'run lint after unbind')
     await vi.waitFor(() => expect(h.results).toHaveLength(4))
     expect(h.permissionCalls).toBe(3)
+  })
+  it('refuses a write or edit that must fail before it asks for permission', async () => {
+    const path = 'big.txt'
+    const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')
+    writeFileSync(join(pmRoot, path), lines)
+    await session.start({
+      conversationId: 'http-conv-2',
+      cwd: pmRoot,
+      projectRoot: pmRoot,
+      brand: 'openrouter',
+      model: 'test-model'
+    })
+    const send = async (name: string, input: object): Promise<string> => {
+      h.call = { name, input }
+      const before = h.results.length
+      session.sendUser('http-conv-2', 'go')
+      await vi.waitFor(() => expect(h.results).toHaveLength(before + 1))
+      return h.results[before].content
+    }
+
+    expect(await send('write_file', { path, content: 'line 1' })).toContain('Refused')
+    expect(await send('write_file', { path })).toContain("'content' is required")
+    expect(await send('edit_file', { path, old_string: 'lime 7', new_string: 'x' })).toContain(
+      'old_string not found'
+    )
+    expect(h.permissionCalls).toBe(0)
+
+    const rewrite = { path, content: 'line 1', replace_file: true }
+    expect(await send('write_file', rewrite)).toBe('Denied by user')
+    expect(h.permissionCalls).toBe(1)
   })
 })

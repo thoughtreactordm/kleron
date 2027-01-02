@@ -1328,6 +1328,12 @@ export function createStreamIngest(c: StreamIngestContext) {
           const existing = msg.parts.find(
             (p) => p.type === part.type && p.segmentId === part.segmentId
           )
+          if (part.replaceSegment && !part.text) {
+            // Taken back whole: an empty part would still show as an empty block.
+            if (existing) msg.parts.splice(msg.parts.indexOf(existing), 1)
+            appendedToStreaming = true
+            continue
+          }
           if (existing?.type === part.type) {
             existing.text = part.replaceSegment ? part.text : existing.text + part.text
             appendedToStreaming = true
