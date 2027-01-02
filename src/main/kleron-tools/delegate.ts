@@ -208,7 +208,7 @@ export const delegateAwait = defineTool({
   name: 'kleron_delegate_await',
   description:
     "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
-    'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs, perf?, ' +
+    'result: { success, result, model, inputTokens, outputTokens, costUsd?, credits?, durationMs, perf?, ' +
     'runtime? } or ' +
     '{ success:false, error }; every reply carries its jobId, and writtenFiles when files changed. ' +
     'Local models add perf: { genTps, promptTps, loadMs, calls, doneReason }; a doneReason of ' +

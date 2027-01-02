@@ -3,9 +3,11 @@ import {
   ANTIGRAVITY_DELEGATE_NOTE,
   DELEGATE_BRANDS,
   DelegateIdError,
+  KIRO_DELEGATE_NOTE,
   parseDelegateId,
   pickDelegateId,
-  setAntigravityDelegateGate
+  setAntigravityDelegateGate,
+  setKiroDelegateGate
 } from '../delegateId'
 
 describe('parseDelegateId', () => {
@@ -67,6 +69,25 @@ describe('parseDelegateId', () => {
       })
     } finally {
       setAntigravityDelegateGate(() => false)
+    }
+  })
+
+  it('refuses Kiro until a usable Kiro CLI opens the gate', () => {
+    try {
+      parseDelegateId('kiro:auto')
+      expect.unreachable('kiro ids must not parse while the gate is closed')
+    } catch (err) {
+      expect(err).toMatchObject({ kind: 'excluded', note: KIRO_DELEGATE_NOTE })
+      expect((err as Error).message).toMatch(/kiro-cli login/)
+    }
+    setKiroDelegateGate(() => true)
+    try {
+      expect(parseDelegateId('kiro:claude-haiku-4.5')).toEqual({
+        brand: 'kiro',
+        model: 'claude-haiku-4.5'
+      })
+    } finally {
+      setKiroDelegateGate(() => false)
     }
   })
 

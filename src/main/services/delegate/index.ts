@@ -49,6 +49,7 @@ import { adapterBrandOf, answerShellHook, gateShellCommand } from './shellGate'
 import { openGateHook, type OpenGateHook } from '../gateHook'
 import { parseDelegateId, type DelegateBrand } from './delegateId'
 import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigravity/agyApiAuth'
+import { kiroCatalog } from '../../adapters/kiro/catalogStore'
 import {
   DelegateJobService,
   type DelegateDecisionFn,
@@ -84,6 +85,7 @@ import {
   runnerLogger,
   resolveOllamaDelegateThink,
   runAgyDelegate,
+  runKiroDelegate,
   requireAnswer,
   type DelegateRunResult,
   type PreloadDoc
@@ -283,6 +285,9 @@ async function buildPreload(
   }
   return docs
 }
+
+/** Kiro reports tool calls, not rounds, and one round can hold several. */
+const KIRO_CALLS_PER_ROUND = 5
 
 function delegateMaxIterations(): number {
   try {
@@ -770,6 +775,17 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     } finally {
       await widgetMcp?.close()
     }
+  }
+
+  if (target.brand === 'kiro') {
+    return requireAnswer(
+      await runKiroDelegate({
+        ...oneShot,
+        maxToolCalls: delegateMaxIterations() * KIRO_CALLS_PER_ROUND,
+        knownModels: kiroCatalog.current()?.catalog.models.map((m) => m.id),
+        clientVersion: app.getVersion()
+      })
+    )
   }
 
   let provider: ReturnType<typeof resolveProvider>

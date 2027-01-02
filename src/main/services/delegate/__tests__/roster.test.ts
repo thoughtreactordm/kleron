@@ -14,7 +14,8 @@ const {
   detectCapabilities,
   cachedCapabilities,
   agyDelegateSignIn,
-  loadAgyCatalog
+  loadAgyCatalog,
+  kiroCatalog
 } = vi.hoisted(() => ({
   agyDelegateSignIn: vi.fn(),
   loadAgyCatalog: vi.fn(),
@@ -23,7 +24,8 @@ const {
   cachedModelNames: vi.fn(),
   resolveProvider: vi.fn(),
   detectCapabilities: vi.fn(),
-  cachedCapabilities: vi.fn()
+  cachedCapabilities: vi.fn(),
+  kiroCatalog: { list: vi.fn(), current: vi.fn() }
 }))
 
 vi.mock('../../OllamaService', () => ({
@@ -32,6 +34,7 @@ vi.mock('../../OllamaService', () => ({
 vi.mock('../../../adapters/http-agentic/providers/resolve', () => ({ resolveProvider }))
 vi.mock('../../CapabilityService', () => ({ detectCapabilities, cachedCapabilities }))
 vi.mock('../../decision', () => ({ getDecisionService: () => ({ decide: vi.fn() }) }))
+vi.mock('../../../adapters/kiro/catalogStore', () => ({ kiroCatalog }))
 vi.mock('../../secretsHost', () => ({ secretsReady: () => Promise.resolve() }))
 vi.mock('../../../adapters/antigravity/agyApiAuth', () => ({
   agyDelegateSignIn,
@@ -41,6 +44,12 @@ vi.mock('../../../adapters/antigravity/agyCatalog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../adapters/antigravity/agyCatalog')>()),
   loadAgyCatalog
 }))
+import {
+  EMPTY_KIRO_CATALOG,
+  type KiroCatalogResult,
+  type KiroModelInfo
+} from '../../../../shared/kiroCatalog'
+import { KIRO_DELEGATE_NOTE } from '../delegateId'
 import {
   cheapestDelegateModel,
   delegateAvailability,
@@ -65,6 +74,8 @@ beforeEach(() => {
   agyDelegateSignIn.mockReturnValue(null)
   loadAgyCatalog.mockRejectedValue(new Error('loadAgyCatalog not stubbed'))
   resetAgyCatalogCache()
+  kiroCatalog.list.mockRejectedValue(new Error('Kiro must not start'))
+  kiroCatalog.current.mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -186,6 +197,80 @@ describe('Antigravity on a Gemini API key (WS40-3)', () => {
     expect(knownDelegateIds().find((k) => k.brand === 'antigravity')?.ids).toHaveLength(2)
     agyDelegateSignIn.mockReturnValue(null)
     expect(knownDelegateIds().map((k) => k.brand)).not.toContain('antigravity')
+  })
+})
+
+describe('Kiro', () => {
+  const model = (id: string, name: string): KiroModelInfo => ({ id, name, effortLevels: [] })
+  const listed: KiroCatalogResult = {
+    catalog: {
+      ...EMPTY_KIRO_CATALOG,
+      models: [model('auto', 'Auto'), model('claude-haiku-4.5', 'Claude Haiku 4.5')]
+    },
+    health: { state: 'ok' }
+  }
+  const available = { 'cli.kiro': { available: true } }
+
+  beforeEach(() => {
+    detectCapabilities.mockResolvedValue(available)
+    cachedCapabilities.mockReturnValue(available)
+    kiroCatalog.list.mockResolvedValue(listed)
+    kiroCatalog.current.mockReturnValue(listed)
+  })
+
+  it('runs a listed model, and names the real ids for one it does not list', async () => {
+    expect(await ladderRoster(['kiro:auto'])).toEqual([{ id: 'kiro:auto', runnable: true }])
+    await expect(delegateAvailability('kiro:gpt-9')).resolves.toEqual({
+      ok: false,
+      reason: 'not in the Kiro catalog',
+      available: [
+        { id: 'kiro:auto', label: 'Auto' },
+        { id: 'kiro:claude-haiku-4.5', label: 'Claude Haiku 4.5' }
+      ]
+    })
+  })
+
+  it('says so when Kiro is signed out, even with a list from before', async () => {
+    kiroCatalog.list.mockResolvedValue({
+      ...listed,
+      health: { state: 'degraded', reason: 'signed-out', detail: '', retryable: true }
+    })
+    const [row] = await ladderRoster(['kiro:auto'])
+    expect(row).toMatchObject({ runnable: false, reason: expect.stringMatching(/kiro-cli login/) })
+  })
+
+  it('lets an id through while the list cannot be read', async () => {
+    kiroCatalog.list.mockResolvedValue({
+      catalog: EMPTY_KIRO_CATALOG,
+      health: { state: 'degraded', reason: 'failed', detail: '', retryable: true }
+    })
+    expect((await ladderRoster(['kiro:auto']))[0].runnable).toBe(true)
+  })
+
+  it('never starts Kiro without a usable CLI, and the ladder row says why', async () => {
+    const missing = { 'cli.kiro': { available: false } }
+    detectCapabilities.mockResolvedValue(missing)
+    cachedCapabilities.mockReturnValue(missing)
+    expect(await ladderRoster(['kiro:auto'])).toEqual([
+      { id: 'kiro:auto', runnable: false, reason: KIRO_DELEGATE_NOTE }
+    ])
+    expect(knownDelegateIds().map((k) => k.brand)).not.toContain('kiro')
+    await suggestRouterLadder()
+    expect(kiroCatalog.list).not.toHaveBeenCalled()
+  })
+
+  it('is advertised from the loaded list, and joins a suggested ladder', async () => {
+    expect(knownDelegateIds().find((k) => k.brand === 'kiro')).toEqual({
+      brand: 'kiro',
+      source: 'catalog',
+      ids: [
+        { id: 'kiro:auto', label: 'Auto' },
+        { id: 'kiro:claude-haiku-4.5', label: 'Claude Haiku 4.5' }
+      ]
+    })
+    const ladder = await suggestRouterLadder()
+    expect(ladder.cheap).toEqual(['kiro:claude-haiku-4.5'])
+    expect(ladder.standard).toEqual(['kiro:auto'])
   })
 })
 

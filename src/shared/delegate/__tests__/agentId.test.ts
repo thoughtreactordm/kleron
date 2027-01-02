@@ -39,6 +39,10 @@ describe('delegateIdToAgentId (WS52-4)', () => {
     expect(delegateIdToAgentId('ollama:gemma4:latest')).toBe('ollama:gemma4:latest')
   })
 
+  it('maps a Kiro delegate onto the Kiro chat agent for the same model', () => {
+    expect(delegateIdToAgentId('kiro:claude-haiku-4.5')).toBe('kiro:claude-haiku-4.5')
+  })
+
   it('returns null for malformed, unknown, or non-chat-mappable delegate ids', () => {
     expect(delegateIdToAgentId('')).toBeNull()
     expect(delegateIdToAgentId(null)).toBeNull()

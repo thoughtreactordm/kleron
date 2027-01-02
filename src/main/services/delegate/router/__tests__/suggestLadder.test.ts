@@ -157,4 +157,13 @@ describe('suggestLadder', () => {
       'cursor:claude-opus-5-5'
     ])
   })
+
+  it('puts Kiro models after the CLIs, by tier, with an unknown family as standard', () => {
+    const kiro = [{ id: 'auto' }, { id: 'claude-haiku-4.5' }, { id: 'claude-opus-4.5' }]
+    expect(suggestLadder({ ollama: [], catalogs: [], claudeCli: true, kiro })).toMatchObject({
+      cheap: ['claude:haiku', 'kiro:claude-haiku-4.5'],
+      standard: ['claude:sonnet', 'kiro:auto'],
+      strong: ['claude:opus', 'kiro:claude-opus-4.5']
+    })
+  })
 })

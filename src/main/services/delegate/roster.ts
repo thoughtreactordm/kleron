@@ -27,6 +27,7 @@ import {
   DelegateIdError,
   parseDelegateId,
   setAntigravityDelegateGate,
+  setKiroDelegateGate,
   type DelegateBrand
 } from './delegateId'
 import { agyDelegateSignIn, readAntigravityEnabled } from '../../adapters/antigravity/agyApiAuth'
@@ -36,6 +37,8 @@ import {
   loadAgyCatalog,
   type AgyCatalog
 } from '../../adapters/antigravity/agyCatalog'
+import { kiroCatalog } from '../../adapters/kiro/catalogStore'
+import type { KiroCatalogResult } from '../../../shared/kiroCatalog'
 import type { DelegateIdAvailability, DelegateModelId, KnownDelegateIds } from './modelIds'
 import { validateLadder } from './router/ladder'
 import { suggestLadder } from './router/suggestLadder'
@@ -122,11 +125,28 @@ async function agyCatalog(): Promise<AgyCatalog | null | 'not-installed' | { err
   }
 }
 
+// Open until detection says otherwise, so an id saved in a ladder parses during startup.
+setKiroDelegateGate(() => cachedCapabilities()?.['cli.kiro']?.available !== false)
+
+/** How long a roster pass waits for Kiro's model list (a first read starts Kiro, about 2 s). */
+const KIRO_CATALOG_WAIT_MS = 10_000
+
+/** The Kiro account's models, or null when they are slow to load, so ids count as runnable. */
+async function kiroModels(): Promise<KiroCatalogResult | null> {
+  const caps = await detectCapabilities(false)
+  if (!caps['cli.kiro']?.available) return null
+  return Promise.race([
+    kiroCatalog.list(),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), KIRO_CATALOG_WAIT_MS))
+  ])
+}
+
 /** Delegate brands gated by a detected CLI. */
 const CLI_CAPABILITY: Partial<Record<DelegateBrand, keyof typeof BRAND_CAPABILITY>> = {
   claude: 'claude',
   codex: 'openai',
-  cursor: 'cursor'
+  cursor: 'cursor',
+  kiro: 'kiro'
 }
 
 /** The per-brand lists one roster pass needs, loaded only for the brands asked about. */
@@ -136,10 +156,11 @@ interface BrandSources {
   capabilities: Awaited<ReturnType<typeof detectCapabilities>> | null
   catalogs: Map<HttpCatalogBrand, CatalogModelInfo[] | null | 'no-key'>
   antigravity: Awaited<ReturnType<typeof agyCatalog>> | null
+  kiro: KiroCatalogResult | null
 }
 
 async function loadBrandSources(brands: Set<DelegateBrand>): Promise<BrandSources> {
-  const [ollama, capabilities, catalogs, antigravity] = await Promise.all([
+  const [ollama, capabilities, catalogs, antigravity, kiro] = await Promise.all([
     brands.has('ollama') ? installedOllama() : Promise.resolve(null),
     [...brands].some((b) => b in CLI_CAPABILITY)
       ? detectCapabilities(false)
@@ -147,9 +168,10 @@ async function loadBrandSources(brands: Set<DelegateBrand>): Promise<BrandSource
     Promise.all(
       [...brands].filter(isHttpCatalogBrand).map(async (b) => [b, await httpCatalog(b)] as const)
     ).then((entries) => new Map(entries)),
-    brands.has('antigravity') ? agyCatalog() : Promise.resolve(null)
+    brands.has('antigravity') ? agyCatalog() : Promise.resolve(null),
+    brands.has('kiro') ? kiroModels() : Promise.resolve(null)
   ])
-  return { ollama, capabilities, catalogs, antigravity }
+  return { ollama, capabilities, catalogs, antigravity, kiro }
 }
 
 function entryStatus(
@@ -193,6 +215,15 @@ function entryStatus(
   const cli = CLI_CAPABILITY[brand]
   if (cli && !s.capabilities?.[BRAND_CAPABILITY[cli]]?.available) {
     return { id, runnable: false, reason: `${brand} CLI not installed` }
+  }
+  if (brand === 'kiro' && s.kiro) {
+    const { catalog, health } = s.kiro
+    if (health.reason === 'signed-out') {
+      return { id, runnable: false, reason: 'Kiro CLI is signed out: run `kiro-cli login`' }
+    }
+    if (catalog.models.length && !catalog.models.some((m) => m.id === model)) {
+      return { id, runnable: false, reason: 'not in the Kiro catalog' }
+    }
   }
   return { id, runnable: true }
 }
@@ -253,6 +284,9 @@ function availableIds(brand: DelegateBrand, s: BrandSources): DelegateModelId[] 
     return Array.isArray(catalog) ? catalog.map((m) => qualify(brand, m.id, m.label)) : undefined
   }
   if (brand === 'antigravity') return agyIds(s.antigravity)
+  if (brand === 'kiro' && s.kiro?.catalog.models.length) {
+    return s.kiro.catalog.models.map((m) => qualify(brand, m.id, m.name))
+  }
   return undefined
 }
 
@@ -337,6 +371,15 @@ export function knownDelegateIds(): KnownDelegateIds[] {
         source: 'catalog',
         ids: (cached?.models ?? []).map((m) => qualify(brand, m.id, m.name))
       })
+    } else if (brand === 'kiro') {
+      if (!capabilities?.['cli.kiro']?.available) continue
+      const listed = kiroCatalog.current()
+      if (listed?.catalog.models.length === 0) continue
+      out.push({
+        brand,
+        source: 'catalog',
+        ids: (listed?.catalog.models ?? []).map((m) => qualify(brand, m.id, m.name))
+      })
     } else if (brand === 'claude') {
       out.push({ brand, source: 'aliases', ids: CLAUDE_CLI_ALIASES.map((a) => qualify(brand, a)) })
     } else if (brand === 'codex' || brand === 'cursor') {
@@ -363,7 +406,7 @@ async function agySuggestModels(): Promise<Array<{ id: string; name?: string }>>
 
 /** "Suggest from catalog": a starting ladder from what is runnable here. */
 export async function suggestRouterLadder(): Promise<TierLadder> {
-  const [ollama, capabilities, catalogs, antigravity] = await Promise.all([
+  const [ollama, capabilities, catalogs, antigravity, kiro] = await Promise.all([
     installedOllama(),
     detectCapabilities(false),
     Promise.all(
@@ -376,7 +419,8 @@ export async function suggestRouterLadder(): Promise<TierLadder> {
         }
       })
     ),
-    agySuggestModels()
+    agySuggestModels(),
+    kiroModels()
   ])
   return suggestLadder({
     ollama: ollama ?? [],
@@ -384,6 +428,7 @@ export async function suggestRouterLadder(): Promise<TierLadder> {
     claudeCli: capabilities['cli.claude']?.available === true,
     codexCli: capabilities['cli.codex']?.available === true,
     cursorCli: capabilities['cli.cursor']?.available === true,
-    antigravity
+    antigravity,
+    kiro: kiro?.health.state === 'ok' ? kiro.catalog.models : []
   })
 }

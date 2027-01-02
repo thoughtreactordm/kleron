@@ -9,7 +9,7 @@ export interface AgentCatalogEntry {
 }
 
 /** Brands whose full-chat `AgentConfig.id` is literally `<brand>:<model>`. */
-const COLON_CHAT_BRANDS = new Set(['openrouter', 'vercel-gateway', 'ollama'])
+const COLON_CHAT_BRANDS = new Set(['openrouter', 'vercel-gateway', 'ollama', 'kiro'])
 
 /** Built-in CLI chat catalog entries (mirrors `PHASE1_AGENTS` in `useAgentConfig.ts`). */
 const BUILTIN_CLI_CATALOG: readonly AgentCatalogEntry[] = [
@@ -82,7 +82,8 @@ const DELEGATE_TO_CHAT_BRAND: Record<string, string> = {
   cursor: 'cursor',
   openrouter: 'openrouter',
   'vercel-gateway': 'vercel-gateway',
-  ollama: 'ollama'
+  ollama: 'ollama',
+  kiro: 'kiro'
 }
 
 /**
