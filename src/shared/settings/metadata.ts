@@ -2838,7 +2838,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 1024,
     uiControl: 'input',
     description:
-      "Context window for the local agent loop. Ollama's 4096 default forgets earlier turns.",
+      "Context window (num_ctx) for the local agent loop. Ollama's 4096 default forgets earlier turns.",
     group: 'ollama',
     agentAccess: 'write-gated'
   },
@@ -2847,7 +2847,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Keep Alive',
     valueType: 'string',
     default: 'default',
-    description: 'How long Ollama keeps a model loaded after a request. Default is 5 minutes.',
+    description:
+      'How long Ollama keeps a model loaded after a request (keep_alive). Default is 5 minutes.',
     group: 'ollama',
     agentAccess: 'write-gated'
   },
