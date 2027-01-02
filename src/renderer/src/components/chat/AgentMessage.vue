@@ -147,7 +147,7 @@
                   variant="soft"
                   size="xs"
                   data-testid="squad-job-link-pill"
-                  @click="squadThreads.openJobChat(squadJobLink.spaceId, squadJobLink.chatId)"
+                  @click="openSquadJobChat"
                 />
               </div>
 
@@ -343,13 +343,16 @@ const showFamiliarGutter = computed(() =>
 const showCompactFamiliarAvatar = computed(() =>
   Boolean(props.familiar && !hideFamiliarAvatars && popover)
 )
-const squadThreads = useSquadThreads()
 const squadJobLink = computed(() => {
   const part = props.msg.parts?.find(
     (p): p is Extract<ChatMessagePart, { type: 'squad-job-link' }> => p.type === 'squad-job-link'
   )
   return part ?? null
 })
+function openSquadJobChat(): void {
+  if (!squadJobLink.value) return
+  void useSquadThreads().openJobChat(squadJobLink.value.spaceId, squadJobLink.value.chatId)
+}
 const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
 const standardAgentIcon = computed(
   () =>
