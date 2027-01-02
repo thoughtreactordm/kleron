@@ -31,13 +31,12 @@
       v-if="warnings.length"
       #notices
     >
-      <UAlert
+      <SettingsBanner
         v-for="warning in warnings"
         :key="warning"
-        color="warning"
-        variant="subtle"
-        icon="i-tabler-alert-triangle"
-        title="A client config couldn't be read"
+        tone="warning"
+        placement="none"
+        title="Client config couldn't be read"
         :description="warning"
       />
     </template>
@@ -173,6 +172,7 @@ import { itemsMatching, useSettingsItemTarget } from '@renderer/composables/useS
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import InventoryList from './InventoryList.vue'
+import SettingsBanner from './SettingsBanner.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

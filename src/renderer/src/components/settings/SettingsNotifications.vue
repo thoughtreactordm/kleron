@@ -3,69 +3,63 @@
     <div class="space-y-8">
       <div v-show="vis('notifications.toastPosition')">
         <p class="type-section-label text-muted mb-4">In-app</p>
-        <UFormField
-          :label="label('notifications.toastPosition')"
-          :description="desc('notifications.toastPosition')"
-        >
+        <SettingsField setting-key="notifications.toastPosition">
           <SettingControl
             setting-key="notifications.toastPosition"
             :items="TOAST_POSITION_ITEMS"
           />
-        </UFormField>
+        </SettingsField>
       </div>
 
       <div v-show="anyVis(...DESKTOP_KEYS)">
         <p class="type-section-label text-muted mb-4">Desktop</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('notifications.os.enabled')"
-            :label="label('notifications.os.enabled')"
-            :description="desc('notifications.os.enabled')"
+            setting-key="notifications.os.enabled"
           >
             <USwitch v-model="osEnabled" />
-          </UFormField>
+          </SettingsField>
 
-          <UAlert
-            v-if="isMac()"
-            color="warning"
-            variant="subtle"
-            icon="i-tabler-info-circle"
-            description="Unsigned macOS builds can't show desktop notifications yet, so these fall back to in-app toasts."
+          <SettingsBanner
+            :show="isMac()"
+            tone="warning"
+            placement="inline"
+            description="Unsigned macOS builds can't show desktop notifications yet, so they fall back to in-app toasts."
           />
 
           <div
             class="space-y-4"
             :class="{ 'opacity-40 pointer-events-none': !osEnabled }"
           >
-            <UFormField
+            <SettingsField
               v-show="vis('notifications.os.when')"
-              :label="label('notifications.os.when')"
-              :description="desc('notifications.os.when')"
+              setting-key="notifications.os.when"
             >
               <SettingControl
                 setting-key="notifications.os.when"
                 :items="WHEN_ITEMS"
                 width-class="w-64"
               />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-for="field in TYPE_FIELDS"
               v-show="vis(field.os)"
               :key="field.type"
-              :label="label(field.os)"
-              :description="field.description"
+              :setting-key="field.os"
+              :help="field.description"
             >
               <USwitch
                 :model-value="settingsStore.get(field.os)"
                 @update:model-value="settingsStore.set(field.os, $event)"
               />
-            </UFormField>
+            </SettingsField>
           </div>
 
-          <UFormField
+          <SettingsField
             label="Test"
-            description="Send one desktop notification now, whatever the settings above say. With phone notifications on, it pushes one too."
+            help="Send one desktop notification now regardless of rules above (and pushes if phone notifications are on)."
           >
             <UButton
               label="Send test"
@@ -74,88 +68,83 @@
               variant="outline"
               @click="sendTestNotification"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="anyVis(...PHONE_KEYS)">
         <p class="type-section-label text-muted mb-4">Phone (ntfy)</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('notifications.ntfy.enabled')"
-            :label="label('notifications.ntfy.enabled')"
-            :description="desc('notifications.ntfy.enabled')"
+            setting-key="notifications.ntfy.enabled"
           >
             <USwitch v-model="ntfyEnabled" />
-          </UFormField>
+          </SettingsField>
 
           <div
             class="space-y-4"
             :class="{ 'opacity-40 pointer-events-none': !ntfyEnabled }"
           >
-            <UFormField
+            <SettingsField
               v-show="vis('notifications.ntfy.when')"
-              :label="label('notifications.ntfy.when')"
-              :description="desc('notifications.ntfy.when')"
+              setting-key="notifications.ntfy.when"
             >
               <SettingControl
                 setting-key="notifications.ntfy.when"
                 :items="NTFY_WHEN_ITEMS"
                 width-class="w-64"
               />
-            </UFormField>
+            </SettingsField>
 
-            <UFormField
+            <SettingsField
               v-for="field in TYPE_FIELDS"
               v-show="vis(field.ntfy)"
               :key="field.type"
-              :label="label(field.ntfy)"
-              :description="field.description"
+              :setting-key="field.ntfy"
+              :help="field.description"
             >
               <USwitch
                 :model-value="settingsStore.get(field.ntfy)"
                 @update:model-value="settingsStore.set(field.ntfy, $event)"
               />
-            </UFormField>
+            </SettingsField>
           </div>
 
-          <UFormField
+          <SettingsField
             v-show="vis('notifications.ntfy.server')"
-            :label="label('notifications.ntfy.server')"
-            :description="desc('notifications.ntfy.server')"
+            setting-key="notifications.ntfy.server"
           >
             <SecretInput
               secret-key="notifications.ntfy.server"
               :placeholder="NTFY_SERVER_PLACEHOLDER"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('notifications.ntfy.topic')"
-            :label="label('notifications.ntfy.topic')"
-            :description="desc('notifications.ntfy.topic')"
+            setting-key="notifications.ntfy.topic"
           >
             <SecretInput
               secret-key="notifications.ntfy.topic"
               placeholder="kleron-a-long-random-name"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('notifications.ntfy.token')"
-            :label="label('notifications.ntfy.token')"
-            :description="desc('notifications.ntfy.token')"
+            setting-key="notifications.ntfy.token"
           >
             <SecretInput
               secret-key="notifications.ntfy.token"
               placeholder="Paste access token"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="!filter"
             label="Test"
-            description="Send one push with the saved server and topic, even while phone notifications are off, to check your phone gets it."
+            help="Send one push using the saved server and topic to verify your phone receives it."
           >
             <UButton
               label="Send test"
@@ -165,7 +154,7 @@
               :loading="testingPush"
               @click="sendPushTest"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
     </div>
@@ -181,6 +170,8 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { sendTestNotification } from '@renderer/utils/testNotification'
 import type { NotificationType } from '@shared/notifications'
 import SecretInput from './SecretInput.vue'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
 
@@ -188,7 +179,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 

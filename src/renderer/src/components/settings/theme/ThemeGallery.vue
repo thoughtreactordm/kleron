@@ -3,13 +3,12 @@
     class="space-y-4"
     data-theme-gallery
   >
-    <UAlert
-      v-if="store.hasLegacyTweaks"
-      color="primary"
-      variant="subtle"
-      icon="i-tabler-sparkles"
+    <SettingsBanner
+      :show="store.hasLegacyTweaks"
+      tone="info"
+      placement="section"
       title="Unsaved theme tweaks"
-      description="Your token overrides are active. Save them as a portable theme file you can switch between or share."
+      description="Your token overrides are active. Save them as a portable theme file to switch or share."
       :actions="[
         {
           label: 'Save current tweaks as theme',
@@ -214,6 +213,7 @@ import {
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import { useSettingsStore } from '@renderer/stores/settings'
+import SettingsBanner from '../SettingsBanner.vue'
 
 interface ThemeMiniPreview {
   canvas: string | undefined

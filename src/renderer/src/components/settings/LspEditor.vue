@@ -2,9 +2,9 @@
   <!-- One of your own lsp.json servers, edited in place. lsp.json is validated as a whole,
        so this is the one settings surface with Save/Cancel instead of instant save. -->
   <div class="space-y-1 pt-1">
-    <UFormField
+    <SettingsField
       label="Id"
-      description="Unique. Reusing a built-in or catalog id replaces that server."
+      help="Unique identifier. Reusing a built-in or catalog id replaces that server."
       required
     >
       <UInput
@@ -13,10 +13,10 @@
         class="w-64 font-mono"
         autofocus
       />
-    </UFormField>
-    <UFormField
+    </SettingsField>
+    <SettingsField
       label="Command"
-      description="Found on PATH, or an absolute path."
+      help="Executable found on PATH, or an absolute path."
       :required="!tcp"
     >
       <UInput
@@ -24,10 +24,10 @@
         :placeholder="tcp ? 'Connected over tcp' : 'deno'"
         class="w-64 font-mono"
       />
-    </UFormField>
-    <UFormField
+    </SettingsField>
+    <SettingsField
       label="Arguments"
-      description="Press Enter after each one."
+      inline-hint="Press Enter after each argument."
     >
       <UInputTags
         v-model="form.args"
@@ -36,10 +36,10 @@
         add-on-paste
         class="w-full font-mono"
       />
-    </UFormField>
-    <UFormField
+    </SettingsField>
+    <SettingsField
       label="Extensions"
-      description="The files it handles, such as .go."
+      help="File extensions handled by this server, such as .go."
     >
       <UInputTags
         v-model="form.extensions"
@@ -48,10 +48,10 @@
         add-on-paste
         class="w-full font-mono"
       />
-    </UFormField>
-    <UFormField
+    </SettingsField>
+    <SettingsField
       label="Language ids"
-      description="Used instead of extensions when set."
+      help="Used instead of file extensions when set."
     >
       <UInputTags
         v-model="form.languageIds"
@@ -60,10 +60,10 @@
         add-on-paste
         class="w-full font-mono"
       />
-    </UFormField>
-    <UFormField
+    </SettingsField>
+    <SettingsField
       label="Root markers"
-      description="Files that mark a project root. Empty means .git."
+      help="Files that mark a project root. Defaults to .git when empty."
     >
       <UInputTags
         v-model="form.rootMarkers"
@@ -72,11 +72,11 @@
         add-on-paste
         class="w-full font-mono"
       />
-    </UFormField>
-    <UFormField
+    </SettingsField>
+    <SettingsField
       v-if="draft && canUseProject"
       label="Save in"
-      description="Project servers apply to this project only."
+      help="Project servers apply to this project only."
     >
       <USelect
         v-model="scope"
@@ -84,15 +84,13 @@
         value-key="value"
         class="w-64"
       />
-    </UFormField>
+    </SettingsField>
 
-    <UAlert
-      v-if="errors.length"
-      color="error"
-      variant="subtle"
-      icon="i-tabler-alert-circle"
-      :title="draft ? `Couldn't add this server` : `Couldn't save this server`"
-      class="mt-2"
+    <SettingsBanner
+      :show="errors.length > 0"
+      tone="error"
+      placement="inline"
+      :title="draft ? `Couldn't add server` : `Couldn't save server`"
     >
       <template #description>
         <ul class="space-y-1">
@@ -104,7 +102,7 @@
           </li>
         </ul>
       </template>
-    </UAlert>
+    </SettingsBanner>
 
     <div class="flex justify-end gap-2 pt-2">
       <UButton
@@ -129,6 +127,8 @@
 import { computed, reactive, ref } from 'vue'
 import type { LspUserServerInput, LspUserServerScope } from '@shared/lsp'
 import { notifyError } from '@renderer/utils/notifyError'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 
 const props = defineProps<{
   /** The server as written; absent for a new one. */

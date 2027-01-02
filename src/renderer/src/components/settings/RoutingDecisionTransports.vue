@@ -137,52 +137,37 @@
         decision through the order above with the timeout below, as a real decision would.
       </p>
 
-      <UAlert
-        v-if="testView"
-        :color="testView.ok ? 'success' : 'error'"
-        variant="subtle"
-        :icon="testView.ok ? 'i-tabler-circle-check' : 'i-tabler-circle-x'"
-        :title="testView.title"
-        close
-        @update:open="testResult = null"
-      >
-        <template #description>
-          <ul class="text-xs space-y-0.5">
-            <li
-              v-for="line in testView.lines"
-              :key="line"
-            >
-              {{ line }}
-            </li>
-          </ul>
-        </template>
-      </UAlert>
+      <SettingsStatusSlot
+        :ok="testView?.ok ?? true"
+        :message="testView?.title ?? null"
+        :lines="testView?.lines"
+        dismissible
+        @dismiss="testResult = null"
+      />
     </div>
 
-    <UFormField
+    <SettingsField
       v-show="vis('decision.timeoutMs')"
       :id="settingRowId('decision.timeoutMs')"
       class="mt-6"
-      :label="label('decision.timeoutMs')"
-      :description="desc('decision.timeoutMs')"
+      setting-key="decision.timeoutMs"
     >
       <SettingControl
         setting-key="decision.timeoutMs"
         width-class="w-32"
       />
-    </UFormField>
-    <UFormField
+    </SettingsField>
+    <SettingsField
       v-show="vis('decision.model')"
       :id="settingRowId('decision.model')"
-      :label="label('decision.model')"
-      :description="desc('decision.model')"
+      setting-key="decision.model"
     >
       <UInput
         v-model="model"
         placeholder="jev-latest"
         class="w-64"
       />
-    </UFormField>
+    </SettingsField>
   </div>
 </template>
 
@@ -204,12 +189,14 @@ import {
 } from '@shared/decision/types'
 import SecretInput from './SecretInput.vue'
 import SettingControl from './SettingControl.vue'
+import SettingsField from './SettingsField.vue'
+import SettingsStatusSlot from './SettingsStatusSlot.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const secretsStatus = useSecretsStatus()

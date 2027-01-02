@@ -17,13 +17,17 @@
       </span>
     </div>
     <template v-if="source !== 'kleron'">
-      <p
-        v-if="noctaliaStatus?.state === 'error'"
-        class="text-sm text-error"
-        role="alert"
-      >
-        {{ noctaliaStatus.message }}
-      </p>
+      <SettingsBanner
+        :show="noctaliaStatus?.state === 'error'"
+        tone="error"
+        placement="inline"
+        :description="noctaliaStatus?.state === 'error' ? noctaliaStatus.message : undefined"
+        retry
+        retry-label="Retry sync"
+        :retry-loading="retrying"
+        class="text-left"
+        @retry="retry"
+      />
       <UCollapsible
         class="flex w-full flex-col items-end gap-2"
         :ui="{ content: 'w-full' }"
@@ -84,6 +88,7 @@ import type { NoctaliaVersion, ThemeColorSource } from '@shared/theme/noctalia'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { noctaliaStatus } from '@renderer/composables/useThemeSync'
 import { notifyError } from '@renderer/utils/notifyError'
+import SettingsBanner from '../SettingsBanner.vue'
 
 const settings = useSettingsStore()
 const version = ref<NoctaliaVersion>('auto')

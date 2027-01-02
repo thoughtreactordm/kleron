@@ -16,20 +16,18 @@
           class="space-y-3"
         >
           <p class="type-section-label">Familiars</p>
-          <UFormField
+          <SettingsField
             :id="settingRowId('familiar.enabled')"
-            :label="label('familiar.enabled')"
-            :description="desc('familiar.enabled')"
+            setting-key="familiar.enabled"
           >
             <USwitch v-model="squadOn" />
-          </UFormField>
-          <UAlert
-            v-if="!squadOn"
-            color="neutral"
-            variant="subtle"
-            icon="i-tabler-power"
+          </SettingsField>
+          <SettingsBanner
+            :show="!squadOn"
+            tone="neutral"
+            placement="inline"
             title="Familiars are off"
-            description="Your picks below are kept. Activate Familiars to start them."
+            description="Your settings are kept. Activate Familiars to start them."
             :actions="[
               {
                 label: 'Activate Familiars',
@@ -72,11 +70,10 @@
                 inherited from interactive chat composers.
               </p>
             </div>
-            <UFormField
+            <SettingsField
               v-show="vis('familiar.squad.defaultAgent')"
               :id="settingRowId('familiar.squad.defaultAgent')"
-              :label="label('familiar.squad.defaultAgent')"
-              :description="desc('familiar.squad.defaultAgent')"
+              setting-key="familiar.squad.defaultAgent"
             >
               <AgentSelector
                 :selected-id="squadDefaultAgent"
@@ -85,12 +82,11 @@
                 class="w-64"
                 @select="setSquadDefaultAgent"
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               v-show="vis('familiar.squad.defaultEffort')"
               :id="settingRowId('familiar.squad.defaultEffort')"
-              :label="label('familiar.squad.defaultEffort')"
-              :description="desc('familiar.squad.defaultEffort')"
+              setting-key="familiar.squad.defaultEffort"
             >
               <USelect
                 v-model="squadDefaultEffort"
@@ -99,19 +95,18 @@
                 value-key="value"
                 class="w-48"
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               v-show="vis('familiar.squad.smartRouting')"
               :id="settingRowId('familiar.squad.smartRouting')"
-              :label="label('familiar.squad.smartRouting')"
-              :description="desc('familiar.squad.smartRouting')"
-              :help="smartRoutingHelp"
+              setting-key="familiar.squad.smartRouting"
+              :inline-hint="smartRoutingHelp"
             >
               <USwitch
                 :model-value="!!settingsStore.get('familiar.squad.smartRouting')"
                 @update:model-value="setBool('familiar.squad.smartRouting', $event)"
               />
-            </UFormField>
+            </SettingsField>
           </section>
 
           <section
@@ -119,30 +114,28 @@
             class="space-y-2"
           >
             <div class="mb-4">
-              <p class="type-section-label">Behaviour</p>
+              <p class="type-section-label">Behavior</p>
             </div>
-            <UFormField
+            <SettingsField
               v-show="vis('familiar.squad.queueWhilePaused')"
               :id="settingRowId('familiar.squad.queueWhilePaused')"
-              :label="label('familiar.squad.queueWhilePaused')"
-              :description="desc('familiar.squad.queueWhilePaused')"
+              setting-key="familiar.squad.queueWhilePaused"
             >
               <USwitch
                 :model-value="!!settingsStore.get('familiar.squad.queueWhilePaused')"
                 @update:model-value="setBool('familiar.squad.queueWhilePaused', $event)"
               />
-            </UFormField>
-            <UFormField
+            </SettingsField>
+            <SettingsField
               v-show="vis('familiar.avatarGaze')"
               :id="settingRowId('familiar.avatarGaze')"
-              :label="label('familiar.avatarGaze')"
-              :description="desc('familiar.avatarGaze')"
+              setting-key="familiar.avatarGaze"
             >
               <USwitch
                 :model-value="settingsStore.get('familiar.avatarGaze') !== false"
                 @update:model-value="setBool('familiar.avatarGaze', $event)"
               />
-            </UFormField>
+            </SettingsField>
           </section>
 
           <section
@@ -152,17 +145,16 @@
             <div class="mb-4">
               <p class="type-section-label">Caps</p>
               <p class="type-supporting text-muted">
-                Each is a default, not a ceiling. Raise any of them at your own risk: it's your call
-                on your attention, quota and machine.
+                Soft defaults rather than hard ceilings — raise them to trade off attention, quota,
+                and machine load.
               </p>
             </div>
-            <UFormField
+            <SettingsField
               v-for="m in CAPS"
               v-show="vis(m.key)"
               :id="settingRowId(m.key)"
               :key="m.key"
-              :label="label(m.key)"
-              :description="desc(m.key)"
+              :setting-key="m.key"
             >
               <SettingControl
                 :setting-key="m.key"
@@ -171,7 +163,7 @@
                 :unit="m.max === 1 ? '%' : undefined"
                 width-class="w-40"
               />
-            </UFormField>
+            </SettingsField>
           </section>
 
           <section
@@ -181,24 +173,22 @@
             <div class="mb-4">
               <p class="type-section-label">Pings</p>
               <p class="type-supporting text-muted">
-                What your Familiars tell you about while you're away from Kleron: on your phone
-                through Settings → Notifications → Phone, and in the chat app below. Nothing pings
-                while you're looking at Kleron.
+                Events sent to your phone (Settings → Notifications → Phone) and Discord while
+                you're away from Kleron.
               </p>
             </div>
-            <UFormField
+            <SettingsField
               v-for="m in PINGS"
               v-show="vis(m.key)"
               :id="settingRowId(m.key)"
               :key="m.key"
-              :label="label(m.key)"
-              :description="desc(m.key)"
+              :setting-key="m.key"
             >
               <USwitch
                 :model-value="!!settingsStore.get(m.key)"
                 @update:model-value="setBool(m.key, $event)"
               />
-            </UFormField>
+            </SettingsField>
           </section>
 
           <InventoryList
@@ -357,6 +347,8 @@ import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
 import SquadActivateModal from '../hub/SquadActivateModal.vue'
 import SquadList from '../hub/SquadList.vue'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import FamiliarAvatar from '../panels/familiar/avatar/FamiliarAvatar.vue'
 import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
@@ -370,7 +362,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 const { getAgentById } = useAgentConfig()
 const openSquadFile = useOpenSquadFile()

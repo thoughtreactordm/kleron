@@ -4,310 +4,282 @@
       <div v-show="fontGroupVisible">
         <p class="type-section-label text-muted mb-4">Font</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.fontFamily')"
-            :label="label('editor.fontFamily')"
-            :description="desc('editor.fontFamily')"
+            setting-key="editor.fontFamily"
           >
             <UInput
               v-model="fontFamily"
               class="w-full font-mono"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.fontSize')"
-            :label="label('editor.fontSize')"
-            :description="desc('editor.fontSize')"
+            setting-key="editor.fontSize"
           >
             <SettingControl setting-key="editor.fontSize" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.fontLigatures')"
-            :label="label('editor.fontLigatures')"
-            :description="desc('editor.fontLigatures')"
+            setting-key="editor.fontLigatures"
           >
             <USwitch v-model="fontLigatures" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.syntaxPalette')"
-            :label="label('editor.syntaxPalette')"
-            :description="syntaxPaletteDescription"
+            setting-key="editor.syntaxPalette"
+            :inline-hint="syntaxPaletteDescription"
           >
             <SettingControl
               setting-key="editor.syntaxPalette"
               :items="PALETTE_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="displayGroupVisible">
         <p class="type-section-label text-muted mb-4">Display</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.diffLayout')"
-            :label="label('editor.diffLayout')"
-            :description="desc('editor.diffLayout')"
+            setting-key="editor.diffLayout"
           >
             <SettingControl
               setting-key="editor.diffLayout"
               :items="DIFF_LAYOUT_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.reviewExternalChanges')"
-            :label="label('editor.reviewExternalChanges')"
-            :description="desc('editor.reviewExternalChanges')"
+            setting-key="editor.reviewExternalChanges"
           >
             <USwitch v-model="reviewExternalChanges" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.wordWrap')"
-            :label="label('editor.wordWrap')"
-            :description="desc('editor.wordWrap')"
+            setting-key="editor.wordWrap"
           >
             <SettingControl
               setting-key="editor.wordWrap"
               :items="WORD_WRAP_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.lineNumbers')"
-            :label="label('editor.lineNumbers')"
-            :description="desc('editor.lineNumbers')"
+            setting-key="editor.lineNumbers"
           >
             <SettingControl
               setting-key="editor.lineNumbers"
               :items="LINE_NUMBERS_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.renderWhitespace')"
-            :label="label('editor.renderWhitespace')"
-            :description="desc('editor.renderWhitespace')"
+            setting-key="editor.renderWhitespace"
           >
             <SettingControl
               setting-key="editor.renderWhitespace"
               :items="RENDER_WHITESPACE_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.renderLineHighlight')"
-            :label="label('editor.renderLineHighlight')"
-            :description="desc('editor.renderLineHighlight')"
+            setting-key="editor.renderLineHighlight"
           >
             <SettingControl
               setting-key="editor.renderLineHighlight"
               :items="RENDER_LINE_HIGHLIGHT_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.lineHeight')"
-            :label="label('editor.lineHeight')"
-            :description="desc('editor.lineHeight')"
+            setting-key="editor.lineHeight"
           >
             <SettingControl
               setting-key="editor.lineHeight"
               width-class="w-28"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.scrollBeyondLastLine')"
-            :label="label('editor.scrollBeyondLastLine')"
-            :description="desc('editor.scrollBeyondLastLine')"
+            setting-key="editor.scrollBeyondLastLine"
           >
             <USwitch v-model="scrollBeyondLastLine" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.padding.top')"
-            :label="label('editor.padding.top')"
-            :description="desc('editor.padding.top')"
+            setting-key="editor.padding.top"
           >
             <SettingControl setting-key="editor.padding.top" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.padding.bottom')"
-            :label="label('editor.padding.bottom')"
-            :description="desc('editor.padding.bottom')"
+            setting-key="editor.padding.bottom"
           >
             <SettingControl setting-key="editor.padding.bottom" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.cursorBlinking')"
-            :label="label('editor.cursorBlinking')"
-            :description="desc('editor.cursorBlinking')"
+            setting-key="editor.cursorBlinking"
           >
             <SettingControl
               setting-key="editor.cursorBlinking"
               :items="CURSOR_BLINKING_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="behaviorGroupVisible">
         <p class="type-section-label text-muted mb-4">Behavior</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.tabSize')"
-            :label="label('editor.tabSize')"
-            :description="desc('editor.tabSize')"
+            setting-key="editor.tabSize"
           >
             <SettingControl setting-key="editor.tabSize" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.insertSpaces')"
-            :label="label('editor.insertSpaces')"
-            :description="desc('editor.insertSpaces')"
+            setting-key="editor.insertSpaces"
           >
             <USwitch v-model="insertSpaces" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.guides.indentation')"
-            :label="label('editor.guides.indentation')"
-            :description="desc('editor.guides.indentation')"
+            setting-key="editor.guides.indentation"
           >
             <USwitch v-model="guidesIndentation" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.guides.indentationColors')"
-            :label="label('editor.guides.indentationColors')"
-            :description="desc('editor.guides.indentationColors')"
+            setting-key="editor.guides.indentationColors"
           >
             <USwitch
               v-model="guidesIndentationColors"
               :disabled="!guidesIndentation"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.folding')"
-            :label="label('editor.folding')"
-            :description="desc('editor.folding')"
+            setting-key="editor.folding"
           >
             <USwitch v-model="folding" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.autoClosingPairs')"
-            :label="label('editor.autoClosingPairs')"
-            :description="desc('editor.autoClosingPairs')"
+            setting-key="editor.autoClosingPairs"
           >
             <USwitch v-model="autoClosingPairs" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.matchBrackets')"
-            :label="label('editor.matchBrackets')"
-            :description="desc('editor.matchBrackets')"
+            setting-key="editor.matchBrackets"
           >
             <USwitch v-model="matchBrackets" />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="formattingGroupVisible">
         <p class="type-section-label text-muted mb-4">Formatting</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.formatter')"
-            :label="label('editor.formatter')"
-            :description="desc('editor.formatter')"
+            setting-key="editor.formatter"
           >
             <SettingControl
               setting-key="editor.formatter"
               :items="FORMATTER_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.formatOnSave')"
-            :label="label('editor.formatOnSave')"
-            :description="desc('editor.formatOnSave')"
+            setting-key="editor.formatOnSave"
           >
             <USwitch v-model="formatOnSave" />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.formatOnPaste')"
-            :label="label('editor.formatOnPaste')"
-            :description="desc('editor.formatOnPaste')"
+            setting-key="editor.formatOnPaste"
           >
             <USwitch v-model="formatOnPaste" />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="autoSaveGroupVisible">
         <p class="type-section-label text-muted mb-4">Auto Save</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.autoSave')"
-            :label="label('editor.autoSave')"
-            :description="desc('editor.autoSave')"
+            setting-key="editor.autoSave"
           >
             <SettingControl
               setting-key="editor.autoSave"
               :items="AUTO_SAVE_ITEMS"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-if="autoSave === 'afterDelay'"
             v-show="vis('editor.autoSaveDelay')"
-            :label="label('editor.autoSaveDelay')"
-            :description="desc('editor.autoSaveDelay')"
+            setting-key="editor.autoSaveDelay"
           >
             <SettingControl
               setting-key="editor.autoSaveDelay"
               width-class="w-32"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
 
       <div v-show="externalGroupVisible">
         <p class="type-section-label text-muted mb-4">External Editor</p>
         <div class="space-y-4">
-          <UFormField
+          <SettingsField
             v-show="vis('editor.externalCommand')"
-            :label="label('editor.externalCommand')"
-            :description="desc('editor.externalCommand')"
+            setting-key="editor.externalCommand"
           >
             <UInput
               v-model="externalCommand"
               placeholder="e.g. code, cursor, subl, zed"
               class="w-full font-mono"
             />
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
+          <SettingsField
             v-show="vis('editor.externalArgs')"
-            :label="label('editor.externalArgs')"
-            :description="desc('editor.externalArgs')"
+            setting-key="editor.externalArgs"
           >
             <UInput
               v-model="externalArgs"
               placeholder="-g {file}:{line}"
               class="w-full font-mono"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
     </div>
@@ -319,13 +291,14 @@ import { computed } from 'vue'
 import { PALETTE_ITEMS, getPalette } from '@renderer/codemirror/theme'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const fontGroupVisible = computed(() =>
   ['editor.fontFamily', 'editor.fontSize', 'editor.fontLigatures', 'editor.syntaxPalette'].some(vis)

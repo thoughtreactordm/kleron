@@ -2,60 +2,53 @@
   <SettingsSection section="prose">
     <UCard>
       <div class="space-y-4">
-        <UFormField
+        <SettingsField
           v-show="vis('prose.openIn')"
-          :label="label('prose.openIn')"
-          :description="desc('prose.openIn')"
+          setting-key="prose.openIn"
         >
           <SettingControl
             setting-key="prose.openIn"
             :items="OPEN_IN_ITEMS"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('prose.autosave')"
-          :label="label('prose.autosave')"
-          :description="desc('prose.autosave')"
+          setting-key="prose.autosave"
         >
           <USwitch v-model="autosave" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-if="autosave"
           v-show="vis('prose.autosaveDelayMs')"
-          :label="label('prose.autosaveDelayMs')"
-          :description="desc('prose.autosaveDelayMs')"
+          setting-key="prose.autosaveDelayMs"
         >
           <SettingControl setting-key="prose.autosaveDelayMs" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('prose.rails.navigator')"
-          :label="label('prose.rails.navigator')"
-          :description="desc('prose.rails.navigator')"
+          setting-key="prose.rails.navigator"
         >
           <USwitch v-model="navigatorRail" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-if="navigatorRail"
           v-show="vis('prose.navigator.showAssets')"
-          :label="label('prose.navigator.showAssets')"
-          :description="desc('prose.navigator.showAssets')"
+          setting-key="prose.navigator.showAssets"
         >
           <USwitch v-model="showAssets" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('prose.rails.toc')"
-          :label="label('prose.rails.toc')"
-          :description="desc('prose.rails.toc')"
+          setting-key="prose.rails.toc"
         >
           <USwitch v-model="tocRail" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('prose.ai.enabled')"
-          :label="label('prose.ai.enabled')"
-          :description="desc('prose.ai.enabled')"
+          setting-key="prose.ai.enabled"
         >
           <USwitch v-model="aiActions" />
-        </UFormField>
+        </SettingsField>
       </div>
     </UCard>
   </SettingsSection>
@@ -64,13 +57,14 @@
 <script setup lang="ts">
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const OPEN_IN_ITEMS = [
   { label: 'Prose', value: 'prose', icon: 'i-tabler-feather' },

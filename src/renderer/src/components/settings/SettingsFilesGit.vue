@@ -12,34 +12,30 @@
     >
       <p class="type-section-label text-muted mb-4">Explorer</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('explorer.hideIgnoredFiles')"
-          :label="label('explorer.hideIgnoredFiles')"
-          :description="desc('explorer.hideIgnoredFiles')"
+          setting-key="explorer.hideIgnoredFiles"
         >
           <USwitch v-model="hideIgnoredFiles" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('explorer.search.maxResults')"
-          :label="label('explorer.search.maxResults')"
-          :description="desc('explorer.search.maxResults')"
+          setting-key="explorer.search.maxResults"
         >
           <SettingControl setting-key="explorer.search.maxResults" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('explorer.deleteUndoSeconds')"
-          :label="label('explorer.deleteUndoSeconds')"
-          :description="desc('explorer.deleteUndoSeconds')"
+          setting-key="explorer.deleteUndoSeconds"
         >
           <SettingControl setting-key="explorer.deleteUndoSeconds" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('general.skipDeleteConfirm')"
-          :label="label('general.skipDeleteConfirm')"
-          :description="desc('general.skipDeleteConfirm')"
+          setting-key="general.skipDeleteConfirm"
         >
           <USwitch v-model="skipDeleteConfirm" />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -51,31 +47,28 @@
     >
       <p class="type-section-label text-muted mb-4">Git</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('general.confirmBeforeCheckout')"
-          :label="label('general.confirmBeforeCheckout')"
-          :description="desc('general.confirmBeforeCheckout')"
+          setting-key="general.confirmBeforeCheckout"
         >
           <USwitch v-model="confirmBeforeCheckout" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('git.history.scope')"
-          :label="label('git.history.scope')"
-          :description="desc('git.history.scope')"
+          setting-key="git.history.scope"
         >
           <SettingControl
             setting-key="git.history.scope"
             :items="HISTORY_SCOPE_ITEMS"
             width-class="w-56"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('git.history.maxCommits')"
-          :label="label('git.history.maxCommits')"
-          :description="desc('git.history.maxCommits')"
+          setting-key="git.history.maxCommits"
         >
           <SettingControl setting-key="git.history.maxCommits" />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -85,20 +78,18 @@
     >
       <p class="type-section-label text-muted mb-4">Media Viewer</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('media.waveformResolution')"
-          :label="label('media.waveformResolution')"
-          :description="desc('media.waveformResolution')"
+          setting-key="media.waveformResolution"
         >
           <SettingControl setting-key="media.waveformResolution" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('media.defaultPlaybackSpeed')"
-          :label="label('media.defaultPlaybackSpeed')"
-          :description="desc('media.defaultPlaybackSpeed')"
+          setting-key="media.defaultPlaybackSpeed"
         >
           <SettingControl setting-key="media.defaultPlaybackSpeed" />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
   </SettingsSection>
@@ -108,13 +99,14 @@
 import type { GraphScope } from '@shared/gitGraph'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const hideIgnoredFiles = settingModel('explorer.hideIgnoredFiles')
 const skipDeleteConfirm = settingModel('general.skipDeleteConfirm')

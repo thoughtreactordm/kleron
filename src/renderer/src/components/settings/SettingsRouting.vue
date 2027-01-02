@@ -8,14 +8,12 @@
     :filter="filter"
   >
     <template #list="{ glowId, open }">
-      <UAlert
-        v-if="!delegatorEnabled"
-        class="mb-6"
-        color="warning"
-        variant="subtle"
-        icon="i-tabler-alert-triangle"
-        title="The Delegator is off"
-        description="Smart routing picks models for kleron_delegate calls, so it does nothing until the Delegator is on."
+      <SettingsBanner
+        :show="!delegatorEnabled"
+        tone="warning"
+        placement="section"
+        title="Delegator is off"
+        description="Smart Routing picks models for delegate calls and does nothing until Delegation is enabled."
         :actions="[
           {
             label: 'Open Delegation',
@@ -26,17 +24,16 @@
         ]"
       />
 
-      <UFormField
+      <SettingsField
         v-show="vis('agents.delegator.router.enabled')"
         :id="settingRowId('agents.delegator.router.enabled')"
-        :label="label('agents.delegator.router.enabled')"
-        :description="desc('agents.delegator.router.enabled')"
+        setting-key="agents.delegator.router.enabled"
       >
         <USwitch
           v-model="routerEnabled"
           :disabled="!delegatorEnabled"
         />
-      </UFormField>
+      </SettingsField>
 
       <InventoryList
         v-show="rows.length"
@@ -66,11 +63,11 @@
           v-if="delegatorEnabled && !routerEnabled"
           #notices
         >
-          <UAlert
-            color="neutral"
-            variant="subtle"
-            icon="i-tabler-info-circle"
-            title="Profiles have no effect while Smart Routing is off. You can still set them up."
+          <SettingsBanner
+            tone="neutral"
+            placement="none"
+            title="Smart Routing is off"
+            description="Profiles have no effect until Smart Routing is enabled, though you can still edit them."
           />
         </template>
 
@@ -192,9 +189,9 @@
     <template #detail>
       <div v-if="openProfile">
         <!-- Identity as ordinary settings rows, so validation has a home. -->
-        <UFormField
+        <SettingsField
           label="Name"
-          description="Agents pick a profile by this name."
+          help="Agents pick a profile by this name."
           :error="nameError"
         >
           <UInput
@@ -203,10 +200,10 @@
             class="w-64"
             @update:model-value="(v) => update({ name: String(v) })"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           label="Description"
-          description="Tell agents when to pick this profile. They only see it when there is more than one."
+          help="Tell agents when to pick this profile. Shown when there is more than one."
         >
           <UTextarea
             :model-value="openProfile.profile.description"
@@ -216,7 +213,7 @@
             class="w-full"
             @update:model-value="(v) => update({ description: String(v) })"
           />
-        </UFormField>
+        </SettingsField>
 
         <!-- Ladder first: it is what a profile is. One card grouped by tier; rows drag within and
              across tiers, and the row menu is the keyboard path. -->
@@ -386,10 +383,10 @@
         />
 
         <p class="type-section-label mt-8 mb-1">Escalation</p>
-        <UFormField
+        <SettingsField
           :id="settingRowId(profileFieldKey('confidenceThreshold'))"
           :label="field('confidenceThreshold').label"
-          :description="field('confidenceThreshold').description"
+          :help="field('confidenceThreshold').description"
           :hint="openProfile.profile.confidenceThreshold.toFixed(2)"
         >
           <USlider
@@ -400,21 +397,21 @@
             class="w-64"
             @update:model-value="(v) => update({ confidenceThreshold: Number(v) })"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           :id="settingRowId(profileFieldKey('escalateOnFailure'))"
           :label="field('escalateOnFailure').label"
-          :description="field('escalateOnFailure').description"
+          :help="field('escalateOnFailure').description"
         >
           <USwitch
             :model-value="openProfile.profile.escalateOnFailure"
             @update:model-value="(v) => update({ escalateOnFailure: v })"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           :id="settingRowId(profileFieldKey('minTier'))"
           :label="field('minTier').label"
-          :description="field('minTier').description"
+          :help="field('minTier').description"
         >
           <USelect
             :model-value="openProfile.profile.minTier"
@@ -423,29 +420,29 @@
             class="w-48"
             @update:model-value="(v) => update({ minTier: v as Tier })"
           />
-        </UFormField>
+        </SettingsField>
 
         <p class="type-section-label mt-8 mb-1">Locality and cost</p>
-        <UFormField
+        <SettingsField
           :id="settingRowId(profileFieldKey('preferLocal'))"
           :label="field('preferLocal').label"
-          :description="field('preferLocal').description"
+          :help="field('preferLocal').description"
         >
           <USwitch
             :model-value="openProfile.profile.preferLocal"
             @update:model-value="(v) => update({ preferLocal: v })"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           :id="settingRowId(profileFieldKey('peerCap'))"
           :label="field('peerCap').label"
-          :description="field('peerCap').description"
+          :help="field('peerCap').description"
         >
           <USwitch
             :model-value="openProfile.profile.peerCap"
             @update:model-value="(v) => update({ peerCap: v })"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </template>
   </SettingsDrill>
@@ -514,6 +511,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import SettingsBanner from './SettingsBanner.vue'
+import SettingsField from './SettingsField.vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -550,7 +549,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, label, desc } = useSettingsFields(props)
+const { vis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()

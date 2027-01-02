@@ -67,17 +67,14 @@
     />
 
     <!-- An error keeps whatever rows already loaded underneath it. -->
-    <UAlert
-      v-if="error"
-      color="error"
-      variant="subtle"
-      icon="i-tabler-alert-circle"
-      :title="error.title"
-      :description="error.description"
-      :actions="[
-        { label: 'Retry', color: 'neutral', variant: 'outline', onClick: () => emit('refresh') }
-      ]"
-      class="mb-3"
+    <SettingsBanner
+      :show="Boolean(error)"
+      tone="error"
+      placement="section"
+      :title="error?.title"
+      :description="error?.description"
+      retry
+      @retry="emit('refresh')"
     />
 
     <!-- Loading: skeleton rows in the same frame the list will fill. -->
@@ -247,6 +244,7 @@
 <script setup lang="ts" generic="T extends InventoryItem">
 import { computed, ref, useSlots, watch } from 'vue'
 import type { TableColumn, TableProps, TableRow } from '@nuxt/ui'
+import SettingsBanner from './SettingsBanner.vue'
 import {
   useInventoryList,
   type InventoryEmpty,

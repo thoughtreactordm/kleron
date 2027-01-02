@@ -3,27 +3,24 @@
     <UCard>
       <div class="space-y-4">
         <p class="type-section-label text-muted">Kanban</p>
-        <UFormField
+        <SettingsField
           v-show="vis('kanban.enabled')"
-          :label="label('kanban.enabled')"
-          :description="desc('kanban.enabled')"
+          setting-key="kanban.enabled"
         >
           <USwitch v-model="kanbanEnabled" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.autoInitBoard')"
-          :label="label('kanban.autoInitBoard')"
-          :description="desc('kanban.autoInitBoard')"
+          setting-key="kanban.autoInitBoard"
         >
           <USwitch
             v-model="kanbanAutoInitBoard"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.defaultBoardStorage')"
-          :label="label('kanban.defaultBoardStorage')"
-          :description="desc('kanban.defaultBoardStorage')"
+          setting-key="kanban.defaultBoardStorage"
         >
           <SettingControl
             setting-key="kanban.defaultBoardStorage"
@@ -31,114 +28,103 @@
             :disabled="!kanbanEnabled"
             width-class="w-56"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.showTriageSection')"
-          :label="label('kanban.showTriageSection')"
-          :description="desc('kanban.showTriageSection')"
+          setting-key="kanban.showTriageSection"
         >
           <USwitch
             v-model="kanbanShowTriageSection"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.confirmCardDelete')"
-          :label="label('kanban.confirmCardDelete')"
-          :description="desc('kanban.confirmCardDelete')"
+          setting-key="kanban.confirmCardDelete"
         >
           <USwitch
             v-model="kanbanConfirmCardDelete"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('archive.kanban')"
-          :label="label('archive.kanban')"
-          :description="desc('archive.kanban')"
+          setting-key="archive.kanban"
         >
           <USwitch
             v-model="archiveKanban"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.moveToInProgressOnKickoff')"
-          :label="label('kanban.moveToInProgressOnKickoff')"
-          :description="desc('kanban.moveToInProgressOnKickoff')"
+          setting-key="kanban.moveToInProgressOnKickoff"
         >
           <USwitch
             v-model="kanbanMoveToInProgressOnKickoff"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.autoDoneOnMerge')"
-          :label="label('kanban.autoDoneOnMerge')"
-          :description="desc('kanban.autoDoneOnMerge')"
+          setting-key="kanban.autoDoneOnMerge"
         >
           <USwitch
             v-model="kanbanAutoDoneOnMerge"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.suggestChecks')"
-          :label="label('kanban.suggestChecks')"
-          :description="desc('kanban.suggestChecks')"
+          setting-key="kanban.suggestChecks"
         >
           <USwitch
             v-model="kanbanSuggestChecks"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.blockShellChecks')"
-          :label="label('kanban.blockShellChecks')"
-          :description="desc('kanban.blockShellChecks')"
+          setting-key="kanban.blockShellChecks"
         >
           <USwitch
             v-model="kanbanBlockShellChecks"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.boardGroupBy')"
-          :label="label('kanban.boardGroupBy')"
-          :description="desc('kanban.boardGroupBy')"
+          setting-key="kanban.boardGroupBy"
         >
           <SettingControl
             setting-key="kanban.boardGroupBy"
             :items="BOARD_GROUP_BY_ITEMS"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.listGroupBy')"
-          :label="label('kanban.listGroupBy')"
-          :description="desc('kanban.listGroupBy')"
+          setting-key="kanban.listGroupBy"
         >
           <SettingControl
             setting-key="kanban.listGroupBy"
             :items="LIST_GROUP_BY_ITEMS"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.inspectorMode')"
-          :label="label('kanban.inspectorMode')"
-          :description="desc('kanban.inspectorMode')"
+          setting-key="kanban.inspectorMode"
         >
           <SettingControl
             setting-key="kanban.inspectorMode"
             :items="INSPECTOR_MODE_ITEMS"
             :disabled="!kanbanEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('kanban.cardProperties')"
-          :label="label('kanban.cardProperties')"
-          :description="desc('kanban.cardProperties')"
+          setting-key="kanban.cardProperties"
           class="settings-row-stacked"
         >
           <div class="space-y-4">
@@ -225,35 +211,33 @@
               </div>
             </div>
           </div>
-        </UFormField>
+        </SettingsField>
       </div>
     </UCard>
 
     <UCard class="mt-4">
       <div class="space-y-4">
         <p class="type-section-label text-muted">Workstreams</p>
-        <UFormField
+        <SettingsField
           v-show="vis('workstreams.enabled')"
-          :label="label('workstreams.enabled')"
-          :description="desc('workstreams.enabled')"
+          setting-key="workstreams.enabled"
         >
           <USwitch v-model="workstreamsEnabled" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('workstreams.typeName')"
-          :label="label('workstreams.typeName')"
-          :description="desc('workstreams.typeName')"
+          setting-key="workstreams.typeName"
         >
           <UInput
             v-model="workstreamsTypeName"
             :disabled="!workstreamsEnabled"
             class="w-48"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('workstreams.typeInitial')"
-          :label="label('workstreams.typeInitial')"
-          :description="typeInitialDescription"
+          setting-key="workstreams.typeInitial"
+          :help="typeInitialDescription"
         >
           <div class="flex flex-wrap items-center gap-2">
             <UInput
@@ -273,11 +257,11 @@
               @click="workstreamsTypeInitial = ''"
             />
           </div>
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('workstreams.numberingModel')"
-          :label="label('workstreams.numberingModel')"
-          :description="`How a workstream's tag suffix is generated — Alpha (${tagPrefix}A, ${tagPrefix}B … ${tagPrefix}AA), Integer (${tagPrefix}1, ${tagPrefix}2), or Decimal (auto major plus manual minor like ${tagPrefix}2.4).`"
+          setting-key="workstreams.numberingModel"
+          :help="`Alpha (${tagPrefix}A, ${tagPrefix}B), Integer (${tagPrefix}1, ${tagPrefix}2), or Decimal (${tagPrefix}2.4).`"
         >
           <USelectMenu
             v-model="workstreamsNumberingModel"
@@ -287,27 +271,25 @@
             :disabled="!workstreamsEnabled"
             class="w-48"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('workstreams.forceAssignment')"
-          :label="label('workstreams.forceAssignment')"
-          :description="desc('workstreams.forceAssignment')"
+          setting-key="workstreams.forceAssignment"
         >
           <USwitch
             v-model="workstreamsForceAssignment"
             :disabled="!workstreamsEnabled"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('workstreams.allowProjectOverride')"
-          :label="label('workstreams.allowProjectOverride')"
-          :description="desc('workstreams.allowProjectOverride')"
+          setting-key="workstreams.allowProjectOverride"
         >
           <USwitch
             v-model="workstreamsAllowProjectOverride"
             :disabled="!workstreamsEnabled"
           />
-        </UFormField>
+        </SettingsField>
         <SettingsWorkstreamProjectOverride
           v-if="workstreamsEnabled && workstreamsAllowProjectOverride && hasProject"
           v-show="
@@ -339,13 +321,12 @@
     >
       <div class="space-y-4">
         <p class="type-section-label text-muted">External Trackers</p>
-        <UFormField
+        <SettingsField
           v-show="vis('trackers.enabled')"
-          :label="label('trackers.enabled')"
-          :description="desc('trackers.enabled')"
+          setting-key="trackers.enabled"
         >
           <USwitch v-model="trackersEnabled" />
-        </UFormField>
+        </SettingsField>
 
         <USeparator
           v-show="
@@ -382,21 +363,13 @@
               @click="testTracker('jira')"
             />
           </div>
-          <p
-            v-if="testResults.jira"
-            class="flex items-center gap-1.5 text-xs"
-            :class="testResults.jira.ok ? 'text-success' : 'text-error'"
-          >
-            <UIcon
-              :name="testResults.jira.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
-              class="size-3.5 shrink-0"
-            />
-            <span>{{ connectionResultText(testResults.jira) }}</span>
-          </p>
-          <UFormField
+          <SettingsStatusSlot
+            :ok="testResults.jira?.ok ?? true"
+            :message="testResults.jira ? connectionResultText(testResults.jira) : null"
+          />
+          <SettingsField
             v-show="vis('trackers.jira.authMode')"
-            :label="label('trackers.jira.authMode')"
-            :description="desc('trackers.jira.authMode')"
+            setting-key="trackers.jira.authMode"
           >
             <SettingControl
               setting-key="trackers.jira.authMode"
@@ -404,11 +377,10 @@
               :disabled="!trackersEnabled"
               width-class="w-64"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('trackers.jira.baseUrl')"
-            :label="label('trackers.jira.baseUrl')"
-            :description="desc('trackers.jira.baseUrl')"
+            setting-key="trackers.jira.baseUrl"
           >
             <UInput
               v-model="trackersJiraBaseUrl"
@@ -416,11 +388,10 @@
               :placeholder="JIRA_BASE_URL_PLACEHOLDER"
               class="w-full max-w-xl"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('trackers.jira.email')"
-            :label="label('trackers.jira.email')"
-            :description="desc('trackers.jira.email')"
+            setting-key="trackers.jira.email"
           >
             <UInput
               v-model="trackersJiraEmail"
@@ -429,11 +400,10 @@
               placeholder="you@company.com"
               class="w-full max-w-xl"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('trackers.jira.token')"
-            :label="label('trackers.jira.token')"
-            :description="desc('trackers.jira.token')"
+            setting-key="trackers.jira.token"
           >
             <SecretInput
               secret-key="trackers.jira.token"
@@ -444,7 +414,7 @@
                   : 'Paste Jira Cloud API token'
               "
             />
-          </UFormField>
+          </SettingsField>
         </div>
 
         <USeparator v-show="vis('trackers.github.token')" />
@@ -466,27 +436,17 @@
               @click="testTracker('github')"
             />
           </div>
-          <p
-            v-if="testResults.github"
-            class="flex items-center gap-1.5 text-xs"
-            :class="testResults.github.ok ? 'text-success' : 'text-error'"
-          >
-            <UIcon
-              :name="testResults.github.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
-              class="size-3.5 shrink-0"
-            />
-            <span>{{ connectionResultText(testResults.github) }}</span>
-          </p>
-          <UFormField
-            :label="label('trackers.github.token')"
-            :description="desc('trackers.github.token')"
-          >
+          <SettingsStatusSlot
+            :ok="testResults.github?.ok ?? true"
+            :message="testResults.github ? connectionResultText(testResults.github) : null"
+          />
+          <SettingsField setting-key="trackers.github.token">
             <SecretInput
               secret-key="trackers.github.token"
               :disabled="!trackersEnabled"
               placeholder="ghp_... (optional when gh CLI is signed in)"
             />
-          </UFormField>
+          </SettingsField>
         </div>
 
         <USeparator v-show="vis('trackers.linear.apiKey')" />
@@ -508,27 +468,17 @@
               @click="testTracker('linear')"
             />
           </div>
-          <p
-            v-if="testResults.linear"
-            class="flex items-center gap-1.5 text-xs"
-            :class="testResults.linear.ok ? 'text-success' : 'text-error'"
-          >
-            <UIcon
-              :name="testResults.linear.ok ? 'i-tabler-circle-check' : 'i-tabler-alert-circle'"
-              class="size-3.5 shrink-0"
-            />
-            <span>{{ connectionResultText(testResults.linear) }}</span>
-          </p>
-          <UFormField
-            :label="label('trackers.linear.apiKey')"
-            :description="desc('trackers.linear.apiKey')"
-          >
+          <SettingsStatusSlot
+            :ok="testResults.linear?.ok ?? true"
+            :message="testResults.linear ? connectionResultText(testResults.linear) : null"
+          />
+          <SettingsField setting-key="trackers.linear.apiKey">
             <SecretInput
               secret-key="trackers.linear.apiKey"
               :disabled="!trackersEnabled"
               placeholder="lin_api_..."
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
     </UCard>
@@ -560,8 +510,10 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import SecretInput from './SecretInput.vue'
+import SettingsField from './SettingsField.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
+import SettingsStatusSlot from './SettingsStatusSlot.vue'
 import SettingsWorkstreamProjectOverride from './SettingsWorkstreamProjectOverride.vue'
 import { numberingModelItems } from '@renderer/utils/workstreamLabel'
 
@@ -606,7 +558,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const kanban = useKanbanStore()

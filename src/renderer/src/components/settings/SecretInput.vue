@@ -1,45 +1,39 @@
 <template>
-  <div class="flex w-full max-w-xl items-center gap-2">
-    <UInput
-      v-model="draft"
-      type="password"
-      :placeholder="placeholder"
-      :aria-label="ariaLabel"
-      :disabled="disabled"
-      autocomplete="off"
-      class="min-w-0 flex-1 font-mono"
-      @keydown.enter.prevent="save"
-    />
-    <UButton
-      v-if="draft"
-      label="Save"
-      size="sm"
-      :loading="saving"
-      :disabled="disabled"
-      @click="save"
-    />
-    <UButton
-      v-else-if="configured"
-      label="Clear"
-      size="sm"
-      color="neutral"
-      variant="subtle"
-      :disabled="disabled"
-      @click="clear"
-    />
-  </div>
-  <p
-    v-if="configured && !draft"
-    class="text-xs text-muted mt-1"
+  <UFormField
+    :error="error || undefined"
+    :help="configured && !draft ? 'Key saved. Type a new value to replace it.' : undefined"
+    :ui="{ error: 'text-xs mt-1', help: 'text-xs text-muted mt-1' }"
   >
-    Key saved. Type a new value to replace it.
-  </p>
-  <p
-    v-if="error"
-    class="text-xs text-error mt-1"
-  >
-    {{ error }}
-  </p>
+    <div class="flex w-full max-w-xl items-center gap-2">
+      <UInput
+        v-model="draft"
+        type="password"
+        :placeholder="placeholder"
+        :aria-label="ariaLabel"
+        :disabled="disabled"
+        autocomplete="off"
+        class="min-w-0 flex-1 font-mono"
+        @keydown.enter.prevent="save"
+      />
+      <UButton
+        v-if="draft"
+        label="Save"
+        size="sm"
+        :loading="saving"
+        :disabled="disabled"
+        @click="save"
+      />
+      <UButton
+        v-else-if="configured"
+        label="Clear"
+        size="sm"
+        color="neutral"
+        variant="subtle"
+        :disabled="disabled"
+        @click="clear"
+      />
+    </div>
+  </UFormField>
 </template>
 
 <script setup lang="ts">

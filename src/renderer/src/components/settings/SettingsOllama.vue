@@ -14,9 +14,9 @@
           class="space-y-1"
         >
           <!-- The service: its state, Re-check, and the install actions while it's missing. -->
-          <UFormField
+          <SettingsField
             label="Ollama"
-            :description="serviceNote"
+            :inline-hint="serviceNote"
           >
             <div class="flex items-center justify-end gap-2">
               <UButton
@@ -58,12 +58,9 @@
                 />
               </UTooltip>
             </div>
-          </UFormField>
+          </SettingsField>
 
-          <UFormField
-            :label="label('ollama.baseUrl')"
-            :description="desc('ollama.baseUrl')"
-          >
+          <SettingsField setting-key="ollama.baseUrl">
             <UInput
               :model-value="settingsStore.get('ollama.baseUrl') as string"
               type="url"
@@ -71,7 +68,7 @@
               class="w-64 font-mono"
               @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
             />
-          </UFormField>
+          </SettingsField>
         </div>
 
         <SettingsOllamaModels
@@ -127,33 +124,30 @@
             Kleron's own tool loop that drives Ollama, OpenRouter and Vercel AI Gateway models in
             chat.
           </p>
-          <UFormField
+          <SettingsField
             v-show="vis('agents.httpAgentic.temperature')"
             :id="settingRowId('agents.httpAgentic.temperature')"
-            :label="label('agents.httpAgentic.temperature')"
-            :description="desc('agents.httpAgentic.temperature')"
+            setting-key="agents.httpAgentic.temperature"
           >
             <SettingControl
               setting-key="agents.httpAgentic.temperature"
               :format-value="(v) => v.toFixed(1)"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('ollama.numCtx')"
             :id="settingRowId('ollama.numCtx')"
-            :label="label('ollama.numCtx')"
-            :description="desc('ollama.numCtx')"
+            setting-key="ollama.numCtx"
           >
             <SettingControl
               setting-key="ollama.numCtx"
               width-class="w-40"
             />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('ollama.keepAlive')"
             :id="settingRowId('ollama.keepAlive')"
-            :label="label('ollama.keepAlive')"
-            :description="desc('ollama.keepAlive')"
+            setting-key="ollama.keepAlive"
           >
             <USelect
               v-model="keepAlive"
@@ -161,7 +155,7 @@
               value-key="value"
               class="w-64"
             />
-          </UFormField>
+          </SettingsField>
         </div>
       </div>
     </template>
@@ -212,6 +206,7 @@ import {
   type OllamaModelProfile
 } from '@shared/ollamaRuntime'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import OverrideField from './OverrideField.vue'
 import { withOverride } from '@renderer/utils/overrideValue'
@@ -220,7 +215,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()

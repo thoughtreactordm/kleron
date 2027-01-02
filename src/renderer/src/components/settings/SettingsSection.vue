@@ -74,10 +74,13 @@ const subtitle = computed(() => props.description ?? def.value?.description)
   :deep(
     [data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])
       > [data-slot='wrapper']
-      > [data-slot='labelWrapper']:has(> [data-slot='hint'] [data-setting-tier-badge])
+      > [data-slot='labelWrapper']:has(
+        > [data-slot='hint'] :is([data-setting-tier-badge], [data-setting-help-trigger])
+      )
   ) {
   justify-content: flex-start;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.375rem;
 }
 
 .settings-section

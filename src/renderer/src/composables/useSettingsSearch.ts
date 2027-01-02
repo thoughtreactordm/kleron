@@ -20,8 +20,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     id: 'appearance.panelSpacing',
     section: 'appearance',
     label: 'Panel Spacing',
-    description:
-      'Experimental: gaps between panels as rounded cards — Flush, Snug or Comfortable (theme override shape.panelGap)'
+    description: 'Gaps between panels as rounded cards — Flush, Snug, or Comfortable.'
   },
   {
     id: 'mcp.library',
@@ -57,7 +56,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     item: 'discord',
     label: 'Connection',
     description:
-      'Invite the bot to a server only you are in, and give it a channel. The invite asks for Manage Webhooks, so each Familiar can post as itself.'
+      'Invite the bot to a private server with Manage Webhooks so each Familiar posts as itself.'
   },
   {
     id: 'squad.discord.pairing',
@@ -65,7 +64,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     item: 'discord',
     label: 'Pairing',
     description:
-      'Press Pair, then run the command it shows in the channel your Familiars should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
+      'Press Pair and run the command in your channel. Once paired, only you in that channel can respond.'
   },
   // A Familiar's page: a match lists every Familiar.
   {

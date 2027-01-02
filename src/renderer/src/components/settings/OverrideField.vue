@@ -1,7 +1,8 @@
 <template>
-  <UFormField
+  <SettingsField
     :label="label"
-    :description="description"
+    :help="help ?? description"
+    :inline-hint="inlineHint"
     :error="error"
   >
     <div class="flex items-center gap-1.5">
@@ -36,11 +37,12 @@
         </UTooltip>
       </div>
     </div>
-  </UFormField>
+  </SettingsField>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import SettingsField from './SettingsField.vue'
 
 /**
  * The control goes in the default slot, which gets `inherited` to render it muted. Inherited rows
@@ -51,6 +53,8 @@ import { computed } from 'vue'
 const props = defineProps<{
   label: string
   description?: string
+  help?: string | false
+  inlineHint?: string
   error?: string
   /** Where the inherited value comes from: "Default", "Global" or "Theme". */
   source: 'Default' | 'Global' | 'Theme'

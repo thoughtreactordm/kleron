@@ -19,10 +19,9 @@
     >
       <p class="type-section-label text-muted mb-4">New Conversations</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.lastComposerSelection')"
-          :label="label('chat.lastComposerSelection')"
-          :description="desc('chat.lastComposerSelection')"
+          setting-key="chat.lastComposerSelection"
         >
           <div class="flex flex-wrap items-center gap-2">
             <AgentSelector
@@ -39,11 +38,10 @@
               class="w-40"
             />
           </div>
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.defaultModel')"
-          :label="label('chat.defaultModel')"
-          :description="desc('chat.defaultModel')"
+          setting-key="chat.defaultModel"
         >
           <AgentSelector
             :selected-id="chatDefaultModel"
@@ -52,77 +50,68 @@
             class="w-64"
             @select="chatDefaultModel = $event"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.defaultCwd')"
-          :label="label('chat.defaultCwd')"
-          :description="desc('chat.defaultCwd')"
+          setting-key="chat.defaultCwd"
         >
           <SettingControl
             setting-key="chat.defaultCwd"
             :items="WORKING_DIR_ITEMS"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.permissionMode')"
-          :label="label('chat.permissionMode')"
-          :description="desc('chat.permissionMode')"
+          setting-key="chat.permissionMode"
         >
           <SettingControl
             setting-key="chat.permissionMode"
             :items="permissionModeItems"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.autoTitleRemote')"
-          :label="label('chat.autoTitleRemote')"
-          :description="desc('chat.autoTitleRemote')"
+          setting-key="chat.autoTitleRemote"
         >
           <USwitch v-model="chatAutoTitleRemote" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.hud.providerUsage')"
-          :label="label('chat.hud.providerUsage')"
-          :description="desc('chat.hud.providerUsage')"
+          setting-key="chat.hud.providerUsage"
         >
           <USwitch v-model="chatHudProviderUsage" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.hud.bottomBarUsage')"
-          :label="label('chat.hud.bottomBarUsage')"
-          :description="desc('chat.hud.bottomBarUsage')"
+          setting-key="chat.hud.bottomBarUsage"
         >
           <USwitch v-model="chatHudBottomBarUsage" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.compaction.driftWarningCount')"
-          :label="label('chat.compaction.driftWarningCount')"
-          :description="desc('chat.compaction.driftWarningCount')"
+          setting-key="chat.compaction.driftWarningCount"
         >
           <SettingControl setting-key="chat.compaction.driftWarningCount" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.compaction.httpEnabled')"
-          :label="label('chat.compaction.httpEnabled')"
-          :description="desc('chat.compaction.httpEnabled')"
+          setting-key="chat.compaction.httpEnabled"
         >
           <USwitch v-model="chatCompactionHttpEnabled" />
-        </UFormField>
+        </SettingsField>
         <template v-if="chatCompactionHttpEnabled">
-          <UFormField
+          <SettingsField
             v-show="vis('chat.compaction.httpTriggerRatio')"
-            :label="label('chat.compaction.httpTriggerRatio')"
-            :description="desc('chat.compaction.httpTriggerRatio')"
+            setting-key="chat.compaction.httpTriggerRatio"
           >
             <SettingControl setting-key="chat.compaction.httpTriggerRatio" />
-          </UFormField>
-          <UFormField
+          </SettingsField>
+          <SettingsField
             v-show="vis('chat.compaction.httpKeepToolTurns')"
-            :label="label('chat.compaction.httpKeepToolTurns')"
-            :description="desc('chat.compaction.httpKeepToolTurns')"
+            setting-key="chat.compaction.httpKeepToolTurns"
           >
             <SettingControl setting-key="chat.compaction.httpKeepToolTurns" />
-          </UFormField>
+          </SettingsField>
         </template>
       </div>
     </div>
@@ -140,38 +129,34 @@
     >
       <p class="type-section-label text-muted mb-4">Guardrails</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.allowFafo')"
-          :label="label('chat.allowFafo')"
-          :description="desc('chat.allowFafo')"
+          setting-key="chat.allowFafo"
         >
           <USwitch v-model="chatAllowFafo" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.allowAutoPermission')"
-          :label="label('chat.allowAutoPermission')"
-          :description="desc('chat.allowAutoPermission')"
+          setting-key="chat.allowAutoPermission"
         >
           <USwitch v-model="chatAllowAutoPermission" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.showEffortPicker')"
-          :label="label('chat.showEffortPicker')"
-          :description="desc('chat.showEffortPicker')"
+          setting-key="chat.showEffortPicker"
         >
           <USwitch v-model="chatShowEffortPicker" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.effortCeiling')"
-          :label="label('chat.effortCeiling')"
-          :description="desc('chat.effortCeiling')"
+          setting-key="chat.effortCeiling"
         >
           <SettingControl
             setting-key="chat.effortCeiling"
             :items="EFFORT_CEILING_ITEMS"
             width-class="w-40"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -190,48 +175,42 @@
     >
       <p class="type-section-label text-muted mb-4">History</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.allowMultipleChats')"
-          :label="label('chat.allowMultipleChats')"
-          :description="desc('chat.allowMultipleChats')"
+          setting-key="chat.allowMultipleChats"
         >
           <USwitch v-model="chatAllowMultipleChats" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.showGroupIconOnTabs')"
-          :label="label('chat.showGroupIconOnTabs')"
-          :description="desc('chat.showGroupIconOnTabs')"
+          setting-key="chat.showGroupIconOnTabs"
         >
           <USwitch v-model="chatShowGroupIconOnTabs" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.showSpinOffActions')"
-          :label="label('chat.showSpinOffActions')"
-          :description="desc('chat.showSpinOffActions')"
+          setting-key="chat.showSpinOffActions"
         >
           <USwitch v-model="chatShowSpinOffActions" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.showRewindAction')"
-          :label="label('chat.showRewindAction')"
-          :description="desc('chat.showRewindAction')"
+          setting-key="chat.showRewindAction"
         >
           <USwitch v-model="chatShowRewindAction" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.maxConversations')"
-          :label="label('chat.maxConversations')"
-          :description="desc('chat.maxConversations')"
+          setting-key="chat.maxConversations"
         >
           <SettingControl setting-key="chat.maxConversations" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.messageWindowSize')"
-          :label="label('chat.messageWindowSize')"
-          :description="desc('chat.messageWindowSize')"
+          setting-key="chat.messageWindowSize"
         >
           <SettingControl setting-key="chat.messageWindowSize" />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -249,51 +228,48 @@
     >
       <p class="type-section-label text-muted mb-4">Transcript</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.density')"
-          :label="label('chat.density')"
-          :description="densityDescription"
+          setting-key="chat.density"
+          :inline-hint="densityDescription"
         >
           <SettingControl
             setting-key="chat.density"
             :items="densityItems"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.verbosityMode')"
-          :label="label('chat.verbosityMode')"
-          :description="verbosityModeDescription"
+          setting-key="chat.verbosityMode"
+          :inline-hint="verbosityModeDescription"
         >
           <SettingControl
             setting-key="chat.verbosityMode"
             :items="verbosityModeItems"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.subagents.expandByDefault')"
-          :label="label('chat.subagents.expandByDefault')"
-          :description="desc('chat.subagents.expandByDefault')"
+          setting-key="chat.subagents.expandByDefault"
         >
           <USwitch v-model="chatSubagentsExpandByDefault" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.tools.autoExpandMode')"
-          :label="label('chat.tools.autoExpandMode')"
-          :description="desc('chat.tools.autoExpandMode')"
+          setting-key="chat.tools.autoExpandMode"
         >
           <SettingControl
             setting-key="chat.tools.autoExpandMode"
             :items="TOOL_EXPAND_MODE_ITEMS"
             width-class="w-80"
           />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.tools.maxVisibleCalls')"
-          :label="label('chat.tools.maxVisibleCalls')"
-          :description="desc('chat.tools.maxVisibleCalls')"
+          setting-key="chat.tools.maxVisibleCalls"
         >
           <SettingControl setting-key="chat.tools.maxVisibleCalls" />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -303,18 +279,17 @@
     >
       <p class="type-section-label text-muted mb-4">Chat Radar</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.rolodex.enabled')"
-          :label="label('chat.rolodex.enabled')"
-          :description="desc('chat.rolodex.enabled')"
+          setting-key="chat.rolodex.enabled"
         >
           <USwitch v-model="chatRolodexEnabled" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-for="row in rolodexMarkRows"
           v-show="vis(row.key)"
           :key="row.key"
-          :description="desc(row.key)"
+          :setting-key="row.key"
         >
           <template #label>
             <span class="flex items-center gap-2">
@@ -331,7 +306,7 @@
             :disabled="!chatRolodexEnabled"
             size="xs"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -348,13 +323,12 @@
     >
       <p class="type-section-label text-muted mb-4">Agent Handoff</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.handoff.enabled')"
-          :label="label('chat.handoff.enabled')"
-          :description="desc('chat.handoff.enabled')"
+          setting-key="chat.handoff.enabled"
         >
           <USwitch v-model="chatHandoffEnabled" />
-        </UFormField>
+        </SettingsField>
         <UCollapsible
           v-if="
             chatHandoffEnabled &&
@@ -382,37 +356,34 @@
           />
           <template #content>
             <div class="mt-4 space-y-6 border-l border-default pl-4">
-              <UFormField
+              <SettingsField
                 v-show="vis('chat.handoff.mode')"
-                :label="label('chat.handoff.mode')"
-                :description="desc('chat.handoff.mode')"
+                setting-key="chat.handoff.mode"
               >
                 <SettingControl
                   v-model="chatHandoffMode"
                   setting-key="chat.handoff.mode"
                   :items="HANDOFF_MODE_ITEMS"
                 />
-              </UFormField>
-              <UFormField
+              </SettingsField>
+              <SettingsField
                 v-show="vis('chat.handoff.verbatimTokenBudget')"
-                :label="label('chat.handoff.verbatimTokenBudget')"
-                :description="desc('chat.handoff.verbatimTokenBudget')"
+                setting-key="chat.handoff.verbatimTokenBudget"
               >
                 <SettingControl
                   v-model="chatHandoffVerbatimTokenBudget"
                   setting-key="chat.handoff.verbatimTokenBudget"
                 />
-              </UFormField>
-              <UFormField
+              </SettingsField>
+              <SettingsField
                 v-show="vis('chat.handoff.keepRecentTurns')"
-                :label="label('chat.handoff.keepRecentTurns')"
-                :description="desc('chat.handoff.keepRecentTurns')"
+                setting-key="chat.handoff.keepRecentTurns"
               >
                 <SettingControl
                   v-model="chatHandoffKeepRecentTurns"
                   setting-key="chat.handoff.keepRecentTurns"
                 />
-              </UFormField>
+              </SettingsField>
             </div>
           </template>
         </UCollapsible>
@@ -433,41 +404,36 @@
     >
       <p class="type-section-label text-muted mb-4">Composer</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('chat.queue.autoSend')"
-          :label="label('chat.queue.autoSend')"
-          :description="desc('chat.queue.autoSend')"
+          setting-key="chat.queue.autoSend"
         >
           <USwitch v-model="chatQueueAutoSend" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.autoContinue.enabled')"
-          :label="label('chat.autoContinue.enabled')"
-          :description="desc('chat.autoContinue.enabled')"
+          setting-key="chat.autoContinue.enabled"
         >
           <USwitch v-model="chatAutoContinue" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('chat.retry.keepAnswers')"
-          :label="label('chat.retry.keepAnswers')"
-          :description="desc('chat.retry.keepAnswers')"
+          setting-key="chat.retry.keepAnswers"
         >
           <USwitch v-model="keepAnswers" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('contextCards.maxPinned')"
-          :label="label('contextCards.maxPinned')"
-          :description="desc('contextCards.maxPinned')"
+          setting-key="contextCards.maxPinned"
         >
           <SettingControl setting-key="contextCards.maxPinned" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('contextCards.autoDismissOnSend')"
-          :label="label('contextCards.autoDismissOnSend')"
-          :description="desc('contextCards.autoDismissOnSend')"
+          setting-key="contextCards.autoDismissOnSend"
         >
           <USwitch v-model="autoDismissOnSend" />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
 
@@ -477,23 +443,21 @@
     >
       <p class="type-section-label text-muted mb-4">Missions</p>
       <div class="space-y-6">
-        <UFormField
+        <SettingsField
           v-show="vis('missions.defaultAutoResume')"
-          :label="label('missions.defaultAutoResume')"
-          :description="desc('missions.defaultAutoResume')"
+          setting-key="missions.defaultAutoResume"
         >
           <USwitch v-model="missionsDefaultAutoResume" />
-        </UFormField>
-        <UFormField
+        </SettingsField>
+        <SettingsField
           v-show="vis('missions.maxAutoTurns')"
-          :label="label('missions.maxAutoTurns')"
-          :description="desc('missions.maxAutoTurns')"
+          setting-key="missions.maxAutoTurns"
         >
           <SettingControl
             v-model="missionsMaxAutoTurns"
             setting-key="missions.maxAutoTurns"
           />
-        </UFormField>
+        </SettingsField>
       </div>
     </div>
   </SettingsSection>
@@ -514,6 +478,7 @@ import {
   type LastComposerSelection
 } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
+import SettingsField from './SettingsField.vue'
 import SettingControl from './SettingControl.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
@@ -521,7 +486,7 @@ const props = defineProps<{
   filter?: Set<string> | null
 }>()
 
-const { vis, anyVis, label, desc } = useSettingsFields(props)
+const { vis, anyVis, label } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
 
