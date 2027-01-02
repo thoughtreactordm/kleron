@@ -4,10 +4,10 @@
        receipt line underneath. -->
   <div
     v-if="familiar"
-    :class="hideFamiliarAvatars ? 'group/msg' : 'group/msg flex items-start gap-3'"
+    :class="showFamiliarGutter ? 'group/msg flex items-start gap-3' : 'group/msg'"
   >
     <div
-      v-if="!hideFamiliarAvatars"
+      v-if="showFamiliarGutter"
       class="flex w-11 shrink-0 justify-center"
     >
       <FamiliarAvatar
@@ -33,8 +33,16 @@
     >
       <div
         v-if="!grouped"
-        class="flex flex-wrap items-baseline gap-2"
+        class="flex flex-wrap items-center gap-1.5"
       >
+        <FamiliarAvatar
+          v-if="showCompactFamiliarAvatar"
+          :look="squadLook(familiar)"
+          :expression="avatarExpression"
+          :size="20"
+          :badge="false"
+          class="shrink-0"
+        />
         <span class="type-item-title text-highlighted">{{ familiar.name }}</span>
         <span
           class="text-xs tabular-nums text-dimmed"
@@ -69,13 +77,20 @@
         <span>{{ headline }}</span>
       </div>
 
-      <p
+      <div
         v-else
         data-testid="squad-job-headline"
-        class="text-base leading-relaxed text-default"
+        class="flex flex-wrap items-center gap-2 leading-relaxed"
+        :class="isProminent ? 'text-base text-default' : 'text-sm text-default'"
       >
-        {{ headline }}
-      </p>
+        <span
+          v-if="isWorking"
+          data-testid="squad-live-pulse"
+          class="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-primary/70"
+          aria-hidden="true"
+        />
+        <span>{{ headline }}</span>
+      </div>
 
       <div
         v-if="liveActivity"
@@ -126,17 +141,6 @@
           />
           <span>{{ look.badge }}</span>
         </span>
-        <template v-if="line.spaceId">
-          <span aria-hidden="true">·</span>
-          <SquadSpaceChip
-            :space-id="line.spaceId"
-            plain
-          />
-        </template>
-        <template v-if="effectiveBranch">
-          <span aria-hidden="true">·</span>
-          <span class="max-w-48 truncate font-mono">{{ effectiveBranch }}</span>
-        </template>
         <template v-if="effectivePrUrl">
           <span aria-hidden="true">·</span>
           <ULink
@@ -147,15 +151,16 @@
             PR
           </ULink>
         </template>
-        <template v-if="steps && steps.length > 1">
+        <template v-if="hasDetails">
           <span aria-hidden="true">·</span>
           <button
             type="button"
+            data-testid="squad-job-details-toggle"
             :aria-expanded="stepsOpen"
             class="inline-flex items-center gap-0.5 rounded-sm text-dimmed transition-colors hover:text-muted focus-visible:text-default focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
             @click="stepsOpen = !stepsOpen"
           >
-            <span>{{ steps.length }} steps</span>
+            <span>{{ detailsToggleLabel }}</span>
             <UIcon
               :name="stepsOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
               class="size-3"
@@ -176,16 +181,48 @@
       </div>
 
       <div
-        v-if="steps && steps.length > 1 && stepsOpen"
-        class="flex flex-col gap-0.5 text-xs text-dimmed"
+        v-if="hasDetails && stepsOpen"
+        data-testid="squad-job-details"
+        class="flex flex-col gap-1 text-xs text-dimmed"
       >
         <div
-          v-for="(step, idx) in steps"
-          :key="`${step.event}-${step.at}-${idx}`"
-          class="flex items-center gap-2"
+          v-if="line.spaceId || effectiveBranch || elapsedLabel"
+          class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
         >
-          <span class="w-14 shrink-0 tabular-nums">{{ clockTime(step.at) }}</span>
-          <span class="text-muted">{{ stepLabel(step) }}</span>
+          <SquadSpaceChip
+            v-if="line.spaceId"
+            :space-id="line.spaceId"
+            plain
+          />
+          <template v-if="effectiveBranch">
+            <span
+              v-if="line.spaceId"
+              aria-hidden="true"
+              >·</span
+            >
+            <span class="max-w-48 truncate font-mono">{{ effectiveBranch }}</span>
+          </template>
+          <template v-if="elapsedLabel">
+            <span
+              v-if="line.spaceId || effectiveBranch"
+              aria-hidden="true"
+              >·</span
+            >
+            <span class="tabular-nums">{{ elapsedLabel }}</span>
+          </template>
+        </div>
+        <div
+          v-if="steps && steps.length > 1"
+          class="flex flex-col gap-0.5"
+        >
+          <div
+            v-for="(step, idx) in steps"
+            :key="`${step.event}-${step.at}-${idx}`"
+            class="flex items-center gap-2"
+          >
+            <span class="w-14 shrink-0 tabular-nums">{{ clockTime(step.at) }}</span>
+            <span class="text-muted">{{ stepLabel(step) }}</span>
+          </div>
         </div>
       </div>
 
@@ -242,9 +279,8 @@
 
 <script setup lang="ts">
 /**
- * A job update in a Familiar's thread, rendered in the Familiar's voice with its 40px avatar, a
- * borderless metadata strip, expandable lifecycle steps, and an ephemeral deterministic live
- * activity one-liner while actively working.
+ * A job update in a Familiar's thread, leading with concise first-person prose, collapsible
+ * secondary metadata and steps, and live activity across active lifecycle states.
  */
 import { computed, ref, watch } from 'vue'
 import { matchingOpenAsksForLine } from '@shared/familiar/squadFeed'
@@ -282,11 +318,24 @@ const props = defineProps<{
 const squad = useSquadThreads()
 const settingsStore = useSettingsStore()
 const squadStatus = useSquadStatusStore()
-const { hideFamiliarAvatars = false } = useChatEmbed()
+const { hideFamiliarAvatars = false, popover = false } = useChatEmbed()
+const showFamiliarGutter = computed(() => !hideFamiliarAvatars && !popover)
+const showCompactFamiliarAvatar = computed(() => !hideFamiliarAvatars && popover)
 
-/** Match AgentMessage.vue vertical rhythm; keep understated `started` rows compact. */
+const LIVE_EVENTS = new Set<SquadJobLineEvent>(['started', 'asked', 'checks-failed'])
+
+/** Prominent blocks are reserved for completed prose, asks, blockers, and check retries. */
+const isProminent = computed(
+  () =>
+    Boolean(resultHtml.value) ||
+    props.line.event === 'asked' ||
+    props.line.event === 'stuck' ||
+    props.line.event === 'checks-failed'
+)
+
+/** Match AgentMessage.vue vertical rhythm; keep routine status rows compact. */
 const columnSpacingClass = computed(() => {
-  if (props.line.event === 'started' && !resultHtml.value) return 'flex flex-col gap-1'
+  if (!isProminent.value) return 'flex flex-col gap-1'
   const density = (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy'
   if (density === 'spacious') return 'flex flex-col gap-4'
   if (density === 'cozy') return 'flex flex-col gap-3'
@@ -296,7 +345,7 @@ const columnSpacingClass = computed(() => {
 watch(
   () => props.line.event,
   (event) => {
-    if (event === 'asked' || event === 'started') squadStatus.ensureLoaded()
+    if (LIVE_EVENTS.has(event)) squadStatus.ensureLoaded()
   },
   { immediate: true }
 )
@@ -309,19 +358,20 @@ const LOOK: Record<SquadJobLineEvent, { icon: string; badge: string }> = {
   done: { icon: 'i-tabler-circle-check', badge: 'Done' },
   stuck: { icon: 'i-tabler-alert-octagon', badge: 'Stuck' },
   asked: { icon: 'i-tabler-alert-circle', badge: 'Waiting on you' },
-  steered: { icon: 'i-tabler-corner-down-right', badge: 'Steered' },
+  steered: { icon: 'i-tabler-corner-down-right', badge: 'Sent' },
   'taken-over': { icon: 'i-tabler-hand-stop', badge: 'You took over' },
-  'checks-failed': { icon: 'i-tabler-rotate', badge: 'Checks failed' }
+  'checks-failed': { icon: 'i-tabler-rotate', badge: 'Retrying checks' }
 }
 
-const isWorking = computed(() => {
-  if (props.line.event !== 'started') return false
+const runningJob = computed(() => {
   const running = squadStatus.statusFor(props.line.familiar)?.job
-  return running?.id === props.line.jobId
+  return running?.id === props.line.jobId ? running : null
 })
 
+const isWorking = computed(() => LIVE_EVENTS.has(props.line.event) && runningJob.value !== null)
+
 const parkedJob = computed(() => {
-  if (props.line.event !== 'started' || isWorking.value) return null
+  if (!LIVE_EVENTS.has(props.line.event) || isWorking.value) return null
   return squadStatus.parkedFor(props.line.familiar).find((j) => j.id === props.line.jobId) ?? null
 })
 
@@ -335,11 +385,15 @@ const look = computed(() => {
     }
     return { icon: 'i-tabler-player-play', badge: 'Started' }
   }
+  if (props.line.event === 'checks-failed' && !isWorking.value) {
+    return { icon: 'i-tabler-rotate', badge: 'Checks failed' }
+  }
   return LOOK[props.line.event]
 })
 
 const receiptIconClass = computed(() => {
-  if (isWorking.value) return 'animate-spin text-dimmed'
+  if (isWorking.value && props.line.event === 'started') return 'animate-spin text-dimmed'
+  if (isWorking.value && props.line.event === 'checks-failed') return 'animate-spin text-warning'
   if (parkedJob.value) return 'text-warning'
   if (props.line.event === 'stuck') return 'text-error'
   if (props.line.event === 'asked' || props.line.event === 'checks-failed') return 'text-warning'
@@ -354,8 +408,10 @@ const avatarExpression = computed((): FamiliarExpression => {
     case 'in-review':
       return 'done'
     case 'asked':
-    case 'stuck':
+      return openAsks.value.length > 0 ? 'needs' : isWorking.value ? 'working' : 'needs'
     case 'checks-failed':
+      return isWorking.value ? 'working' : 'needs'
+    case 'stuck':
       return 'needs'
     default:
       return 'idle'
@@ -395,6 +451,44 @@ const effectiveChatId = computed(
       .find((s) => s.chatId)?.chatId
 )
 
+function formatElapsed(ms: number): string {
+  if (ms < 1000) return ''
+  const secs = Math.round(ms / 1000)
+  if (secs < 60) return `${secs}s`
+  const mins = Math.floor(secs / 60)
+  const remSecs = secs % 60
+  if (mins < 60) return remSecs > 0 ? `${mins}m ${remSecs}s` : `${mins}m`
+  const hours = Math.floor(mins / 60)
+  const remMins = mins % 60
+  return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`
+}
+
+const elapsedLabel = computed(() => {
+  if (props.steps && props.steps.length > 1) {
+    const startAt = props.steps[0].at
+    const endAt = props.steps[props.steps.length - 1].at
+    return formatElapsed(Math.max(0, endAt - startAt))
+  }
+  const startedAt = runningJob.value?.startedAt
+  if (isWorking.value && startedAt) {
+    return formatElapsed(Math.max(0, Date.now() - startedAt))
+  }
+  return ''
+})
+
+const hasDetails = computed(() =>
+  Boolean(
+    props.line.spaceId ||
+    effectiveBranch.value ||
+    elapsedLabel.value ||
+    (props.steps && props.steps.length > 1)
+  )
+)
+
+const detailsToggleLabel = computed(() =>
+  props.steps && props.steps.length > 1 ? `${props.steps.length} steps` : 'Details'
+)
+
 const liveActivity = useFamiliarLiveActivity(
   () => effectiveChatId.value,
   () => isWorking.value
@@ -417,7 +511,7 @@ const failureHeadline = computed(() => failureDetail.value.split('\n')[0] || 'Sh
 const headline = computed(() => {
   const { event, title, note } = props.line
   if (event === 'started') {
-    if (isWorking.value) return `Working on ${title}…`
+    if (isWorking.value) return `On ${title} now.`
     if (parkedJob.value) {
       return parkedJob.value.parkedBy === 'pause' ? `Paused ${title}.` : `Parked ${title}.`
     }
@@ -425,15 +519,19 @@ const headline = computed(() => {
   }
   if (event === 'in-review') {
     return effectivePrUrl.value
-      ? `Ready for review — opened a PR for ${title}.`
+      ? `Opened a PR for ${title} — ready for review.`
       : `Ready for review on ${title}.`
   }
   if (event === 'done') return `Wrapped up ${title}.`
-  if (event === 'asked') return note ?? title
-  if (event === 'steered') return `Steered ${title}: ${note ?? ''}`
-  if (event === 'stuck') return note ? `Hit a snag on ${title}: ${note}` : `Got stuck on ${title}.`
+  if (event === 'asked') return note ?? `Need your input on ${title}.`
+  if (event === 'steered') {
+    return note ? `Passed along to ${title}: ${note}` : `Passed along to ${title}.`
+  }
+  if (event === 'stuck') return note ? `Hit a snag on ${title}: ${note}` : `Hit a snag on ${title}.`
   if (event === 'checks-failed') {
-    return note ? `Checks failed on ${title} — ${note}` : `Checks failed on ${title} — retrying.`
+    return note
+      ? `Checks tripped on ${title} (${note}) — retrying.`
+      : `Checks tripped on ${title} — retrying.`
   }
   if (event === 'taken-over') return `Handed ${title} over to you.`
   return title

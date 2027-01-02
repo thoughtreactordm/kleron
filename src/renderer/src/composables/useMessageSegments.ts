@@ -597,6 +597,7 @@ export function buildSegments(
       part.type === 'squad-route' ||
       part.type === 'squad-reaction' ||
       part.type === 'squad-ask-answer' ||
+      part.type === 'squad-job-link' ||
       part.type === 'verify-stuck' ||
       part.type === 'cut-off' ||
       part.type === 'auto-continue' ||

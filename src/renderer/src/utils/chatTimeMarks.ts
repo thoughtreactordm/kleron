@@ -61,14 +61,15 @@ export function dayLabel(ms: number, now = Date.now()): string {
 export function timeMarks<T extends { timestamp: string }>(
   messages: readonly T[],
   ownsTime: (msg: T) => boolean = () => false,
-  now = Date.now()
+  now = Date.now(),
+  gapMs = TIME_GAP_MS
 ): TimeMark[] {
   let prevMs: number | null = null
   return messages.map((msg) => {
     const ms = new Date(msg.timestamp).getTime()
     if (Number.isNaN(ms)) return {}
     const newDay = prevMs === null || startOfDay(ms) !== startOfDay(prevMs)
-    const gap = prevMs === null || ms - prevMs >= TIME_GAP_MS
+    const gap = prevMs === null || ms - prevMs >= gapMs
     prevMs = ms
     const mark: TimeMark = {}
     if (newDay) mark.day = dayLabel(ms, now)

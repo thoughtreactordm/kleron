@@ -114,6 +114,7 @@ describe('ChatMessageList conversational feed folding & grouping (WS54-6)', () =
   }
 
   it('groups consecutive Familiar posts on the same model, breaks on model change, and folds job lines & steers', async () => {
+    const baseAt = Date.parse('2026-12-09T15:03:00.000Z')
     const messages: ChatMessage[] = [
       agentMsg('a1', 'Looking into it.', 'Claude Sonnet 5.5', '2026-12-09T15:00:00.000Z'),
       agentMsg('a2', 'Found the root cause.', 'Claude Sonnet 5.5', '2026-12-09T15:01:00.000Z'),
@@ -124,20 +125,20 @@ describe('ChatMessageList conversational feed folding & grouping (WS54-6)', () =
         event: 'steered',
         title: 'WS54-6',
         note: 'Keep it simple',
-        at: 1_700_000_010_000
+        at: baseAt + 10_000
       }),
       jobLineMsg('j1', {
         jobId: 'job-2',
         event: 'started',
         title: 'Add tests',
-        at: 1_700_000_020_000
+        at: baseAt + 20_000
       }),
       jobLineMsg('j2', {
         jobId: 'job-2',
         event: 'in-review',
         title: 'Add tests',
         prUrl: 'https://github.com/org/repo/pull/99',
-        at: 1_700_000_030_000
+        at: baseAt + 30_000
       })
     ]
 
@@ -147,14 +148,31 @@ describe('ChatMessageList conversational feed folding & grouping (WS54-6)', () =
     const avatars = document.querySelectorAll('[data-testid="familiar-avatar"]')
     expect(avatars).toHaveLength(3)
 
-    // Steered system line folded onto user bubble u1 as subtle context line
-    expect(document.body.textContent).toContain('Steered WS54-6')
+    // Steered system line folded onto user bubble u1 as subtle context caption
+    expect(document.body.textContent).toContain('Sent to WS54-6')
     expect(document.querySelector('[data-message-id="s1"]')).toBeNull()
 
     // Two job lines for job-2 folded into one living row with "2 steps"
     expect(document.querySelector('[data-message-id="j1"]')).toBeNull()
     expect(document.querySelector('[data-message-id="j2"]')).not.toBeNull()
     expect(document.body.textContent).toContain('2 steps')
+  })
+
+  it('breaks groups across time gaps and renders quiet session time dividers in Familiar threads', async () => {
+    const messages: ChatMessage[] = [
+      agentMsg('a1', 'Morning check.', 'Claude Sonnet 5.5', '2026-12-09T09:00:00.000Z'),
+      agentMsg('a2', 'Still checking.', 'Claude Sonnet 5.5', '2026-12-09T09:05:00.000Z'),
+      agentMsg('a3', 'Afternoon follow-up.', 'Claude Sonnet 5.5', '2026-12-09T11:30:00.000Z'),
+      agentMsg('a4', 'Next day update.', 'Claude Sonnet 5.5', '2026-12-10T08:00:00.000Z')
+    ]
+
+    await mountList(messages, FAMILIAR)
+
+    // a1 (lead), a3 (after 2h25m gap), a4 (next day) -> 3 avatars; a2 stays grouped with a1.
+    expect(document.querySelectorAll('[data-testid="familiar-avatar"]')).toHaveLength(3)
+    // Day dividers on a1 and a4; quiet intra-day time divider on a3 only.
+    expect(document.querySelectorAll('[data-testid="chat-day-divider"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-testid="chat-time-divider"]')).toHaveLength(1)
   })
 
   it('renders standard chats with model badges and without Familiar avatars or conversational folding', async () => {

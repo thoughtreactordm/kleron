@@ -174,7 +174,7 @@ const props = defineProps<{
   grouped?: boolean
   /** Chronological steps folded into a single living job row. */
   jobSteps?: SquadJobLineData[]
-  /** Quiet context label on a user message (e.g. `Steered WS43-12`). */
+  /** Quiet context label on a user message (e.g. `Sent to WS43-12`). */
   userContext?: string
   /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply. */
   editProposed?: SquadDocEditTarget

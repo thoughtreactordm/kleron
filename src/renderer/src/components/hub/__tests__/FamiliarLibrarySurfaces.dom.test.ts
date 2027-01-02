@@ -111,7 +111,7 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     expect(pill.text()).toContain('Library · 3 docs')
   })
 
-  it('renders Chat | Library toggle, leading slot, popover actions, and Library-only avatar in SquadThreadHeader', async () => {
+  it('renders Chat | Library toggle, leading slot, popover actions, and header avatar with live pulse in SquadThreadHeader', async () => {
     stubSquadApi({
       squadStatus: vi.fn(async () => [
         {
@@ -172,8 +172,9 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     expect(wrapper.find('button[aria-label="Pause"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label="Domain file"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label="Settings"]').exists()).toBe(true)
-    // Chat tab hides the identity avatar because the perched companion owns it
-    expect(wrapper.find('[data-stub-header-avatar]').exists()).toBe(false)
+    // Header keeps a clean compact identity avatar + live pulse in both Chat and Library tabs
+    expect(wrapper.find('[data-stub-header-avatar]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="thread-header-live-pulse"]').exists()).toBe(true)
 
     const libraryTab = wrapper.findAll('[role="tab"]').find((el) => el.text().trim() === 'Library')
     expect(libraryTab).toBeDefined()
@@ -184,7 +185,6 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     expect(wrapper.findComponent(SquadThreadHeader).emitted('update:tab')).toEqual([['library']])
     expect(tab.value).toBe('library')
 
-    // Library tab shows the compact 24px identity avatar (no perched companion)
     expect(wrapper.find('[data-stub-header-avatar]').exists()).toBe(true)
   })
 
@@ -257,5 +257,56 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     await settle()
     expect(wrapper.find('[data-stub-fam-avatar]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Vivi')
+  })
+
+  it('renders compact inline speaker avatar and job-link pill in SideChat popover embeds', async () => {
+    stubSquadApi()
+    const msg = {
+      id: 'm-steer',
+      role: 'agent' as const,
+      content: 'Passed that along to **Fix bug**.',
+      timestamp: new Date().toISOString(),
+      parts: [
+        { type: 'text' as const, text: 'Passed that along to **Fix bug**.' },
+        {
+          type: 'squad-job-link' as const,
+          jobId: 'job-1',
+          spaceId: 'space-a',
+          chatId: 'job-chat-1',
+          title: 'Fix bug'
+        }
+      ]
+    }
+    const Host = defineComponent({
+      setup() {
+        provideChatEmbed({ embedded: true, popover: true, hideFamiliarAvatars: false })
+        return () =>
+          h(AgentMessage as unknown as Component, {
+            msg,
+            familiar: FAMILIAR,
+            onMarkdownClick: () => {}
+          })
+      }
+    })
+    ;({ wrapper } = mountInApp(Host, {
+      global: {
+        stubs: {
+          FamiliarAvatar: {
+            props: ['size'],
+            template: '<span data-stub-inline-avatar :data-size="size" />'
+          },
+          SquadFeedbackBar: true,
+          MessageParts: true
+        }
+      }
+    }))
+    await settle()
+
+    const avatar = wrapper.find('[data-stub-inline-avatar]')
+    expect(avatar.exists()).toBe(true)
+    expect(avatar.attributes('data-size')).toBe('20')
+    const pill = wrapper.find('[data-testid="squad-job-link-pill"]')
+    expect(pill.exists()).toBe(true)
+    expect(pill.text()).toContain('Fix bug')
   })
 })

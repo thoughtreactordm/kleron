@@ -31,12 +31,12 @@
           >
             <!-- Familiar thread gutter: 44px portrait on group lead, hover timestamp on follow-ups -->
             <div
-              v-if="familiar && !hideFamiliarAvatars"
+              v-if="showFamiliarGutter"
               class="flex w-11 shrink-0 justify-center"
             >
               <FamiliarAvatar
                 v-if="!grouped"
-                :look="squadLook(familiar)"
+                :look="squadLook(familiar!)"
                 :expression="msg.streaming ? 'working' : 'done'"
                 :size="44"
                 :badge="false"
@@ -57,8 +57,16 @@
             >
               <div
                 v-if="familiar && !grouped"
-                class="flex flex-wrap items-baseline gap-2"
+                class="flex flex-wrap items-center gap-1.5"
               >
+                <FamiliarAvatar
+                  v-if="showCompactFamiliarAvatar"
+                  :look="squadLook(familiar)"
+                  :expression="msg.streaming ? 'working' : 'done'"
+                  :size="20"
+                  :badge="false"
+                  class="shrink-0"
+                />
                 <span class="type-item-title text-highlighted">{{ familiar.name }}</span>
                 <span
                   class="text-xs tabular-nums text-dimmed"
@@ -126,6 +134,22 @@
                 @click="onMarkdownClick"
                 v-html="fallbackContentHtml"
               />
+
+              <!-- Deep-link pill back to the child job chat for steered replies and relays. -->
+              <div
+                v-if="squadJobLink && !msg.streaming"
+                class="flex items-center"
+              >
+                <UButton
+                  :label="squadJobLink.title"
+                  icon="i-tabler-arrow-up-right"
+                  color="neutral"
+                  variant="soft"
+                  size="xs"
+                  data-testid="squad-job-link-pill"
+                  @click="openSquadJobChat"
+                />
+              </div>
 
               <!-- Quiet inline chip and apply ask when the Familiar proposed a playbook or you.md
                    edit. -->
@@ -290,12 +314,13 @@ import SquadAskQuickActions from './squad/SquadAskQuickActions.vue'
 import SquadFeedbackBar from './squad/SquadFeedbackBar.vue'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { squadLook } from '@renderer/composables/useSquadCard'
+import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
 import type { AnswerVersions } from '@shared/chatDb'
 import type { SquadDocEditTarget } from '@shared/familiar/squad'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
-import type { ChatMessage } from '../../types'
+import type { ChatMessage, ChatMessagePart } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
@@ -312,7 +337,22 @@ const props = defineProps<{
 }>()
 
 const { hideFamiliarAvatars = false, popover = false } = useChatEmbed()
-const showFamiliarGutter = computed(() => Boolean(props.familiar && !hideFamiliarAvatars))
+const showFamiliarGutter = computed(() =>
+  Boolean(props.familiar && !hideFamiliarAvatars && !popover)
+)
+const showCompactFamiliarAvatar = computed(() =>
+  Boolean(props.familiar && !hideFamiliarAvatars && popover)
+)
+const squadJobLink = computed(() => {
+  const part = props.msg.parts?.find(
+    (p): p is Extract<ChatMessagePart, { type: 'squad-job-link' }> => p.type === 'squad-job-link'
+  )
+  return part ?? null
+})
+function openSquadJobChat(): void {
+  if (!squadJobLink.value) return
+  void useSquadThreads().openJobChat(squadJobLink.value.spaceId, squadJobLink.value.chatId)
+}
 const shortClock = computed(() => clockTime(props.msg.timestamp).replace(/\s?[AP]M$/i, ''))
 const standardAgentIcon = computed(
   () =>

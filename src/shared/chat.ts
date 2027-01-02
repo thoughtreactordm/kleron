@@ -168,6 +168,14 @@ export type ChatMessagePart =
       action: 'do' | 'dismiss' | 'take-over'
       context: string
     }
+  /** Deep-link pill on a Familiar reply pointing to its underlying job chat. */
+  | {
+      type: 'squad-job-link'
+      jobId: string
+      spaceId: string
+      chatId: string
+      title: string
+    }
   | CompactionDividerPart
   | HandoffLinkPart
   | HandoffDividerPart
